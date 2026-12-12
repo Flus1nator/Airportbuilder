@@ -1,0 +1,98 @@
+"""Kleine Geometrie-Helfer für Lon/Lat-Ringe (lokale Projektion, Fläche, Orientierung)."""
+
+from __future__ import annotations
+
+import math
+from typing import Iterable, Sequence
+
+EARTH_RADIUS_M = 6_371_008.8
+
+LonLat = tuple[float, float]
+
+
+def meters_per_degree(lat: float) -> tuple[float, float]:
+    """Meter pro Grad (Länge, Breite) an der gegebenen Breite."""
+    m_lat = math.pi * EARTH_RADIUS_M / 180.0
+    m_lon = m_lat * math.cos(math.radians(lat))
+    return m_lon, m_lat
+
+
+def to_local(ring: Sequence[LonLat], origin: LonLat) -> list[tuple[float, float]]:
+    mx, my = meters_per_degree(origin[1])
+    return [((lon - origin[0]) * mx, (lat - origin[1]) * my) for lon, lat in ring]
+
+
+def signed_area_m2(ring: Sequence[LonLat]) -> float:
+    """Vorzeichenbehaftete Fläche; > 0 heißt gegen den Uhrzeigersinn (CCW)."""
+    if len(ring) < 3:
+        return 0.0
+    pts = to_local(ring, ring[0])
+    area = 0.0
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
+        area += x1 * y2 - x2 * y1
+    return area / 2.0
+
+
+def centroid(ring: Sequence[LonLat]) -> LonLat:
+    n = len(ring)
+    return (sum(p[0] for p in ring) / n, sum(p[1] for p in ring) / n)
+
+
+def distance_m(a: LonLat, b: LonLat) -> float:
+    mx, my = meters_per_degree((a[1] + b[1]) / 2)
+    return math.hypot((a[0] - b[0]) * mx, (a[1] - b[1]) * my)
+
+
+def clean_ring(ring: Iterable[LonLat], min_seg_m: float = 0.5, collinear_tol_m: float = 0.15) -> list[LonLat]:
+    """Entfernt Schlusspunkt, Fast-Duplikate und kollineare Punkte; liefert CCW-Ring."""
+    pts = [tuple(p) for p in ring]
+    if len(pts) > 1 and pts[0] == pts[-1]:
+        pts = pts[:-1]
+    out: list[LonLat] = []
+    for p in pts:
+        if not out or distance_m(out[-1], p) >= min_seg_m:
+            out.append(p)
+    if len(out) > 2 and distance_m(out[0], out[-1]) < min_seg_m:
+        out.pop()
+
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        for i in range(len(out)):
+            a, b, c = out[i - 1], out[i], out[(i + 1) % len(out)]
+            (ax, ay), (bx, by), (cx, cy) = to_local([a, b, c], b)
+            base = math.hypot(cx - ax, cy - ay)
+            if base == 0:
+                dist = math.hypot(bx - ax, by - ay)
+            else:
+                dist = abs((cx - ax) * (ay - by) - (ax - bx) * (cy - ay)) / base
+            if dist < collinear_tol_m:
+                del out[i]
+                changed = True
+                break
+
+    if signed_area_m2(out) < 0:
+        out.reverse()
+    return out
+
+
+def point_in_ring(pt: LonLat, ring: Sequence[LonLat]) -> bool:
+    x, y = pt
+    inside = False
+    n = len(ring)
+    for i in range(n):
+        x1, y1 = ring[i]
+        x2, y2 = ring[(i + 1) % n]
+        if (y1 > y) != (y2 > y):
+            xin = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if x < xin:
+                inside = not inside
+    return inside
+
+
+def expand_bbox(lats: Iterable[float], lons: Iterable[float], margin_m: float) -> tuple[float, float, float, float]:
+    """Liefert (süd, west, nord, ost) mit Rand in Metern."""
+    lats, lons = list(lats), list(lons)
+    s, n, w, e = min(lats), max(lats), min(lons), max(lons)
+    mx, my = meters_per_degree((s + n) / 2)
+    return (s - margin_m / my, w - margin_m / mx, n + margin_m / my, e + margin_m / mx)

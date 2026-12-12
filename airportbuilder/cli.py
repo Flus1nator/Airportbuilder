@@ -1,0 +1,55 @@
+"""Kommandozeile:  python -m airportbuilder EDDK --xplane "D:\\X-Plane 12"
+Ohne Argumente startet die grafische Oberfläche."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .builder import BuildOptions, build
+from .settings import detect_xplane_roots, load_settings
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        from .gui import run_gui
+        run_gui()
+        return 0
+
+    ap = argparse.ArgumentParser(prog="airportbuilder", description="Erzeugt X-Plane-12-Custom-Scenery für einen Airport.")
+    ap.add_argument("icao", help="ICAO-Code bzw. X-Plane-Airport-ID, z. B. EDDK")
+    ap.add_argument("--xplane", help="X-Plane-12-Ordner (Standard: automatisch erkannt)")
+    ap.add_argument("--out", help="Ausgabeordner (Standard: Custom Scenery/Airportbuilder_<ICAO>)")
+    ap.add_argument("--dsftool", help="Pfad zu DSFTool(.exe)")
+    ap.add_argument("--margin", type=float, default=400.0, help="Suchrand um den Airport in Metern")
+    ap.add_argument("--all-buildings", action="store_true", help="auch Gebäude außerhalb der OSM-Flughafengrenze")
+    ap.add_argument("--no-exclusion", action="store_true", help="Autogen/Bäume am Airport nicht ausblenden")
+    ap.add_argument("--mapping", help="JSON-Datei: Kategorie -> Facade-Pfad(e)")
+    args = ap.parse_args(argv)
+
+    root = args.xplane or load_settings().get("xplane_root")
+    if not root:
+        found = detect_xplane_roots()
+        if not found:
+            ap.error("X-Plane-12-Ordner nicht gefunden, bitte mit --xplane angeben")
+        root = str(found[0])
+
+    dsftool = args.dsftool or load_settings().get("dsftool")
+    opts = BuildOptions(
+        xplane_root=Path(root),
+        icao=args.icao,
+        output_dir=Path(args.out) if args.out else None,
+        dsftool=Path(dsftool) if dsftool else None,
+        margin_m=args.margin,
+        only_inside_aerodrome=not args.all_buildings,
+        exclude_autogen=not args.no_exclusion,
+        mapping_file=Path(args.mapping) if args.mapping else None,
+    )
+    try:
+        build(opts)
+    except Exception as e:  # noqa: BLE001
+        print(f"FEHLER: {e}", file=sys.stderr)
+        return 1
+    return 0
