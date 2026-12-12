@@ -1,0 +1,215 @@
+"""Projekt = ein Airport mit bearbeiteten Gebäuden und Layout-Änderungen (als JSON gespeichert)."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from .aptdat import Airport
+from .buildings import Building, DEFAULT_HEIGHTS, categorize, estimate_height, from_osm, refine_category
+from .geo import centroid, clean_ring, expand_bbox, oriented_dims, point_in_ring, signed_area_m2
+from .osm import fetch_overpass, parse_overpass
+from . import nrw
+
+# Für die Oberfläche: Typen, die man beim Einzeichnen wählen kann
+CATEGORY_LABELS = {
+    "hangar": "Hangar / Halle",
+    "terminal": "Terminal",
+    "office": "Bürogebäude",
+    "commercial": "Zweckbau / Vereinsheim",
+    "industrial": "Lager / Industrie",
+    "residential": "Haus",
+    "small": "Garage / Schuppen",
+    "tower": "Tower",
+    "generic": "Sonstiges",
+}
+
+Log = Callable[[str], None]
+
+
+@dataclass
+class ProjectBuilding:
+    id: str
+    ring: list[list[float]]           # [[lon, lat], ...] CCW, ohne Schlusspunkt
+    category: str
+    height_m: float
+    source: str = "manual"            # osm | nrw | manual
+    name: str = ""
+    facade: str | None = None         # None = automatisch wählen
+    height_source: str = "manual"
+    roof: str = ""
+    excluded: bool = False            # beim Bauen weglassen
+
+    def to_building(self) -> Building | None:
+        ring = clean_ring([tuple(p) for p in self.ring])
+        if len(ring) < 3:
+            return None
+        length, width, heading = oriented_dims(ring)
+        b = Building(osm_id=self.id, ring=ring, category=self.category, height_m=float(self.height_m),
+                     height_source=self.height_source, area_m2=round(abs(signed_area_m2(ring)), 1),
+                     name=self.name, length_m=round(length, 1), width_m=round(width, 1),
+                     heading_deg=round(heading, 1))
+        b.facade = self.facade
+        return b
+
+
+@dataclass
+class Project:
+    icao: str
+    buildings: list[ProjectBuilding] = field(default_factory=list)
+    layout_edits: dict[str, Any] = field(default_factory=lambda: {"runways": {}, "points": [], "added": []})
+    sources: list[str] = field(default_factory=list)
+    version: int = 1
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, data: dict) -> "Project":
+        names = set(ProjectBuilding.__dataclass_fields__)
+        blds = [ProjectBuilding(**{k: v for k, v in b.items() if k in names}) for b in data.get("buildings", [])]
+        return cls(icao=data["icao"], buildings=blds,
+                   layout_edits=data.get("layout_edits") or {"runways": {}, "points": [], "added": []},
+                   sources=data.get("sources", []), version=data.get("version", 1))
+
+
+def projects_dir() -> Path:
+    base = os.environ.get("APPDATA") or os.path.join(Path.home(), ".config")
+    return Path(base) / "Airportbuilder" / "projects"
+
+
+def save_project(project: Project, directory: Path | None = None) -> Path:
+    d = directory or projects_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / f"{project.icao}.json"
+    p.write_text(json.dumps(project.to_json(), indent=1, ensure_ascii=False), encoding="utf-8")
+    return p
+
+
+def load_project(icao: str, directory: Path | None = None) -> Project | None:
+    p = (directory or projects_dir()) / f"{icao.upper()}.json"
+    if not p.is_file():
+        return None
+    return Project.from_json(json.loads(p.read_text(encoding="utf-8")))
+
+
+def _from_lod2(b: nrw.Lod2Building, idx: int) -> list[ProjectBuilding]:
+    base = nrw.category_for_function(b.function)
+    if base is None:
+        return []
+    out = []
+    for n, ring in enumerate(b.ground_rings):
+        r = clean_ring(ring)
+        if len(r) < 3:
+            continue
+        area = abs(signed_area_m2(r))
+        if area < 10:
+            continue
+        length, width, _ = oriented_dims(r)
+        cat = refine_category(base, area, length, width, len(r))
+        if b.measured_height:
+            # Satteldach-Hallen: Facade baut das Dach selbst, daher Traufhöhe verwenden
+            if cat == "hangar" and b.roof_type not in ("1000", "") and b.eave_height:
+                height, src = b.eave_height, "nrw-traufe"
+            else:
+                height, src = b.measured_height, "nrw-gemessen"
+        else:
+            height, src = estimate_height({}, cat, area, width)
+        out.append(ProjectBuilding(
+            id=f"nrw:{b.gml_id}" + (f"#{n}" if n else ""), ring=[list(p) for p in r], category=cat,
+            height_m=round(max(2.5, height), 1), source="nrw", height_source=src,
+            roof=nrw.ROOF_TYPES.get(b.roof_type, ""),
+        ))
+    return out
+
+
+def _from_osm_feature(f) -> ProjectBuilding | None:
+    b = from_osm(f)
+    if b is None:
+        return None
+    return ProjectBuilding(id=f"osm:{f.osm_id}", ring=[list(p) for p in b.ring], category=b.category,
+                           height_m=b.height_m, source="osm", name=b.name, height_source=b.height_source)
+
+
+def collect_buildings(airport: Airport, cache_dir: Path, margin_m: float = 400.0,
+                      only_inside_aerodrome: bool = True, use_nrw: bool = True,
+                      overpass_data: dict | None = None, log: Log = print) -> tuple[list[ProjectBuilding], list[str]]:
+    """Sammelt Gebäude aus NRW-LoD2 (falls in NRW) und OSM. OSM liefert Namen/Typen für LoD2-Gebäude."""
+    pts = airport.coordinates()
+    s, w, n, e = expand_bbox([p[0] for p in pts], [p[1] for p in pts], margin_m)
+    sources: list[str] = []
+
+    data = overpass_data
+    if data is None:
+        log("Lade OpenStreetMap-Daten …")
+        try:
+            data = fetch_overpass(s, w, n, e, cache_dir=cache_dir)
+        except Exception as ex:  # noqa: BLE001
+            log(f"  OSM nicht erreichbar: {ex}")
+            data = {"elements": []}
+    osm_feats, aerodromes = parse_overpass(data)
+
+    lat0, lon0 = airport.reference_point()
+    boundary = None
+    if only_inside_aerodrome:
+        for a in aerodromes:
+            if a.tags.get("icao", "").upper() == airport.icao or point_in_ring((lon0, lat0), a.outer):
+                boundary = a.outer
+                break
+
+    def inside(ring) -> bool:
+        return boundary is None or point_in_ring(centroid([tuple(p) for p in ring]), boundary)
+
+    result: list[ProjectBuilding] = []
+    if use_nrw and nrw.in_nrw(lat0, lon0):
+        log("Lade amtliche 3D-Gebäude (Geobasis NRW, LoD2) …")
+        try:
+            lod2 = nrw.load_buildings(s, w, n, e, cache_dir, log=log)
+            for i, b in enumerate(lod2):
+                result.extend(pb for pb in _from_lod2(b, i) if inside(pb.ring))
+            sources.append("Geobasis NRW LoD2 (dl-de/zero-2-0)")
+            log(f"  {len(result)} Gebäude aus NRW-LoD2")
+        except Exception as ex:  # noqa: BLE001
+            log(f"  NRW-LoD2 nicht verfügbar ({ex}), nutze OSM")
+            result = []
+
+    if result:
+        # OSM-Namen und eindeutige Typen auf die amtlichen Grundrisse übertragen
+        for f in osm_feats:
+            tags = f.tags
+            osm_cat = categorize(tags)
+            if not tags.get("name") and osm_cat == "generic":
+                continue
+            for pb in result:
+                c = centroid([tuple(p) for p in pb.ring])
+                if point_in_ring(c, f.outer):
+                    pb.name = pb.name or tags.get("name", "")
+                    if osm_cat in ("hangar", "terminal", "tower") and pb.category != osm_cat:
+                        pb.category = osm_cat
+        sources.append("© OpenStreetMap-Mitwirkende (ODbL)")
+    else:
+        for f in osm_feats:
+            pb = _from_osm_feature(f)
+            if pb and inside(pb.ring):
+                result.append(pb)
+        sources.append("© OpenStreetMap-Mitwirkende (ODbL)")
+        log(f"  {len(result)} Gebäude aus OSM")
+    return result, sources
+
+
+def new_manual_building(ring: list[list[float]], category: str, height_m: float | None = None,
+                        name: str = "", seq: int = 0) -> ProjectBuilding:
+    r = clean_ring([tuple(p) for p in ring])
+    area = abs(signed_area_m2(r))
+    _, width, _ = oriented_dims(r)
+    if height_m is None:
+        height_m, _ = estimate_height({}, category, area, width)
+    return ProjectBuilding(id=f"manual:{seq}", ring=[list(p) for p in r], category=category,
+                           height_m=round(float(height_m), 1), source="manual", name=name)
+
+
+def default_height(category: str) -> float:
+    return DEFAULT_HEIGHTS.get(category, 5.0)

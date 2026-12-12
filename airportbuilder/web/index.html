@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Airportbuilder</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/static/vendor/geoman/leaflet-geoman.css">
+<link rel="stylesheet" href="/static/style.css">
+<script>window.AB_TOKEN = "__TOKEN__";</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">✈</span> Airportbuilder <span id="version" class="muted"></span></div>
+  <form id="open-form" class="open-form">
+    <input id="icao" placeholder="ICAO, z. B. EDLB" maxlength="8" autocomplete="off" spellcheck="false">
+    <button type="submit" class="btn primary">Öffnen</button>
+    <button type="button" id="btn-reload" class="btn" title="Gebäude neu aus NRW-LoD2/OSM laden (eigene Änderungen gehen verloren)">Gebäude neu laden</button>
+  </form>
+  <div class="top-actions">
+    <span id="dirty" class="muted"></span>
+    <button id="btn-save" class="btn">Speichern</button>
+    <button id="btn-build" class="btn accent">Szenerie bauen</button>
+  </div>
+</header>
+
+<main class="main">
+  <div id="map"></div>
+  <div id="map-hint" class="map-hint hidden"></div>
+
+  <aside class="sidebar">
+    <nav class="tabs">
+      <button data-tab="buildings" class="active">Gebäude</button>
+      <button data-tab="lighting">Beleuchtung</button>
+      <button data-tab="layout">Rollwege</button>
+      <button data-tab="settings">Einstellungen</button>
+    </nav>
+
+    <section id="tab-buildings" class="tab active">
+      <div class="row">
+        <button id="btn-draw" class="btn primary">＋ Gebäude einzeichnen</button>
+        <select id="draw-category" title="Typ für neue Gebäude"></select>
+      </div>
+      <div id="building-editor" class="card hidden">
+        <div class="card-title"><span id="be-title">Gebäude</span> <span id="be-source" class="pill"></span></div>
+        <label>Name <input id="be-name" type="text"></label>
+        <div class="grid2">
+          <label>Typ <select id="be-category"></select></label>
+          <label>Höhe (m) <input id="be-height" type="number" min="2" max="300" step="0.5"></label>
+        </div>
+        <div class="muted small" id="be-info"></div>
+        <label>Facade / Objekt
+          <select id="be-facade"></select>
+        </label>
+        <input id="be-facade-search" type="search" placeholder="Alle X-Plane-Facades durchsuchen …" list="facade-list">
+        <datalist id="facade-list"></datalist>
+        <div class="preview"><img id="be-preview" alt=""><span id="be-preview-none" class="muted small">Keine Vorschau</span></div>
+        <label class="check"><input id="be-excluded" type="checkbox"> Beim Bauen weglassen</label>
+        <div class="row">
+          <button id="be-edit" class="btn">Form bearbeiten</button>
+          <button id="be-delete" class="btn danger">Löschen</button>
+        </div>
+      </div>
+      <div class="list-head">
+        <input id="b-filter" type="search" placeholder="Filtern (Name, Typ) …">
+        <span id="b-count" class="muted small"></span>
+      </div>
+      <div id="b-stats" class="stats"></div>
+      <ul id="b-list" class="list"></ul>
+    </section>
+
+    <section id="tab-lighting" class="tab">
+      <div class="row">
+        <button id="btn-suggest" class="btn primary">Beleuchtung vorschlagen</button>
+      </div>
+      <div id="suggest-notes" class="muted small"></div>
+      <div id="runway-cards"></div>
+      <div class="card">
+        <div class="card-title">Einzelne Lichter und Objekte</div>
+        <div class="row wrap">
+          <button class="btn" data-add="21">＋ PAPI</button>
+          <button class="btn" data-add="19">＋ Windsack</button>
+          <button class="btn" data-add="18">＋ Beacon</button>
+        </div>
+        <ul id="point-list" class="list"></ul>
+        <div class="muted small">Punkte lassen sich auf der Karte verschieben.</div>
+      </div>
+    </section>
+
+    <section id="tab-layout" class="tab">
+      <div class="card">
+        <div class="card-title">Runways</div>
+        <ul id="rwy-list" class="list"></ul>
+      </div>
+      <div class="card">
+        <div class="card-title">Rollwege (Taxi-Routing)</div>
+        <div class="muted small">Klick auf eine Bezeichnung hebt den Rollweg auf der Karte hervor.</div>
+        <ul id="twy-list" class="list chips"></ul>
+      </div>
+      <div class="card">
+        <div class="card-title">Karte</div>
+        <label class="check"><input id="opt-labels" type="checkbox" checked> Rollweg-Bezeichnungen anzeigen</label>
+        <label class="check"><input id="opt-signs" type="checkbox" checked> Schilder anzeigen</label>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="tab">
+      <div class="card">
+        <label>X-Plane-12-Ordner
+          <input id="set-root" type="text" list="root-list" spellcheck="false">
+          <datalist id="root-list"></datalist>
+        </label>
+        <label>DSFTool (leer = im Ordner „tools“ suchen)
+          <input id="set-dsftool" type="text" spellcheck="false">
+        </label>
+        <label>Suchrand um den Airport (m) <input id="set-margin" type="number" min="0" max="3000" step="50"></label>
+        <label class="check"><input id="set-nrw" type="checkbox"> Amtliche Gebäudedaten NRW (LoD2) nutzen</label>
+        <label class="check"><input id="set-inside" type="checkbox"> Nur Gebäude innerhalb der Flughafengrenze</label>
+        <label class="check"><input id="set-excl" type="checkbox"> Autogen und Bäume unter den Gebäuden ausblenden</label>
+        <button id="btn-settings" class="btn primary">Übernehmen</button>
+        <div id="set-status" class="muted small"></div>
+      </div>
+      <div class="card muted small">
+        Gebäudedaten: Geobasis NRW (dl-de/zero-2-0), © OpenStreetMap-Mitwirkende (ODbL).
+        Luftbilder: deine lokalen Ortho4XP-Kacheln. Kartengrundlage online: © OpenStreetMap.
+      </div>
+    </section>
+  </aside>
+</main>
+
+<footer id="logbar" class="logbar">
+  <div id="log-last" class="log-last">Bereit.</div>
+  <button id="log-toggle" class="btn tiny">Protokoll</button>
+  <pre id="log" class="log hidden"></pre>
+</footer>
+
+<div id="busy" class="busy hidden"><div class="spinner"></div><div id="busy-text">Bitte warten …</div></div>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/vendor/geoman/leaflet-geoman.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

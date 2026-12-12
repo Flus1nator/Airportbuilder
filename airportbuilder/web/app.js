@@ -1,0 +1,620 @@
+/* Airportbuilder – Oberfläche (Leaflet + Geoman). */
+"use strict";
+
+const TOKEN = window.AB_TOKEN;
+const COLORS = {
+  hangar: "#4f9dff", terminal: "#c77dff", office: "#00c2c7", commercial: "#3fbf7f",
+  industrial: "#f0b429", residential: "#ff7b7b", small: "#9aa3b2", tower: "#ff5ad1", generic: "#b0b8c8",
+};
+const S = {
+  categories: {}, heights: {}, settings: {},
+  layout: null, project: null, ortho: [],
+  bLayers: new Map(),       // building id -> L.Polygon
+  selected: null, editing: null,
+  dirty: false, logNext: 0, placing: null,
+};
+
+// ------------------------------------------------------------------ Hilfen
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function api(path, body) {
+  const opt = body === undefined ? { headers: { "X-Token": TOKEN } }
+    : { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+function busy(on, text) {
+  $("#busy").classList.toggle("hidden", !on);
+  if (text) $("#busy-text").textContent = text;
+}
+function logLine(msg) {
+  const el = $("#log");
+  el.textContent += msg + "\n";
+  el.scrollTop = el.scrollHeight;
+  $("#log-last").textContent = msg;
+}
+async function pollLog() {
+  try {
+    const d = await api(`/api/log?since=${S.logNext}`);
+    if (d.next < S.logNext) S.logNext = 0;
+    d.lines.forEach(logLine);
+    S.logNext = d.next;
+  } catch (_) { /* egal */ }
+}
+let pollTimer = null;
+async function withBusy(text, fn) {
+  busy(true, text);
+  S.logNext = 0;
+  pollTimer = setInterval(pollLog, 700);
+  try { return await fn(); }
+  catch (e) { logLine("FEHLER: " + e.message); alert(e.message); }
+  finally { clearInterval(pollTimer); await pollLog(); busy(false); }
+}
+function setDirty(v = true) {
+  S.dirty = v;
+  $("#dirty").textContent = v ? "● ungespeichert" : "";
+}
+function hint(text) {
+  const h = $("#map-hint");
+  h.textContent = text || "";
+  h.classList.toggle("hidden", !text);
+}
+
+// ------------------------------------------------------------------ Karte
+const map = L.map("map", { zoomControl: true, maxZoom: 21, preferCanvas: false }).setView([51.3, 7.5], 8);
+const baseOsm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 21, maxNativeZoom: 19, attribution: "© OpenStreetMap-Mitwirkende", className: "osm-dim",
+});
+const baseNone = L.layerGroup();
+baseOsm.addTo(map);
+const orthoGroup = L.layerGroup().addTo(map);
+const layoutGroup = L.layerGroup().addTo(map);
+const labelGroup = L.layerGroup().addTo(map);
+const signGroup = L.layerGroup().addTo(map);
+const pointGroup = L.layerGroup().addTo(map);
+const buildingGroup = L.featureGroup().addTo(map);
+const highlightGroup = L.layerGroup().addTo(map);
+L.control.layers(
+  { "OpenStreetMap (online)": baseOsm, "Keine Grundkarte": baseNone },
+  { "Luftbilder (Ortho4XP)": orthoGroup, "Airport-Layout": layoutGroup, "Rollweg-Namen": labelGroup,
+    "Schilder": signGroup, "Lichter & Objekte": pointGroup, "Gebäude": buildingGroup },
+  { collapsed: true },
+).addTo(map);
+L.control.scale({ imperial: false }).addTo(map);
+map.pm.setLang("de");
+map.pm.setGlobalOptions({ snappable: true, snapDistance: 12, allowSelfIntersection: false });
+
+function updateLabelVisibility() {
+  const z = map.getZoom();
+  const show = (g, opt, minZ) => {
+    const want = $(opt).checked && z >= minZ;
+    if (want && !map.hasLayer(g)) map.addLayer(g);
+    if (!want && map.hasLayer(g)) map.removeLayer(g);
+  };
+  show(labelGroup, "#opt-labels", 15);
+  show(signGroup, "#opt-signs", 16);
+}
+map.on("zoomend", updateLabelVisibility);
+
+// ------------------------------------------------------------------ Layout zeichnen
+function drawLayout() {
+  layoutGroup.clearLayers(); labelGroup.clearLayers(); signGroup.clearLayers();
+  const feats = S.layout.features.features;
+  const style = {
+    boundary: { color: "#8b93a3", weight: 1, dashArray: "4 4", fill: false },
+    pavement: { color: "#7a8496", weight: 1, fillColor: "#3a404b", fillOpacity: 0.25 },
+    runway: { color: "#dfe3ea", weight: 1.2, fillColor: "#2a2e36", fillOpacity: 0.35 },
+    runway_grass: { color: "#8fd18f", weight: 1.2, dashArray: "6 4", fillColor: "#4a7a4a", fillOpacity: 0.15 },
+  };
+  const order = ["boundary", "pavement", "runway", "line", "taxi_edge"];
+  for (const kind of order) {
+    for (const f of feats.filter((x) => x.properties.kind === kind)) {
+      const p = f.properties;
+      if (kind === "line") {
+        L.geoJSON(f, { style: { color: p.lit ? "#5fa8ff" : "#f2c744", weight: p.lit ? 2.5 : 1.2, opacity: 0.9 },
+          interactive: false }).addTo(layoutGroup);
+      } else if (kind === "taxi_edge") {
+        L.geoJSON(f, { style: { color: p.runway ? "#ff6b6b" : "#33d6c4", weight: 1.5, dashArray: "6 5", opacity: 0.8 },
+          interactive: false }).addTo(layoutGroup);
+      } else {
+        const st = kind === "runway" && /Gras|Schotter|Kies/.test(p.surface) ? style.runway_grass : style[kind];
+        const lyr = L.geoJSON(f, { style: st }).addTo(layoutGroup);
+        if (kind === "runway") lyr.bindTooltip(`Runway ${esc(p.name)} (${esc(p.surface)})`, { sticky: true });
+        if (kind === "pavement" && p.name) lyr.bindTooltip(esc(p.name), { sticky: true });
+      }
+    }
+  }
+  // Rollweg-Namen: je Name höchstens ein Etikett pro ~120 m
+  const placed = [];
+  for (const f of feats.filter((x) => x.properties.kind === "taxi_edge" && x.properties.name)) {
+    const c = f.geometry.coordinates;
+    const mid = L.latLng((c[0][1] + c[1][1]) / 2, (c[0][0] + c[1][0]) / 2);
+    if (placed.some((q) => q.name === f.properties.name && q.ll.distanceTo(mid) < 120)) continue;
+    placed.push({ name: f.properties.name, ll: mid });
+    L.tooltip({ permanent: true, direction: "center", className: "twy-label" })
+      .setLatLng(mid).setContent(esc(f.properties.name)).addTo(labelGroup);
+  }
+  for (const f of feats.filter((x) => x.properties.kind === "sign")) {
+    const [lon, lat] = f.geometry.coordinates;
+    const txt = f.properties.text.replace(/\{@[A-Z],?/g, "").replace(/[{}]/g, " ").trim();
+    L.tooltip({ permanent: true, direction: "center", className: "sign-label" })
+      .setLatLng([lat, lon]).setContent(esc(txt)).addTo(signGroup);
+  }
+  updateLabelVisibility();
+  renderLayoutTab();
+}
+
+// ------------------------------------------------------------------ Luftbilder
+function drawOrtho() {
+  orthoGroup.clearLayers();
+  for (const o of S.ortho) {
+    L.imageOverlay(`/ortho/${o.key}.jpg?t=${TOKEN}`, o.bounds, { opacity: 1, interactive: false,
+      attribution: "Luftbild: lokale Ortho4XP-Kacheln" }).addTo(orthoGroup);
+  }
+  if (S.ortho.length && map.hasLayer(baseOsm)) { /* OSM bleibt darunter als Rand */ }
+}
+
+// ------------------------------------------------------------------ Gebäude
+function bStyle(b, selected) {
+  const col = COLORS[b.category] || COLORS.generic;
+  return { color: selected ? "#ffffff" : col, weight: selected ? 3 : 1.5, fillColor: col,
+    fillOpacity: b.excluded ? 0.05 : 0.35, dashArray: b.excluded ? "4 4" : null };
+}
+function ringToLatLngs(ring) { return ring.map(([lon, lat]) => [lat, lon]); }
+function latLngsToRing(lls) {
+  const arr = Array.isArray(lls[0]) ? lls[0] : lls;
+  return arr.map((p) => [Number(p.lng.toFixed(8)), Number(p.lat.toFixed(8))]);
+}
+function addBuildingLayer(b) {
+  const poly = L.polygon(ringToLatLngs(b.ring), bStyle(b, false));
+  poly.buildingId = b.id;
+  poly.on("click", (e) => { L.DomEvent.stopPropagation(e); selectBuilding(b.id); });
+  poly.bindTooltip(() => `${esc(b.name || S.categories[b.category] || b.category)} · ${b.height_m} m`, { sticky: true });
+  poly.on("pm:edit pm:dragend", () => {
+    b.ring = latLngsToRing(poly.getLatLngs());
+    setDirty();
+    if (S.selected === b.id) refreshFacadeChoices(b);
+  });
+  poly.addTo(buildingGroup);
+  S.bLayers.set(b.id, poly);
+}
+function drawBuildings() {
+  buildingGroup.clearLayers(); S.bLayers.clear();
+  for (const b of S.project.buildings) addBuildingLayer(b);
+  renderBuildingList();
+}
+function findB(id) { return S.project.buildings.find((x) => x.id === id); }
+
+function stopEditing() {
+  if (S.editing) {
+    const lyr = S.bLayers.get(S.editing);
+    if (lyr) { lyr.pm.disable(); lyr.pm.disableLayerDrag?.(); }
+    S.editing = null;
+    $("#be-edit").classList.remove("active");
+  }
+}
+function selectBuilding(id, pan = false) {
+  stopEditing();
+  if (S.selected && S.bLayers.get(S.selected)) {
+    const old = findB(S.selected);
+    if (old) S.bLayers.get(S.selected).setStyle(bStyle(old, false));
+  }
+  S.selected = id;
+  const b = id && findB(id);
+  $("#building-editor").classList.toggle("hidden", !b);
+  $$("#b-list li").forEach((li) => li.classList.toggle("selected", li.dataset.id === id));
+  if (!b) return;
+  const lyr = S.bLayers.get(id);
+  lyr.setStyle(bStyle(b, true)); lyr.bringToFront();
+  if (pan) map.fitBounds(lyr.getBounds(), { maxZoom: 18, padding: [80, 80] });
+  $("#be-title").textContent = b.name || "Gebäude";
+  $("#be-source").textContent = { nrw: "NRW LoD2", osm: "OSM", manual: "eigenes" }[b.source] || b.source;
+  $("#be-name").value = b.name || "";
+  $("#be-category").value = b.category;
+  $("#be-height").value = b.height_m;
+  $("#be-excluded").checked = !!b.excluded;
+  const hs = { "nrw-gemessen": "gemessen (NRW)", "nrw-traufe": "Traufhöhe (NRW)", "osm-height": "OSM-Höhe",
+    "osm-levels": "aus Stockwerken (OSM)", schaetzung: "geschätzt", manual: "eigene Angabe" }[b.height_source] || b.height_source;
+  $("#be-info").textContent = `Höhe: ${hs}${b.roof ? " · Dach: " + b.roof : ""}`;
+  refreshFacadeChoices(b);
+  const tab = $$(".tabs button").find((x) => x.dataset.tab === "buildings");
+  tab.click();
+}
+
+async function refreshFacadeChoices(b) {
+  const sel = $("#be-facade");
+  sel.innerHTML = "<option value=''>Automatisch …</option>";
+  try {
+    const d = await api("/api/facades", { category: b.category, id: b.id, ring: b.ring });
+    sel.options[0].textContent = `Automatisch (${shortPath(d.auto) || "keine"})`;
+    sel.options[0].dataset.path = d.auto || "";
+    const list = new Set(d.suggested);
+    if (b.facade) list.add(b.facade);
+    for (const p of list) {
+      const o = document.createElement("option");
+      o.value = p; o.textContent = shortPath(p);
+      sel.appendChild(o);
+    }
+    sel.value = b.facade || "";
+    showPreview(b.facade || d.auto);
+  } catch (e) { logLine("Facades: " + e.message); }
+}
+function shortPath(p) { return p ? p.replace(/^lib\/(airport\/)?/, "") : ""; }
+function showPreview(path) {
+  const img = $("#be-preview"), none = $("#be-preview-none");
+  if (!path) { img.removeAttribute("src"); img.classList.add("hidden"); none.classList.remove("hidden"); return; }
+  img.onload = () => { img.classList.remove("hidden"); none.classList.add("hidden"); };
+  img.onerror = () => { img.classList.add("hidden"); none.classList.remove("hidden"); };
+  img.src = `/api/preview?path=${encodeURIComponent(path)}&t=${TOKEN}`;
+}
+
+function renderBuildingList() {
+  const ul = $("#b-list");
+  const q = $("#b-filter").value.trim().toLowerCase();
+  const items = S.project.buildings.filter((b) => !q || (b.name || "").toLowerCase().includes(q)
+    || (S.categories[b.category] || b.category).toLowerCase().includes(q));
+  items.sort((a, b) => (a.category + (a.name || "~")).localeCompare(b.category + (b.name || "~")));
+  ul.innerHTML = items.map((b) => `<li data-id="${esc(b.id)}" class="${b.excluded ? "excluded" : ""} ${b.id === S.selected ? "selected" : ""}">
+      <span class="sw" style="background:${COLORS[b.category] || COLORS.generic}"></span>
+      <span class="grow">${esc(b.name || S.categories[b.category] || b.category)}</span>
+      <span class="muted small">${b.height_m} m</span></li>`).join("");
+  $("#b-count").textContent = `${S.project.buildings.length} Gebäude`;
+  const counts = {};
+  S.project.buildings.forEach((b) => { counts[b.category] = (counts[b.category] || 0) + 1; });
+  $("#b-stats").innerHTML = Object.entries(counts).map(([c, n]) =>
+    `<span style="border-left:3px solid ${COLORS[c] || COLORS.generic}">${esc(S.categories[c] || c)}: ${n}</span>`).join("");
+}
+$("#b-list").addEventListener("click", (e) => {
+  const li = e.target.closest("li");
+  if (li) selectBuilding(li.dataset.id, true);
+});
+$("#b-filter").addEventListener("input", renderBuildingList);
+
+function updateSelected(fn) {
+  const b = findB(S.selected);
+  if (!b) return;
+  fn(b);
+  S.bLayers.get(b.id)?.setStyle(bStyle(b, true));
+  setDirty();
+  renderBuildingList();
+}
+$("#be-name").addEventListener("change", (e) => updateSelected((b) => { b.name = e.target.value; $("#be-title").textContent = b.name || "Gebäude"; }));
+$("#be-height").addEventListener("change", (e) => updateSelected((b) => {
+  b.height_m = Math.max(2, Number(e.target.value) || b.height_m); b.height_source = "manual";
+}));
+$("#be-category").addEventListener("change", (e) => updateSelected((b) => {
+  b.category = e.target.value; b.facade = null; refreshFacadeChoices(b);
+}));
+$("#be-facade").addEventListener("change", (e) => updateSelected((b) => {
+  b.facade = e.target.value || null;
+  showPreview(b.facade || e.target.options[0].dataset.path);
+}));
+$("#be-facade-search").addEventListener("change", (e) => {
+  const v = e.target.value.trim();
+  if (!v) return;
+  updateSelected((b) => { b.facade = v; });
+  refreshFacadeChoices(findB(S.selected));
+  e.target.value = "";
+});
+$("#be-excluded").addEventListener("change", (e) => updateSelected((b) => { b.excluded = e.target.checked; }));
+$("#be-delete").addEventListener("click", () => {
+  const b = findB(S.selected);
+  if (!b || !confirm(`Gebäude „${b.name || b.id}“ entfernen?`)) return;
+  stopEditing();
+  buildingGroup.removeLayer(S.bLayers.get(b.id));
+  S.bLayers.delete(b.id);
+  S.project.buildings = S.project.buildings.filter((x) => x !== b);
+  selectBuilding(null); setDirty(); renderBuildingList();
+});
+$("#be-edit").addEventListener("click", () => {
+  const id = S.selected;
+  if (!id) return;
+  if (S.editing === id) { stopEditing(); hint(""); return; }
+  stopEditing();
+  const lyr = S.bLayers.get(id);
+  lyr.pm.enable({ allowSelfIntersection: false, draggable: true });
+  S.editing = id;
+  $("#be-edit").classList.add("active");
+  hint("Ecken ziehen, Kanten-Mitte für neue Ecke, Fläche verschieben. Nochmal „Form bearbeiten“ zum Beenden.");
+});
+
+// Neues Gebäude einzeichnen
+$("#btn-draw").addEventListener("click", () => {
+  if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
+  stopEditing();
+  map.pm.enableDraw("Polygon", { snappable: true, finishOn: "dblclick",
+    templineStyle: { color: "#4f9dff" }, hintlineStyle: { color: "#4f9dff", dashArray: "5 5" },
+    pathOptions: { color: COLORS[$("#draw-category").value] } });
+  hint("Grundriss anklicken, mit Doppelklick oder Klick auf den ersten Punkt abschließen. Esc bricht ab.");
+});
+map.on("pm:create", (e) => {
+  hint("");
+  const ring = latLngsToRing(e.layer.getLatLngs());
+  map.removeLayer(e.layer);
+  if (!S.project || ring.length < 3) return;
+  const cat = $("#draw-category").value;
+  const b = { id: `manual:${Date.now()}`, ring, category: cat, height_m: S.heights[cat] || 5,
+    source: "manual", name: "", facade: null, height_source: "schaetzung", roof: "", excluded: false };
+  S.project.buildings.push(b);
+  addBuildingLayer(b);
+  renderBuildingList();
+  selectBuilding(b.id);
+  setDirty();
+});
+map.on("pm:drawend", () => hint(""));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { map.pm.disableDraw(); S.placing = null; hint(""); stopEditing(); }
+});
+map.on("click", (e) => {
+  if (S.placing) return placePoint(e.latlng);
+  if (!map.pm.globalDrawModeEnabled()) selectBuilding(null);
+});
+
+// ------------------------------------------------------------------ Beleuchtung
+function edits() {
+  const le = S.project.layout_edits;
+  le.runways = le.runways || {}; le.points = le.points || []; le.added = le.added || [];
+  return le;
+}
+function rwyValue(rw, key, endIdx) {
+  const ch = edits().runways[String(rw.index)] || {};
+  const k = endIdx === undefined ? key : `end${endIdx}_${key}`;
+  if (k in ch) return ch[k];
+  return endIdx === undefined ? rw[key] : rw.ends[endIdx][key];
+}
+function setRwy(rw, key, endIdx, value) {
+  const le = edits();
+  const ch = le.runways[String(rw.index)] = le.runways[String(rw.index)] || {};
+  ch[endIdx === undefined ? key : `end${endIdx}_${key}`] = Number(value);
+  setDirty();
+}
+function optionsHtml(map_, cur) {
+  return Object.entries(map_).map(([k, v]) => `<option value="${k}" ${Number(k) === Number(cur) ? "selected" : ""}>${esc(v)}</option>`).join("");
+}
+function renderLighting() {
+  const o = S.layout.options;
+  $("#runway-cards").innerHTML = S.layout.runways.map((rw) => `
+    <div class="card" data-rwy="${rw.index}">
+      <div class="card-title">Runway ${esc(rw.name)} <span class="pill">${rw.length} × ${Math.round(rw.width)} m · ${esc(rw.surface_name)}</span></div>
+      <div class="grid2">
+        <label>Randbefeuerung <select data-k="edge_lights">${optionsHtml(o.edge_lights, rwyValue(rw, "edge_lights"))}</select></label>
+        <label class="check" style="margin-top:24px"><input type="checkbox" data-k="centre_lights" ${rwyValue(rw, "centre_lights") ? "checked" : ""}> Mittellinie</label>
+      </div>
+      ${rw.ends.map((end, i) => `
+        <div class="muted small" style="margin-top:6px">Ende ${esc(end.number)}</div>
+        <div class="grid2">
+          <label>Anflugbefeuerung <select data-k="approach_lights" data-end="${i}">${optionsHtml(o.approach_lights, rwyValue(rw, "approach_lights", i))}</select></label>
+          <label>REIL <select data-k="reil" data-end="${i}">${optionsHtml(o.reil, rwyValue(rw, "reil", i))}</select></label>
+        </div>
+        <label class="check"><input type="checkbox" data-k="tdz" data-end="${i}" ${rwyValue(rw, "tdz", i) ? "checked" : ""}> Aufsetzzonen-Befeuerung (TDZ)</label>`).join("")}
+    </div>`).join("") || "<div class='muted'>Keine Runways im Layout.</div>";
+  renderPoints();
+}
+$("#runway-cards").addEventListener("change", (e) => {
+  const card = e.target.closest("[data-rwy]");
+  if (!card) return;
+  const rw = S.layout.runways[Number(card.dataset.rwy)];
+  const endIdx = e.target.dataset.end === undefined ? undefined : Number(e.target.dataset.end);
+  const val = e.target.type === "checkbox" ? (e.target.checked ? 1 : 0) : e.target.value;
+  setRwy(rw, e.target.dataset.k, endIdx, val);
+});
+
+const PT_ICON = { light: "◉", windsock: "⚑", beacon: "✷", viewpoint: "👁" };
+function pointMarker(kind, latlng, label, deleted, onMove) {
+  const icon = L.divIcon({ className: "", iconSize: [22, 22],
+    html: `<div class="pt-icon ${kind} ${deleted ? "deleted" : ""}">${PT_ICON[kind] || "•"}</div>` });
+  const m = L.marker(latlng, { icon, draggable: !!onMove, title: label });
+  m.bindTooltip(label);
+  if (onMove) m.on("dragend", () => onMove(m.getLatLng()));
+  return m;
+}
+function allPoints() {
+  // vorhandene Punkte aus dem Layout plus Bearbeitungen, plus neue
+  const le = edits();
+  const out = [];
+  for (const f of S.layout.features.features) {
+    const p = f.properties;
+    if (!["light", "windsock", "beacon"].includes(p.kind)) continue;
+    const ed = le.points.find((x) => x.line === p.line) || {};
+    const [lon, lat] = f.geometry.coordinates;
+    out.push({ src: "layout", kind: p.kind, line: p.line, lat: ed.lat ?? lat, lon: ed.lon ?? lon,
+      label: `${p.name}${p.runway ? " · RWY " + p.runway : ""}`, deleted: !!ed.deleted });
+  }
+  le.added.forEach((a, i) => {
+    const kind = { 21: "light", 19: "windsock", 18: "beacon" }[a.code];
+    const name = a.code === 21 ? `${S.layout.options.light_types[a.light_type] || "PAPI"}${a.runway ? " · RWY " + a.runway : ""}` : (a.name || kind);
+    out.push({ src: "added", idx: i, kind, lat: a.lat, lon: a.lon, label: name + " (neu)", deleted: false });
+  });
+  return out;
+}
+function renderPoints() {
+  pointGroup.clearLayers();
+  const pts = allPoints();
+  for (const p of pts) {
+    pointMarker(p.kind, [p.lat, p.lon], p.label, p.deleted, (ll) => movePoint(p, ll)).addTo(pointGroup);
+  }
+  $("#point-list").innerHTML = pts.map((p, i) => `<li data-i="${i}" class="${p.deleted ? "excluded" : ""}">
+      <span class="grow">${PT_ICON[p.kind]} ${esc(p.label)}</span>
+      <button class="btn tiny" data-act="zoom">Zeigen</button>
+      <button class="btn tiny ${p.deleted ? "" : "danger"}" data-act="del">${p.deleted ? "Wiederherstellen" : "Entfernen"}</button></li>`).join("");
+  $("#point-list").pts = pts;
+}
+function movePoint(p, ll) {
+  const le = edits();
+  if (p.src === "added") { le.added[p.idx].lat = ll.lat; le.added[p.idx].lon = ll.lng; }
+  else {
+    let ed = le.points.find((x) => x.line === p.line);
+    if (!ed) { ed = { line: p.line }; le.points.push(ed); }
+    ed.lat = ll.lat; ed.lon = ll.lng;
+  }
+  setDirty(); renderPoints();
+}
+$("#point-list").addEventListener("click", (e) => {
+  const li = e.target.closest("li");
+  if (!li) return;
+  const p = $("#point-list").pts[Number(li.dataset.i)];
+  const act = e.target.dataset.act;
+  if (act === "zoom" || !act) { map.setView([p.lat, p.lon], Math.max(map.getZoom(), 17)); return; }
+  const le = edits();
+  if (p.src === "added") le.added.splice(p.idx, 1);
+  else {
+    let ed = le.points.find((x) => x.line === p.line);
+    if (!ed) { ed = { line: p.line }; le.points.push(ed); }
+    ed.deleted = !ed.deleted;
+  }
+  setDirty(); renderPoints();
+});
+$$("[data-add]").forEach((btn) => btn.addEventListener("click", () => {
+  if (!S.layout) return;
+  S.placing = Number(btn.dataset.add);
+  hint("Klick auf die Karte setzt das Objekt. Esc bricht ab.");
+}));
+function nearestRunwayEnd(ll) {
+  let best = null;
+  for (const rw of S.layout.runways) rw.ends.forEach((end, i) => {
+    const d = ll.distanceTo([end.lat, end.lon]);
+    if (!best || d < best.d) best = { d, rw, i };
+  });
+  return best;
+}
+function placePoint(ll) {
+  const code = S.placing; S.placing = null; hint("");
+  const a = { code, lat: ll.lat, lon: ll.lng };
+  if (code === 21) {
+    const n = nearestRunwayEnd(ll);
+    if (n) {
+      const end = n.rw.ends[n.i], other = n.rw.ends[1 - n.i];
+      const hdg = (Math.atan2((other.lon - end.lon) * Math.cos(end.lat * Math.PI / 180), other.lat - end.lat) * 180 / Math.PI + 360) % 360;
+      Object.assign(a, { light_type: 2, heading: Number(hdg.toFixed(2)), angle: 3.0, runway: end.number });
+    } else Object.assign(a, { light_type: 2, heading: 0, angle: 3.0, runway: "" });
+  } else if (code === 19) Object.assign(a, { lit: 1, name: "Windsack" });
+  else if (code === 18) Object.assign(a, { beacon_type: 1, name: "Beacon" });
+  edits().added.push(a);
+  setDirty(); renderPoints();
+}
+$("#btn-suggest").addEventListener("click", async () => {
+  if (!S.project) return;
+  const d = await api("/api/suggest_lighting", { icao: S.project.icao });
+  const le = edits();
+  for (const [k, v] of Object.entries(d.edits.runways)) le.runways[k] = { ...(le.runways[k] || {}), ...v };
+  le.added.push(...d.edits.added);
+  $("#suggest-notes").textContent = d.edits.notes.length ? "Übernommen: " + d.edits.notes.join(", ")
+    : "Nichts zu ergänzen: Beleuchtung ist vollständig.";
+  setDirty(); renderLighting();
+});
+
+// ------------------------------------------------------------------ Rollwege-Tab
+function renderLayoutTab() {
+  $("#rwy-list").innerHTML = S.layout.runways.map((rw) =>
+    `<li data-lat="${(rw.ends[0].lat + rw.ends[1].lat) / 2}" data-lon="${(rw.ends[0].lon + rw.ends[1].lon) / 2}">
+      <span class="grow">${esc(rw.name)}</span><span class="muted small">${rw.length} × ${Math.round(rw.width)} m, ${esc(rw.surface_name)}</span></li>`).join("");
+  const names = new Set(S.layout.features.features.filter((f) => f.properties.kind === "taxi_edge" && f.properties.name)
+    .map((f) => f.properties.name));
+  $("#twy-list").innerHTML = [...names].sort((a, b) => a.localeCompare(b, "de", { numeric: true }))
+    .map((n) => `<li data-name="${esc(n)}">${esc(n)}</li>`).join("") || "<li class='muted'>Kein Taxi-Routing im Datensatz</li>";
+}
+$("#rwy-list").addEventListener("click", (e) => {
+  const li = e.target.closest("li");
+  if (li) map.setView([Number(li.dataset.lat), Number(li.dataset.lon)], 15);
+});
+$("#twy-list").addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-name]");
+  if (!li) return;
+  highlightGroup.clearLayers();
+  const fs = S.layout.features.features.filter((f) => f.properties.kind === "taxi_edge" && f.properties.name === li.dataset.name);
+  const lyr = L.geoJSON({ type: "FeatureCollection", features: fs }, { style: { color: "#ff3df0", weight: 6, opacity: 0.85 } })
+    .addTo(highlightGroup);
+  if (fs.length) map.fitBounds(lyr.getBounds(), { maxZoom: 18, padding: [60, 60] });
+  $$("#twy-list li").forEach((x) => x.classList.toggle("selected", x === li));
+});
+$("#opt-labels").addEventListener("change", updateLabelVisibility);
+$("#opt-signs").addEventListener("change", updateLabelVisibility);
+
+// ------------------------------------------------------------------ Öffnen / Speichern / Bauen
+async function openAirport(reload) {
+  const icao = $("#icao").value.trim().toUpperCase();
+  if (!icao) return;
+  if (S.dirty && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
+  if (reload && !confirm("Gebäude neu laden? Eigene Gebäude-Änderungen an diesem Airport gehen verloren.")) return;
+  const d = await withBusy(`${icao} wird geladen …`, () => api("/api/open", { icao, reload_buildings: !!reload }));
+  if (!d) return;
+  S.layout = d.layout; S.project = d.project; S.ortho = d.ortho;
+  selectBuilding(null);
+  drawOrtho(); drawLayout(); drawBuildings(); renderLighting();
+  map.setView(d.layout.center, 15);
+  const allB = L.featureGroup([...layoutGroup.getLayers()]);
+  try { map.fitBounds(allB.getBounds(), { padding: [30, 30] }); } catch (_) { /* leer */ }
+  document.title = `Airportbuilder – ${icao} ${d.layout.name}`;
+  setDirty(false);
+  logLine(`${icao} ${d.layout.name}: ${S.project.buildings.length} Gebäude, ${S.ortho.length} Luftbild-Kacheln. Quellen: ${S.project.sources.join(", ")}`);
+}
+$("#open-form").addEventListener("submit", (e) => { e.preventDefault(); openAirport(false); });
+$("#btn-reload").addEventListener("click", () => openAirport(true));
+$("#btn-save").addEventListener("click", async () => {
+  if (!S.project) return;
+  await api("/api/save", { project: S.project });
+  setDirty(false); logLine("Projekt gespeichert.");
+});
+$("#btn-build").addEventListener("click", async () => {
+  if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
+  stopEditing();
+  const r = await withBusy("Szenerie wird gebaut …", () => api("/api/build", { project: S.project }));
+  if (!r) return;
+  setDirty(false);
+  const msg = `Fertig: ${r.buildings} Gebäude → ${r.output_dir}` + (r.compiled ? "" : "\n\nHinweis: DSFTool fehlt, Gebäude liegen nur als Text vor.")
+    + (r.warnings.length ? "\n\n" + r.warnings.join("\n") : "");
+  logLine(msg.split("\n")[0]);
+  alert(msg);
+});
+window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+// ------------------------------------------------------------------ Tabs, Einstellungen, Start
+$$(".tabs button").forEach((b) => b.addEventListener("click", () => {
+  $$(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
+  $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${b.dataset.tab}`));
+}));
+$("#log-toggle").addEventListener("click", () => $("#log").classList.toggle("hidden"));
+
+function fillSettings() {
+  const s = S.settings;
+  $("#set-root").value = s.xplane_root || "";
+  $("#set-dsftool").value = s.dsftool || "";
+  $("#set-margin").value = s.margin_m ?? 400;
+  $("#set-nrw").checked = s.use_nrw ?? true;
+  $("#set-inside").checked = s.only_inside_aerodrome ?? true;
+  $("#set-excl").checked = s.exclude_autogen ?? true;
+}
+$("#btn-settings").addEventListener("click", async () => {
+  const d = await api("/api/settings", {
+    xplane_root: $("#set-root").value.trim(), dsftool: $("#set-dsftool").value.trim(),
+    margin_m: Number($("#set-margin").value) || 400, use_nrw: $("#set-nrw").checked,
+    only_inside_aerodrome: $("#set-inside").checked, exclude_autogen: $("#set-excl").checked,
+  });
+  S.settings = d.settings;
+  $("#set-status").textContent = d.xplane_ok ? "✓ X-Plane-Ordner gefunden, gespeichert." : "✗ Im angegebenen Ordner wurde kein X-Plane 12 gefunden.";
+});
+
+(async function init() {
+  const st = await api("/api/state");
+  S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings;
+  $("#version").textContent = "v" + st.version;
+  const catOpts = Object.entries(st.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  $("#be-category").innerHTML = catOpts;
+  $("#draw-category").innerHTML = catOpts;
+  $("#draw-category").value = "hangar";
+  $("#root-list").innerHTML = st.detected_roots.map((r) => `<option value="${esc(r)}">`).join("");
+  fillSettings();
+  if (!st.settings.xplane_root) {
+    $$(".tabs button").find((x) => x.dataset.tab === "settings").click();
+    logLine("Bitte X-Plane-12-Ordner in den Einstellungen angeben.");
+  }
+  if (st.settings.last_icao) $("#icao").value = st.settings.last_icao;
+  // Liste aller Facades für die Suche (einmalig)
+  api("/api/facades", { category: "generic", include_all: true }).then((d) => {
+    $("#facade-list").innerHTML = d.all.map((p) => `<option value="${esc(p)}">`).join("");
+  }).catch(() => {});
+})();

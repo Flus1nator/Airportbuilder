@@ -14,8 +14,8 @@ from .settings import detect_xplane_roots, load_settings
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
-        from .gui import run_gui
-        run_gui()
+        from .app import run_app
+        run_app()
         return 0
 
     ap = argparse.ArgumentParser(prog="airportbuilder", description="Erzeugt X-Plane-12-Custom-Scenery für einen Airport.")
@@ -27,6 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--all-buildings", action="store_true", help="auch Gebäude außerhalb der OSM-Flughafengrenze")
     ap.add_argument("--no-exclusion", action="store_true", help="Autogen/Bäume am Airport nicht ausblenden")
     ap.add_argument("--mapping", help="JSON-Datei: Kategorie -> Facade-Pfad(e)")
+    ap.add_argument("--no-nrw", action="store_true", help="keine amtlichen NRW-Gebäudedaten verwenden")
     args = ap.parse_args(argv)
 
     root = args.xplane or load_settings().get("xplane_root")
@@ -46,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
         only_inside_aerodrome=not args.all_buildings,
         exclude_autogen=not args.no_exclusion,
         mapping_file=Path(args.mapping) if args.mapping else None,
+        use_nrw=not args.no_nrw,
     )
     try:
         build(opts)

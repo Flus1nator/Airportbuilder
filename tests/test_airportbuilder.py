@@ -135,12 +135,13 @@ def test_dsf_text():
 
 def test_build_end_to_end(xplane, tmp_path):
     out = tmp_path / "pkg"
-    res = build(BuildOptions(xplane_root=xplane, icao="EDXX", output_dir=out, overpass_data=OVERPASS), log=lambda m: None)
+    res = build(BuildOptions(xplane_root=xplane, icao="EDXX", output_dir=out, overpass_data=OVERPASS,
+                                  use_nrw=False), log=lambda m: None)
     assert (out / "Earth nav data" / "apt.dat").is_file()
     ids = {b.osm_id for b in res.buildings}
-    assert "w13" not in ids  # außerhalb der Flughafengrenze
-    assert "w12" not in ids  # Dach
-    assert {"w10", "w11", "r20_0"} <= ids
+    assert "osm:w13" not in ids  # außerhalb der Flughafengrenze
+    assert "osm:w12" not in ids  # Dach
+    assert {"osm:w10", "osm:w11", "osm:r20_0"} <= ids
     assert all(b.facade for b in res.buildings)
     assert len(res.dsf_text_files) == 1
     assert (out / "airportbuilder_report.json").is_file()

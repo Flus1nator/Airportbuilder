@@ -69,6 +69,7 @@ def _pick_sized(paths: list[str], pattern: str, target: float, seed: str | int, 
 class FacadeLibrary:
     facades: list[str] = field(default_factory=list)
     objects: list[str] = field(default_factory=list)
+    real_paths: dict[str, list[Path]] = field(default_factory=dict)
     preferences: dict[str, list[str]] = field(default_factory=lambda: dict(DEFAULT_PREFERENCES))
     overrides: dict[str, list[str]] = field(default_factory=dict)
 
@@ -107,29 +108,44 @@ class FacadeLibrary:
         return cands[zlib.crc32(str(seed).encode()) % len(cands)]
 
 
-def parse_library_txt(path: os.PathLike | str, ext: str = ".fac") -> list[str]:
+def parse_library_exports(path: os.PathLike | str, ext: str = ".fac") -> list[tuple[str, Path]]:
+    """(virtueller Pfad, echte Datei) aller EXPORT-Zeilen mit passender Endung."""
     out = []
+    base = Path(path).parent
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             tok = line.split()
             if len(tok) >= 3 and tok[0] in EXPORT_KEYWORDS:
-                virt = tok[2] if tok[0] == "EXPORT_RATIO" and len(tok) >= 4 else tok[1]
+                if tok[0] == "EXPORT_RATIO" and len(tok) >= 4:
+                    virt, real = tok[2], " ".join(tok[3:])
+                else:
+                    virt, real = tok[1], " ".join(tok[2:])
                 if virt.lower().endswith(ext):
-                    out.append(virt)
+                    out.append((virt, base / real.replace("\\", "/")))
     return out
 
 
-def scan_xplane_library(xplane_root: os.PathLike | str, ext: str = ".fac") -> list[str]:
+def parse_library_txt(path: os.PathLike | str, ext: str = ".fac") -> list[str]:
+    return [v for v, _ in parse_library_exports(path, ext)]
+
+
+def _scan(xplane_root: os.PathLike | str, ext: str) -> dict[str, list[Path]]:
     base = Path(xplane_root) / "Resources" / "default scenery"
-    found: set[str] = set()
+    found: dict[str, list[Path]] = {}
     if base.is_dir():
-        for lib in base.glob("*/library.txt"):
-            found.update(parse_library_txt(lib, ext))
-    return sorted(found)
+        for lib in sorted(base.glob("*/library.txt")):
+            for virt, real in parse_library_exports(lib, ext):
+                found.setdefault(virt, []).append(real)
+    return found
+
+
+def scan_xplane_library(xplane_root: os.PathLike | str, ext: str = ".fac") -> list[str]:
+    return sorted(_scan(xplane_root, ext))
 
 
 def load_library(xplane_root: os.PathLike | str, mapping_file: os.PathLike | str | None = None) -> FacadeLibrary:
-    lib = FacadeLibrary(facades=scan_xplane_library(xplane_root), objects=scan_xplane_library(xplane_root, ".obj"))
+    facs, objs = _scan(xplane_root, ".fac"), _scan(xplane_root, ".obj")
+    lib = FacadeLibrary(facades=sorted(facs), objects=sorted(objs), real_paths={**facs, **objs})
     if mapping_file and Path(mapping_file).is_file():
         data = json.loads(Path(mapping_file).read_text(encoding="utf-8"))
         lib.overrides = {k: (v if isinstance(v, list) else [v]) for k, v in data.items()}
