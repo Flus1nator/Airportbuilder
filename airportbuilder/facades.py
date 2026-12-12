@@ -210,6 +210,9 @@ def place(b: "Building", lib: "FacadeLibrary | None") -> None:
     b.polys = chain_geometry(b, info)
     b.placement = "linie" if info is not None and not info.ring else "grundriss"
     b.model_height_m = shown_height(info, b.height_m)
+    # X-Plane zeigt Facades nicht zuverlässig, wenn die gewünschte Höhe unter der Modellhöhe
+    # liegt. Deshalb wird die Höhe in der DSF an die Facade angeglichen (aufgerundet).
+    b.dsf_height = max(1, math.ceil(b.model_height_m - 0.05)) if b.model_height_m else None
 
 
 def outlines(b: "Building", info: FacadeInfo | None) -> list[list[LonLat]]:

@@ -45,6 +45,7 @@ class Building:
     polys: list[list[LonLat]] = field(default_factory=list)  # tatsächlich geschriebene Geometrie
     model_height_m: float | None = None  # Höhe, die X-Plane mit der Facade tatsächlich zeigt
     placement: str = ""          # "grundriss" oder "linie"
+    dsf_height: int | None = None  # Höhenparameter in der DSF (an die Facade angeglichen)
 
     @property
     def center(self) -> LonLat:

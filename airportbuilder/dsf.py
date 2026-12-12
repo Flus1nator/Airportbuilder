@@ -108,7 +108,8 @@ def dsf_text(tile: Tile, buildings: list[Building],
         # DSFTool erwartet ganzzahlige Polygon-Parameter (Höhe in Metern)
         # RING-0-Facades (Hallen, Garagen) sind Linien aus zwei Punkten, sonst der Grundriss.
         for pts in (b.polys or [b.ring]):
-            out.append(f"BEGIN_POLYGON {index[b.facade]} {max(1, round(b.height_m))} 2")
+            height = b.dsf_height or max(1, round(b.height_m))
+            out.append(f"BEGIN_POLYGON {index[b.facade]} {height} 2")
             out.append("BEGIN_WINDING")
             for x, y in pts:
                 out.append(f"POLYGON_POINT {x:.9f} {y:.9f}")

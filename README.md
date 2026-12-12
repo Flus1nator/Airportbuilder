@@ -42,6 +42,8 @@ python -m airportbuilder --help
 - Kleine Gebäude werden Garagen bzw. Schuppen passender Breite, Zweckbauten flache Betriebsgebäude.
 - Satteldach-Hangars und Garagen sind in X-Plane *Linien-Facades* (`RING 0`): Sie werden als Linie aus zwei Punkten entlang der Längsachse gesetzt, ihre Breite und Höhe sind im Modell fest. Der Builder liest dafür die `.fac`-Dateien aus X-Plane aus. Passt ein Grundriss nicht (zu breit, L-förmig), nimmt er stattdessen eine Flachdach-Halle, die den Grundriss exakt übernimmt.
 - Bei Facades mit Stockwerken wählt der Builder die, deren Höhe der gewünschten am nächsten kommt.
+- Die Höhe in der DSF wird immer an die tatsächliche Modellhöhe der Facade angeglichen. Liegt sie darunter, zeigt X-Plane das Gebäude sonst teilweise oder gar nicht an.
+- Schneller testen: X-Plane offen lassen, im Builder neu bauen und in X-Plane im Menü *Developer → Reload scenery* wählen. Das lädt nur die Szenerie neu, ohne Neustart.
 - Die Kartenebene „So baut X-Plane (Vorschau)“ zeigt gestrichelt, welche Fläche X-Plane tatsächlich bebaut; im Gebäude-Editor steht dazu Breite und Höhe.
 - Kleine Tower werden als Tower-Objekt platziert.
 - Im Editor kann jedes Gebäude eine beliebige Facade aus der X-Plane-Library bekommen.

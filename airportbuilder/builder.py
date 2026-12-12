@@ -174,7 +174,7 @@ def _write_report(result: BuildResult, lib: FacadeLibrary, sources: list[str]) -
             {"id": b.osm_id, "name": b.name, "category": b.category, "height_m": b.height_m,
              "height_source": b.height_source, "area_m2": b.area_m2, "length_m": b.length_m,
              "width_m": b.width_m, "facade": b.facade, "object": b.obj,
-             "placement": b.placement, "shown_height_m": b.model_height_m}
+             "placement": b.placement, "shown_height_m": b.model_height_m, "dsf_height": b.dsf_height}
             for b in result.buildings
         ],
     }

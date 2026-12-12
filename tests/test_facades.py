@@ -120,10 +120,11 @@ def test_dsf_writes_two_point_lines(tmp_path):
     place(b, lib)
     assert b.placement == "linie" and b.model_height_m == 7.8
     txt = dsf_text((51, 7), [b])
+    assert "BEGIN_POLYGON 0 8 2" in txt                 # Höhe an Modell (7,8 m) angeglichen
     block = txt.split("BEGIN_WINDING")[1].split("END_WINDING")[0]
     assert block.count("POLYGON_POINT") == 2
     f = bld(rect(7.31, 51.78, 60, 45), h=11, bid="f")
     f.facade = choose_facade(f, lib)
     place(f, lib)
-    assert f.placement == "grundriss" and f.model_height_m == 11.4
+    assert f.placement == "grundriss" and f.model_height_m == 11.4 and f.dsf_height == 12
     assert dsf_text((51, 7), [f]).count("POLYGON_POINT") == 4
