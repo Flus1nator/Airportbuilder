@@ -40,7 +40,16 @@ Mit `--mapping eigene.json` lassen sich Facades je Kategorie festlegen, z. B.:
 }
 ```
 
-Kategorien: `terminal`, `hangar`, `industrial`, `commercial`, `residential`, `small`, `tower`, `generic`.
+Kategorien: `terminal`, `hangar`, `industrial`, `office`, `commercial`, `residential`, `small`, `tower`, `generic`.
+Mit `tower_object` lässt sich zusätzlich das Tower-Objekt (.obj) festlegen.
+
+## Wie Gebäude eingeordnet werden
+
+- Hallen (OSM `hangar` oder große, einfache Rechtecke ohne Typ) bekommen Satteldach-Hangars aus `lib/airport/hangars/gabled`, deren Spannweite (12 bis 50 m) zur Breite des Grundrisses passt.
+- Kleine Gebäude bis ca. 9 m Breite werden zu Garagen bzw. Schuppen passender Breite.
+- Vereinsheime, Werkstätten und sonstige mittelgroße Gebäude werden flache Zweckbauten.
+- Kleine Tower (Name enthält „Tower“ o. ä.) werden als echtes Tower-Objekt aus der Library platziert.
+- Es werden nur Gebäude übernommen, die in OpenStreetMap eingezeichnet sind. Fehlende Gebäude kann man in OSM nachtragen.
 
 ## Datenquellen und Lizenzen
 

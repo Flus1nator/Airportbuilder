@@ -102,8 +102,12 @@ def build(opts: BuildOptions, log: Log = print) -> BuildResult:
     if not lib.facades:
         result_warnings.append("Keine Laminar-Facades gefunden (Resources/default scenery/*/library.txt).")
     for b in buildings:
-        b.facade = lib.choose(b.category, b.osm_id)
-    missing = [b for b in buildings if not b.facade]
+        if b.category == "tower" and b.area_m2 < 150:
+            # kleiner Grundriss: echter Tower aus der Library statt Kasten
+            b.obj = lib.choose_object("tower", b.height_m if b.height_source != "schaetzung" else 8, b.osm_id)
+        if not b.obj:
+            b.facade = lib.choose(b.category, b.osm_id, b.width_m)
+    missing = [b for b in buildings if not (b.facade or b.obj)]
     if missing:
         result_warnings.append(f"{len(missing)} Gebäude ohne passende Facade übersprungen.")
 
@@ -114,7 +118,7 @@ def build(opts: BuildOptions, log: Log = print) -> BuildResult:
 
     result = BuildResult(output_dir=out, airport=airport, buildings=buildings, warnings=result_warnings)
 
-    tiles, crossing = group_by_tile(b for b in buildings if b.facade)
+    tiles, crossing = group_by_tile(b for b in buildings if b.facade or b.obj)
     if crossing:
         result_warnings.append(f"{len(crossing)} Gebäude liegen auf einer Kachelgrenze und wurden übersprungen.")
     excl_bbox = (s, w, n, e) if opts.exclude_autogen else None
@@ -162,7 +166,8 @@ def _write_report(result: BuildResult, lib: FacadeLibrary) -> None:
             {
                 "osm_id": b.osm_id, "name": b.name, "category": b.category,
                 "height_m": b.height_m, "height_source": b.height_source,
-                "area_m2": b.area_m2, "facade": b.facade,
+                "area_m2": b.area_m2, "length_m": b.length_m, "width_m": b.width_m,
+                "facade": b.facade, "object": b.obj,
             }
             for b in result.buildings
         ],
