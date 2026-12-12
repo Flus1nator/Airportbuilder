@@ -196,6 +196,8 @@ def test_server_api(tmp_path, monkeypatch):
         assert len(d["project"]["buildings"]) == 3
         f = call("/api/facades", {"category": "hangar", "ring": d["project"]["buildings"][0]["ring"]})
         assert f["auto"]
+        pl = call("/api/placement", {"project": d["project"]})["items"]
+        assert len(pl) == 3 and all(it["note"] for it in pl.values())
         d["project"]["buildings"][0]["height_m"] = 11
         d["project"]["layout_edits"]["added"].append({"code": 19, "lat": 50.86, "lon": 7.14})
         r = call("/api/build", {"project": d["project"]})

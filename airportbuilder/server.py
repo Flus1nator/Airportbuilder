@@ -14,13 +14,14 @@ from typing import Any
 
 from . import __version__
 from .aptdat import Airport
-from .builder import build_project, default_cache_dir, default_output_dir, load_airport
+from .builder import assign_facades, build_project, default_cache_dir, default_output_dir, load_airport
+from .facades import choose_facade, placement_preview
 from .geo import expand_bbox, oriented_dims
 from .imagery import dds_to_jpeg, find_textures, texture_preview
 from .layout import parse_layout, suggest_lighting
 from .library import FacadeLibrary, load_library
 from .buildings import DEFAULT_HEIGHTS
-from .project import CATEGORY_LABELS, Project, collect_buildings, load_project, save_project
+from .project import CATEGORY_LABELS, Project, ProjectBuilding, collect_buildings, load_project, save_project
 from .settings import detect_xplane_roots, is_xplane_root, load_settings, save_settings
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -130,9 +131,22 @@ def api_facades(st: AppState, body: dict) -> dict:
     auto = None
     if cat == "tower":
         auto = lib.choose_object("tower", 8, body.get("id", "x"))
+    if not auto and body.get("ring") and len(body["ring"]) >= 3:
+        b = ProjectBuilding(id=str(body.get("id", "x")), ring=body["ring"], category=cat,
+                            height_m=float(body.get("height_m") or DEFAULT_HEIGHTS.get(cat, 6.0))).to_building()
+        if b:
+            auto = choose_facade(b, lib)
     auto = auto or lib.choose(cat, body.get("id", "x"), width or None)
     return {"suggested": lib.candidates(cat)[:200], "auto": auto,
             "all": lib.building_facades() if body.get("include_all") else []}
+
+
+def api_placement(st: AppState, body: dict) -> dict:
+    """Was X-Plane aus den Gebäuden des Projekts tatsächlich baut (Facade, Form, Höhe)."""
+    project = Project.from_json(body["project"])
+    buildings = [b for b in (pb.to_building() for pb in project.buildings if not pb.excluded) if b]
+    assign_facades(buildings, st.library())
+    return {"items": placement_preview(buildings, st.library())}
 
 
 def api_suggest(st: AppState, body: dict) -> dict:
@@ -158,7 +172,7 @@ def api_output_dir(st: AppState, body: dict) -> dict:
 POST_ROUTES = {
     "/api/settings": api_settings, "/api/open": api_open, "/api/save": api_save,
     "/api/facades": api_facades, "/api/suggest_lighting": api_suggest, "/api/build": api_build,
-    "/api/output_dir": api_output_dir,
+    "/api/output_dir": api_output_dir, "/api/placement": api_placement,
 }
 
 

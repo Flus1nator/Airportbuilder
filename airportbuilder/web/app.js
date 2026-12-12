@@ -56,6 +56,7 @@ async function withBusy(text, fn) {
 }
 function setDirty(v = true) {
   S.dirty = v;
+  if (v) scheduleXpPreview();
   $("#dirty").textContent = v ? "● ungespeichert" : "";
 }
 function hint(text) {
@@ -78,10 +79,12 @@ const signGroup = L.layerGroup().addTo(map);
 const pointGroup = L.layerGroup().addTo(map);
 const buildingGroup = L.featureGroup().addTo(map);
 const highlightGroup = L.layerGroup().addTo(map);
+const xpGroup = L.layerGroup().addTo(map);
 L.control.layers(
   { "OpenStreetMap (online)": baseOsm, "Keine Grundkarte": baseNone },
   { "Luftbilder (Ortho4XP)": orthoGroup, "Airport-Layout": layoutGroup, "Rollweg-Namen": labelGroup,
-    "Schilder": signGroup, "Lichter & Objekte": pointGroup, "Gebäude": buildingGroup },
+    "Schilder": signGroup, "Lichter & Objekte": pointGroup, "Gebäude": buildingGroup,
+    "So baut X-Plane (Vorschau)": xpGroup },
   { collapsed: true },
 ).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
@@ -158,6 +161,37 @@ function drawOrtho() {
   if (S.ortho.length && map.hasLayer(baseOsm)) { /* OSM bleibt darunter als Rand */ }
 }
 
+// ------------------------------------------------------------------ X-Plane-Vorschau
+// Zeigt, welche Fläche die gewählte X-Plane-Facade tatsächlich bebaut (Hallen und Garagen
+// haben eine feste Breite und werden entlang der Längsachse gesetzt).
+let xpTimer = null;
+function scheduleXpPreview() {
+  clearTimeout(xpTimer);
+  xpTimer = setTimeout(refreshXpPreview, 700);
+}
+async function refreshXpPreview() {
+  if (!S.project) return;
+  try {
+    const d = await api("/api/placement", { project: S.project });
+    S.xp = d.items || {};
+    xpGroup.clearLayers();
+    for (const [id, it] of Object.entries(S.xp)) {
+      for (const ring of it.outlines || []) {
+        L.polygon(ringToLatLngs(ring), { color: "#ffb347", weight: 1.5, dashArray: "5 4", fill: false,
+          interactive: false }).addTo(xpGroup);
+      }
+    }
+    showXpNote();
+  } catch (e) { logLine("Vorschau: " + e.message); }
+}
+function showXpNote() {
+  const el = $("#be-xp");
+  if (!el) return;
+  const b = findB(S.selected);
+  const it = b && S.xp ? S.xp[b.id] : null;
+  el.textContent = b && b.excluded ? "Wird nicht gebaut." : (it ? it.note : "");
+}
+
 // ------------------------------------------------------------------ Gebäude
 function bStyle(b, selected) {
   const col = COLORS[b.category] || COLORS.generic;
@@ -221,6 +255,7 @@ function selectBuilding(id, pan = false) {
     "osm-levels": "aus Stockwerken (OSM)", schaetzung: "geschätzt", manual: "eigene Angabe" }[b.height_source] || b.height_source;
   $("#be-info").textContent = `Höhe: ${hs}${b.roof ? " · Dach: " + b.roof : ""}`;
   refreshFacadeChoices(b);
+  showXpNote();
   const tab = $$(".tabs button").find((x) => x.dataset.tab === "buildings");
   tab.click();
 }
@@ -229,7 +264,7 @@ async function refreshFacadeChoices(b) {
   const sel = $("#be-facade");
   sel.innerHTML = "<option value=''>Automatisch …</option>";
   try {
-    const d = await api("/api/facades", { category: b.category, id: b.id, ring: b.ring });
+    const d = await api("/api/facades", { category: b.category, id: b.id, ring: b.ring, height_m: b.height_m });
     sel.options[0].textContent = `Automatisch (${shortPath(d.auto) || "keine"})`;
     sel.options[0].dataset.path = d.auto || "";
     const list = new Set(d.suggested);
@@ -544,7 +579,7 @@ async function openAirport(reload) {
   if (!d) return;
   S.layout = d.layout; S.project = d.project; S.ortho = d.ortho;
   selectBuilding(null);
-  drawOrtho(); drawLayout(); drawBuildings(); renderLighting();
+  drawOrtho(); drawLayout(); drawBuildings(); renderLighting(); refreshXpPreview();
   map.setView(d.layout.center, 15);
   const allB = L.featureGroup([...layoutGroup.getLayers()]);
   try { map.fitBounds(allB.getBounds(), { padding: [30, 30] }); } catch (_) { /* leer */ }

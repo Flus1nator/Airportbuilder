@@ -137,3 +137,5 @@ label.check input { width: auto; }
 .pt-icon.beacon { border-color: #4fe07f; }
 .pt-icon.deleted { opacity: .35; }
 .osm-dim { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.85) saturate(.6); }
+
+.xp-note { color: #ffb347; margin-top: 4px; line-height: 1.35; }

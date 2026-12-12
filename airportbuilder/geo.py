@@ -120,3 +120,38 @@ def oriented_dims(ring: Sequence[LonLat]) -> tuple[float, float, float]:
     _, length, width, axis = best
     heading = (90.0 - math.degrees(axis)) % 180.0  # mathematischer Winkel -> Kurs, Achse ist ungerichtet
     return length, width, heading
+
+
+def oriented_box(ring: Sequence[LonLat]) -> tuple[LonLat, float, float, float]:
+    """Kleinstes umschließendes Rechteck: (Mittelpunkt, Länge m, Breite m, Kurs der Längsachse, 0 = Nord)."""
+    if len(ring) < 3:
+        c = centroid(ring) if ring else (0.0, 0.0)
+        return c, 0.0, 0.0, 0.0
+    origin = ring[0]
+    pts = to_local(ring, origin)
+    best = None
+    for i in range(len(pts)):
+        (ax, ay), (bx, by) = pts[i], pts[(i + 1) % len(pts)]
+        if (ax, ay) == (bx, by):
+            continue
+        ang = math.atan2(by - ay, bx - ax)
+        c, s = math.cos(ang), math.sin(ang)
+        us = [x * c + y * s for x, y in pts]
+        vs = [-x * s + y * c for x, y in pts]
+        w, h = max(us) - min(us), max(vs) - min(vs)
+        if best is None or w * h < best[0]:
+            mu, mv = (max(us) + min(us)) / 2, (max(vs) + min(vs)) / 2
+            cx, cy = mu * c - mv * s, mu * s + mv * c
+            axis = ang if w >= h else ang + math.pi / 2
+            best = (w * h, max(w, h), min(w, h), axis, cx, cy)
+    assert best is not None
+    _, length, width, axis, cx, cy = best
+    mx, my = meters_per_degree(origin[1])
+    center = (origin[0] + cx / mx, origin[1] + cy / my)
+    heading = (90.0 - math.degrees(axis)) % 180.0
+    return center, length, width, heading
+
+
+def offset_point(origin: LonLat, east_m: float, north_m: float) -> LonLat:
+    mx, my = meters_per_degree(origin[1])
+    return origin[0] + east_m / mx, origin[1] + north_m / my

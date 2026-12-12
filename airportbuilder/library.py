@@ -49,8 +49,10 @@ SIZED_OBJECTS: dict[str, list[str]] = {
 }
 
 
-def _pick_sized(paths: list[str], pattern: str, target: float, seed: str | int, tolerance: float = 1.15) -> str | None:
-    """Wählt aus einer Familie (Größe im Pfad) die größte Größe <= target*tolerance, sonst die kleinste."""
+def _pick_sized(paths: list[str], pattern: str, target: float, seed: str | int, tolerance: float | None = None) -> str | None:
+    """Wählt aus einer Familie (Größe im Pfad) eine Größe passend zu target.
+
+    Mit tolerance: die größte Größe <= target*tolerance (sonst die kleinste), ohne: die nächstliegende."""
     rx = re.compile(pattern, re.IGNORECASE)
     by_size: dict[int, list[str]] = {}
     for p in paths:
@@ -59,8 +61,11 @@ def _pick_sized(paths: list[str], pattern: str, target: float, seed: str | int, 
             by_size.setdefault(int(m.group(1)), []).append(p)
     if not by_size:
         return None
-    fitting = [s for s in by_size if s <= target * tolerance]
-    size = max(fitting) if fitting else min(by_size)
+    if tolerance is None:
+        size = min(by_size, key=lambda s: (abs(s - target), s))
+    else:
+        fitting = [s for s in by_size if s <= target * tolerance]
+        size = max(fitting) if fitting else min(by_size)
     variants = sorted(by_size[size])
     return variants[zlib.crc32(str(seed).encode()) % len(variants)]
 
@@ -96,10 +101,16 @@ class FacadeLibrary:
                 return pick
         return None
 
+    def choose_sized(self, category: str, seed: str | int, width_m: float) -> str | None:
+        """Facade aus einer Familie mit fester Breite (Satteldach-Hallen, Garagen), sonst None."""
+        if width_m and category in SIZED_FACADES and not self.overrides.get(category):
+            return _pick_sized(self.building_facades(), SIZED_FACADES[category], width_m, seed)
+        return None
+
     def choose(self, category: str, seed: str | int, width_m: float | None = None) -> str | None:
         """Deterministische Auswahl, damit gleiche Gebäude bei jedem Lauf gleich aussehen."""
-        if width_m and category in SIZED_FACADES and not self.overrides.get(category):
-            pick = _pick_sized(self.building_facades(), SIZED_FACADES[category], width_m, seed)
+        if width_m:
+            pick = self.choose_sized(category, seed, width_m)
             if pick:
                 return pick
         cands = self.candidates(category)

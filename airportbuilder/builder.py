@@ -12,6 +12,7 @@ from . import __version__
 from .aptdat import Airport, extract_airport, global_apt_dat, write_apt_dat
 from .buildings import Building
 from .dsf import compile_dsf, dsf_text, find_dsftool, group_by_tile, tile_relpath
+from .facades import choose_facade, place
 from .geo import expand_bbox
 from .layout import apply_edits
 from .library import FacadeLibrary, load_library
@@ -76,7 +77,9 @@ def assign_facades(buildings: list[Building], lib: FacadeLibrary) -> None:
         if b.category == "tower" and b.area_m2 < 150:
             b.obj = lib.choose_object("tower", b.height_m if b.height_source != "schaetzung" else 8, b.osm_id)
         if not b.obj:
-            b.facade = lib.choose(b.category, b.osm_id, b.width_m)
+            b.facade = choose_facade(b, lib)
+    for b in buildings:
+        place(b, lib)
 
 
 def build_project(project: Project, xplane_root: Path, output_dir: Path | None = None,
@@ -170,7 +173,8 @@ def _write_report(result: BuildResult, lib: FacadeLibrary, sources: list[str]) -
         "buildings": [
             {"id": b.osm_id, "name": b.name, "category": b.category, "height_m": b.height_m,
              "height_source": b.height_source, "area_m2": b.area_m2, "length_m": b.length_m,
-             "width_m": b.width_m, "facade": b.facade, "object": b.obj}
+             "width_m": b.width_m, "facade": b.facade, "object": b.obj,
+             "placement": b.placement, "shown_height_m": b.model_height_m}
             for b in result.buildings
         ],
     }

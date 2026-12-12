@@ -38,8 +38,11 @@ python -m airportbuilder --help
 
 ## Facade-Zuordnung
 
-- Hallen bekommen Satteldach-Hangars (`lib/airport/hangars/gabled`) mit zur Grundrissbreite passender Spannweite (12 bis 50 m), bei LoD2-Daten mit der gemessenen Traufhöhe.
+- Hallen bekommen Satteldach-Hangars (`lib/airport/hangars/gabled`) mit der Spannweite, die der Grundrissbreite am nächsten kommt.
 - Kleine Gebäude werden Garagen bzw. Schuppen passender Breite, Zweckbauten flache Betriebsgebäude.
+- Satteldach-Hangars und Garagen sind in X-Plane *Linien-Facades* (`RING 0`): Sie werden als Linie aus zwei Punkten entlang der Längsachse gesetzt, ihre Breite und Höhe sind im Modell fest. Der Builder liest dafür die `.fac`-Dateien aus X-Plane aus. Passt ein Grundriss nicht (zu breit, L-förmig), nimmt er stattdessen eine Flachdach-Halle, die den Grundriss exakt übernimmt.
+- Bei Facades mit Stockwerken wählt der Builder die, deren Höhe der gewünschten am nächsten kommt.
+- Die Kartenebene „So baut X-Plane (Vorschau)“ zeigt gestrichelt, welche Fläche X-Plane tatsächlich bebaut; im Gebäude-Editor steht dazu Breite und Höhe.
 - Kleine Tower werden als Tower-Objekt platziert.
 - Im Editor kann jedes Gebäude eine beliebige Facade aus der X-Plane-Library bekommen.
 

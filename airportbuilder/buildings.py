@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .geo import LonLat, centroid, clean_ring, oriented_dims, signed_area_m2
 from .osm import OsmFeature
@@ -42,6 +42,9 @@ class Building:
     width_m: float = 0.0
     heading_deg: float = 0.0     # Kurs der Längsachse
     obj: str | None = None       # statt Facade als Objekt dargestellt (z. B. Tower)
+    polys: list[list[LonLat]] = field(default_factory=list)  # tatsächlich geschriebene Geometrie
+    model_height_m: float | None = None  # Höhe, die X-Plane mit der Facade tatsächlich zeigt
+    placement: str = ""          # "grundriss" oder "linie"
 
     @property
     def center(self) -> LonLat:
