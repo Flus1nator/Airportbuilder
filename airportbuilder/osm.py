@@ -19,6 +19,7 @@ from .geo import LonLat
 OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
 ]
 USER_AGENT = "Airportbuilder/0.1 (X-Plane scenery generator)"
 

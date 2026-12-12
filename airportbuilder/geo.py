@@ -96,3 +96,27 @@ def expand_bbox(lats: Iterable[float], lons: Iterable[float], margin_m: float) -
     s, n, w, e = min(lats), max(lats), min(lons), max(lons)
     mx, my = meters_per_degree((s + n) / 2)
     return (s - margin_m / my, w - margin_m / mx, n + margin_m / my, e + margin_m / mx)
+
+
+def oriented_dims(ring: Sequence[LonLat]) -> tuple[float, float, float]:
+    """Kleinstes umschließendes Rechteck: (Länge m, Breite m, Kurs der Längsachse in Grad, 0 = Nord)."""
+    if len(ring) < 3:
+        return 0.0, 0.0, 0.0
+    pts = to_local(ring, ring[0])
+    best: tuple[float, float, float, float] | None = None
+    for i in range(len(pts)):
+        (ax, ay), (bx, by) = pts[i], pts[(i + 1) % len(pts)]
+        if (ax, ay) == (bx, by):
+            continue
+        ang = math.atan2(by - ay, bx - ax)
+        c, s = math.cos(ang), math.sin(ang)
+        xs = [x * c + y * s for x, y in pts]
+        ys = [-x * s + y * c for x, y in pts]
+        w, h = max(xs) - min(xs), max(ys) - min(ys)
+        if best is None or w * h < best[0]:
+            axis = ang if w >= h else ang + math.pi / 2
+            best = (w * h, max(w, h), min(w, h), axis)
+    assert best is not None
+    _, length, width, axis = best
+    heading = (90.0 - math.degrees(axis)) % 180.0  # mathematischer Winkel -> Kurs, Achse ist ungerichtet
+    return length, width, heading

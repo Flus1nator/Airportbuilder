@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Iterable
 
 from .buildings import Building
+from .geo import centroid
 
 Tile = tuple[int, int]  # (lat, lon) der Südwestecke
 
@@ -62,14 +63,21 @@ def dsf_text(tile: Tile, buildings: list[Building],
     lat, lon = tile
     defs: list[str] = []
     index: dict[str, int] = {}
+    obj_defs: list[str] = []
+    obj_index: dict[str, int] = {}
     for b in buildings:
-        if b.facade and b.facade not in index:
+        if b.obj:
+            if b.obj not in obj_index:
+                obj_index[b.obj] = len(obj_defs)
+                obj_defs.append(b.obj)
+        elif b.facade and b.facade not in index:
             index[b.facade] = len(defs)
             defs.append(b.facade)
 
     out = ["I", "800 written by Airportbuilder", "DSF2TEXT", ""]
     out.append("PROPERTY sim/planet earth")
     out.append("PROPERTY sim/overlay 1")
+    out.append("PROPERTY sim/require_object 1/0")
     out.append("PROPERTY sim/require_facade 6/0")
     out.append("PROPERTY sim/creation_agent Airportbuilder")
     if exclusion_bbox:
@@ -83,11 +91,18 @@ def dsf_text(tile: Tile, buildings: list[Building],
     out.append(f"PROPERTY sim/north {lat + 1}")
     out.append(f"PROPERTY sim/south {lat}")
     out.append("")
+    for d in obj_defs:
+        out.append(f"OBJECT_DEF {d}")
     for d in defs:
         out.append(f"POLYGON_DEF {d}")
     out.append("")
     for b in buildings:
-        if not b.facade:
+        if b.obj:
+            cx, cy = centroid(b.ring)
+            out.append(f"# OSM {b.osm_id} {b.category} {b.name}".rstrip())
+            out.append(f"OBJECT {obj_index[b.obj]} {cx:.9f} {cy:.9f} {b.heading_deg:.1f}")
+    for b in buildings:
+        if b.obj or not b.facade:
             continue
         out.append(f"# OSM {b.osm_id} {b.category} {b.height_m:.1f}m ({b.height_source}) {b.name}".rstrip())
         # DSFTool erwartet ganzzahlige Polygon-Parameter (Höhe in Metern)

@@ -103,6 +103,7 @@ def test_library(tmp_path, xplane):
     assert not any("fence" in f or "bridge" in f for f in lib.building_facades())
     assert "Levels_01" in lib.choose("terminal", "w1")
     assert "hangar" in lib.choose("hangar", "w2")
+    assert "Levels_01" in lib.choose("terminal", "w1", 20.0)
     assert lib.choose("industrial", "w3") is not None  # Fallback
     assert FacadeLibrary().choose("terminal", 1) is None
 
@@ -144,3 +145,45 @@ def test_build_end_to_end(xplane, tmp_path):
     assert len(res.dsf_text_files) == 1
     assert (out / "airportbuilder_report.json").is_file()
     assert not res.compiled  # kein DSFTool im Test
+
+
+def test_sized_hangar_and_tower_object():
+    from airportbuilder.library import FacadeLibrary
+    lib = FacadeLibrary(
+        facades=[f"lib/airport/hangars/gabled/uni_{w}m/green_1.fac" for w in (12, 16, 20, 24, 30)]
+        + ["lib/airport/buildings/utility/garage/5m/a.fac", "lib/airport/buildings/utility/garage/8m/b.fac",
+           "lib/airport/hangars/door/Uni/blue_1.fac"],
+        objects=["lib/airport/European_Airports/towers/Germany_8m.obj",
+                 "lib/airport/European_Airports/towers/Germany_16m.obj"],
+    )
+    assert "uni_24m" in lib.choose("hangar", "a", 25)
+    assert "uni_20m" in lib.choose("hangar", "a", 20.5)
+    assert "uni_12m" in lib.choose("hangar", "a", 9)
+    assert "garage/5m" in lib.choose("small", "a", 5.5)
+    assert all("door" not in f for f in lib.building_facades())
+    assert lib.choose_object("tower", 10, "a").endswith("Germany_8m.obj")
+    assert lib.choose_object("tower", 20, "a").endswith("Germany_16m.obj")
+
+
+def test_refine_generic_buildings():
+    def rect(w, h):
+        dx, dy = w / 69000.0, h / 111320.0  # grob Meter -> Grad bei ~51.8° N
+        return [(7.0, 51.8), (7.0 + dx, 51.8), (7.0 + dx, 51.8 + dy), (7.0, 51.8 + dy), (7.0, 51.8)]
+    hall = from_osm(OsmFeature("w1", {"building": "yes"}, rect(40, 20)))
+    assert hall.category == "hangar" and 18 < hall.width_m < 22 and 5 <= hall.height_m <= 8
+    shed = from_osm(OsmFeature("w2", {"building": "yes"}, rect(10, 6)))
+    assert shed.category == "small"
+    club = from_osm(OsmFeature("w3", {"building": "yes", "name": "Vereinsheim"}, rect(30, 9)))
+    assert club.category == "commercial"
+    tower = from_osm(OsmFeature("w4", {"building": "yes", "name": "Tower Borkenberge"}, rect(9, 8)))
+    assert tower.category == "tower"
+
+
+def test_dsf_object_for_tower():
+    tower = from_osm(OsmFeature("w4", {"building": "yes", "name": "Tower"},
+                                [(7.1, 50.1), (7.1001, 50.1), (7.1001, 50.1001), (7.1, 50.1001), (7.1, 50.1)]))
+    tower.obj = "lib/airport/European_Airports/towers/Germany_8m.obj"
+    txt = dsf_text((50, 7), [tower])
+    assert "OBJECT_DEF lib/airport/European_Airports/towers/Germany_8m.obj" in txt
+    assert any(l.startswith("OBJECT 0 7.10005") for l in txt.splitlines())
+    assert "BEGIN_POLYGON" not in txt
