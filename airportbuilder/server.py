@@ -17,6 +17,7 @@ from .aptdat import Airport
 from .builder import assign_facades, build_project, default_cache_dir, default_output_dir, load_airport
 from .facades import choose_facade, placement_preview
 from .geo import expand_bbox, oriented_dims
+from .imports import apply_imports, load_import_data, new_import
 from .imagery import dds_to_jpeg, find_textures, texture_preview
 from .layout import parse_layout, suggest_lighting
 from .library import FacadeLibrary, load_library
@@ -145,8 +146,30 @@ def api_placement(st: AppState, body: dict) -> dict:
     """Was X-Plane aus den Gebäuden des Projekts tatsächlich baut (Facade, Form, Höhe)."""
     project = Project.from_json(body["project"])
     buildings = [b for b in (pb.to_building() for pb in project.buildings if not pb.excluded) if b]
+    buildings, _, replaced, _ = apply_imports(buildings, project.imports, default_cache_dir(), st.log)
     assign_facades(buildings, st.library())
-    return {"items": placement_preview(buildings, st.library())}
+    return {"items": placement_preview(buildings, st.library()), "replaced": sorted(replaced)}
+
+
+def _import_objects(data: dict) -> list[dict]:
+    return [{"name": o["name"], "ring": o["ring"], "building": o["building"], "height_m": o["height_m"],
+             "lon": o["lon"], "lat": o["lat"]} for o in data["objects"]]
+
+
+def api_import(st: AppState, body: dict) -> dict:
+    """Fremd-Szenerie (MSFS-Paketordner oder ZIP) umwandeln."""
+    source = str(body.get("source", "")).strip().strip('"')
+    if not source or not Path(source).exists():
+        raise ValueError("Pfad nicht gefunden: " + source)
+    st.log_lines.clear()
+    entry = new_import(body["icao"], source, default_cache_dir(), st.log)
+    data = load_import_data(entry, default_cache_dir())
+    return {"entry": entry, "objects": _import_objects(data) if data else [], "log": st.log_lines}
+
+
+def api_import_data(st: AppState, body: dict) -> dict:
+    data = load_import_data(body.get("entry") or {}, default_cache_dir())
+    return {"objects": _import_objects(data) if data else [], "missing": data is None}
 
 
 def api_suggest(st: AppState, body: dict) -> dict:
@@ -173,6 +196,7 @@ POST_ROUTES = {
     "/api/settings": api_settings, "/api/open": api_open, "/api/save": api_save,
     "/api/facades": api_facades, "/api/suggest_lighting": api_suggest, "/api/build": api_build,
     "/api/output_dir": api_output_dir, "/api/placement": api_placement,
+    "/api/import": api_import, "/api/import_data": api_import_data,
 }
 
 

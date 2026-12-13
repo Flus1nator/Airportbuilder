@@ -63,6 +63,7 @@ class Project:
     layout_edits: dict[str, Any] = field(default_factory=lambda: {"runways": {}, "points": [], "added": []})
     sources: list[str] = field(default_factory=list)
     version: int = 1
+    imports: list[dict[str, Any]] = field(default_factory=list)   # umgewandelte Fremd-Szenerien
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -73,7 +74,8 @@ class Project:
         blds = [ProjectBuilding(**{k: v for k, v in b.items() if k in names}) for b in data.get("buildings", [])]
         return cls(icao=data["icao"], buildings=blds,
                    layout_edits=data.get("layout_edits") or {"runways": {}, "points": [], "added": []},
-                   sources=data.get("sources", []), version=data.get("version", 1))
+                   sources=data.get("sources", []), version=data.get("version", 1),
+                   imports=data.get("imports") or [])
 
 
 def projects_dir() -> Path:

@@ -54,6 +54,17 @@ Mit `--mapping eigene.json` (Kommandozeile) lassen sich Facades je Kategorie fes
 { "hangar": ["lib/airport/hangars/gabled/uni_30m/white_1.fac"], "tower_object": ["lib/airport/European_Airports/towers/Germany_16m.obj"] }
 ```
 
+## Szenerien aus anderen Simulatoren (Import)
+
+Im Reiter **Import** lässt sich ein MSFS-2020/2024-Szeneriepaket übernehmen: den Paketordner aus `Community`
+oder eine ZIP-Datei angeben und auf *Importieren* klicken.
+
+- Eigene 3D-Modelle des Pakets (glTF in den BGL-Dateien) werden zu X-Plane-Objekten (OBJ8), DDS-Texturen zu PNG.
+- Positionen, Ausrichtung und Maßstab werden aus den Platzierungen übernommen und in die DSF geschrieben.
+- Objekte aus der MSFS-eigenen Bibliothek (Autos, Menschen, Standardgebäude) gibt es in X-Plane nicht; sie werden gezählt, aber ausgelassen.
+- Importierte Gebäudemodelle ersetzen die automatisch erzeugten Gebäude an derselben Stelle (abschaltbar).
+- Verschlüsselte Marketplace-Pakete lassen sich nicht lesen. Bitte nur Szenerien verwenden, die du nutzen darfst; die umgewandelten Dateien sind für den eigenen Gebrauch.
+
 ## Datenquellen und Lizenzen
 
 - Airport-Layout: X-Plane Global Airports (Laminar Research / X-Plane Scenery Gateway), nur lokal gelesen.

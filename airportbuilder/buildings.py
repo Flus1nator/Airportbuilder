@@ -46,6 +46,7 @@ class Building:
     model_height_m: float | None = None  # Höhe, die X-Plane mit der Facade tatsächlich zeigt
     placement: str = ""          # "grundriss" oder "linie"
     dsf_height: int | None = None  # Höhenparameter in der DSF (an die Facade angeglichen)
+    pos: LonLat | None = None    # exakte Objektposition (importierte Modelle), sonst Mittelpunkt
 
     @property
     def center(self) -> LonLat:

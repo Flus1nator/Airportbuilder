@@ -1,3 +1,3 @@
 """Airportbuilder: erzeugt X-Plane-12-Custom-Scenery-Airports aus X-Plane-Daten und OSM."""
 
-__version__ = "0.2.2"
+__version__ = "0.3.0"

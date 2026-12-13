@@ -98,7 +98,7 @@ def dsf_text(tile: Tile, buildings: list[Building],
     out.append("")
     for b in buildings:
         if b.obj:
-            cx, cy = centroid(b.ring)
+            cx, cy = b.pos or centroid(b.ring)
             out.append(f"# OSM {b.osm_id} {b.category} {b.name}".rstrip())
             out.append(f"OBJECT {obj_index[b.obj]} {cx:.9f} {cy:.9f} {b.heading_deg:.1f}")
     for b in buildings:

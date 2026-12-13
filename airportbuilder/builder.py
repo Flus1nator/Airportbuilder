@@ -14,6 +14,7 @@ from .buildings import Building
 from .dsf import compile_dsf, dsf_text, find_dsftool, group_by_tile, tile_relpath
 from .facades import choose_facade, place
 from .geo import expand_bbox
+from .imports import apply_imports, copy_imports
 from .layout import apply_edits
 from .library import FacadeLibrary, load_library
 from .project import Project, collect_buildings
@@ -45,6 +46,7 @@ class BuildResult:
     dsf_text_files: list[Path] = field(default_factory=list)
     compiled: bool = False
     warnings: list[str] = field(default_factory=list)
+    imported: list[Building] = field(default_factory=list)
 
 
 def default_cache_dir() -> Path:
@@ -72,7 +74,7 @@ def default_output_dir(xplane_root: Path, icao: str) -> Path:
 
 def assign_facades(buildings: list[Building], lib: FacadeLibrary) -> None:
     for b in buildings:
-        if b.facade:
+        if b.facade or b.obj:
             continue
         if b.category == "tower" and b.area_m2 < 150:
             b.obj = lib.choose_object("tower", b.height_m if b.height_source != "schaetzung" else 8, b.osm_id)
@@ -91,6 +93,9 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
     edited = apply_edits(airport, project.layout_edits)
 
     buildings = [b for b in (pb.to_building() for pb in project.buildings if not pb.excluded) if b]
+    buildings, imported, replaced, import_dirs = apply_imports(buildings, project.imports, default_cache_dir(), log)
+    if imported:
+        log(f"{len(imported)} importierte Objekte, {len(replaced)} erzeugte Gebäude dadurch ersetzt.")
     lib = load_library(root, mapping_file)
     warnings: list[str] = []
     if not lib.facades:
@@ -105,15 +110,17 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
     write_apt_dat(edited, out / "Earth nav data" / "apt.dat")
     log(f"apt.dat geschrieben: {out / 'Earth nav data' / 'apt.dat'}")
 
+    copy_imports(import_dirs, out)
     result = BuildResult(output_dir=out, airport=edited, buildings=buildings, warnings=warnings)
-    tiles, crossing = group_by_tile(b for b in buildings if b.facade or b.obj)
+    result.imported = imported
+    tiles, crossing = group_by_tile(b for b in buildings + imported if b.facade or b.obj)
     if crossing:
         warnings.append(f"{len(crossing)} Gebäude liegen auf einer Kachelgrenze und wurden übersprungen.")
 
     excl_bbox = None
-    if exclude_autogen and buildings:
-        lats = [p[1] for b in buildings for p in b.ring]
-        lons = [p[0] for b in buildings for p in b.ring]
+    if exclude_autogen and (buildings or imported):
+        lats = [p[1] for b in buildings + imported for p in b.ring]
+        lons = [p[0] for b in buildings + imported for p in b.ring]
         excl_bbox = expand_bbox(lats, lons, 30.0)
 
     tool = find_dsftool(dsftool, root)
@@ -142,7 +149,7 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
     _write_report(result, lib, project.sources)
     for wmsg in warnings:
         log("WARNUNG: " + wmsg)
-    log(f"Fertig: {out}  ({len(buildings)} Gebäude)")
+    log(f"Fertig: {out}  ({len(buildings)} Gebäude, {len(imported)} importierte Objekte)")
     return result
 
 
@@ -169,6 +176,7 @@ def _write_report(result: BuildResult, lib: FacadeLibrary, sources: list[str]) -
         "apt_source": result.airport.source,
         "sources": sources,
         "facades_available": len(lib.facades),
+        "imported_objects": len(result.imported),
         "warnings": result.warnings,
         "buildings": [
             {"id": b.osm_id, "name": b.name, "category": b.category, "height_m": b.height_m,

@@ -80,11 +80,12 @@ const pointGroup = L.layerGroup().addTo(map);
 const buildingGroup = L.featureGroup().addTo(map);
 const highlightGroup = L.layerGroup().addTo(map);
 const xpGroup = L.layerGroup().addTo(map);
+const importGroup = L.layerGroup().addTo(map);
 L.control.layers(
   { "OpenStreetMap (online)": baseOsm, "Keine Grundkarte": baseNone },
   { "Luftbilder (Ortho4XP)": orthoGroup, "Airport-Layout": layoutGroup, "Rollweg-Namen": labelGroup,
     "Schilder": signGroup, "Lichter & Objekte": pointGroup, "Gebäude": buildingGroup,
-    "So baut X-Plane (Vorschau)": xpGroup },
+    "So baut X-Plane (Vorschau)": xpGroup, "Importierte Modelle": importGroup },
   { collapsed: true },
 ).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
@@ -174,7 +175,13 @@ async function refreshXpPreview() {
   try {
     const d = await api("/api/placement", { project: S.project });
     S.xp = d.items || {};
+    S.replaced = new Set(d.replaced || []);
     xpGroup.clearLayers();
+    for (const b of S.project.buildings) {
+      const lyr = S.bLayers.get(b.id);
+      if (lyr && S.replaced.has(b.id)) lyr.setStyle({ dashArray: "2 4", fillOpacity: 0.05 });
+      else if (lyr) lyr.setStyle(bStyle(b, b.id === S.selected));
+    }
     for (const [id, it] of Object.entries(S.xp)) {
       for (const ring of it.outlines || []) {
         L.polygon(ringToLatLngs(ring), { color: "#ffb347", weight: 1.5, dashArray: "5 4", fill: false,
@@ -189,8 +196,74 @@ function showXpNote() {
   if (!el) return;
   const b = findB(S.selected);
   const it = b && S.xp ? S.xp[b.id] : null;
-  el.textContent = b && b.excluded ? "Wird nicht gebaut." : (it ? it.note : "");
+  el.textContent = b && b.excluded ? "Wird nicht gebaut."
+    : (b && S.replaced && S.replaced.has(b.id)) ? "Wird durch ein importiertes Modell ersetzt."
+    : (it ? it.note : "");
 }
+
+// ------------------------------------------------------------------ Import (MSFS)
+S.importObjects = {};
+function drawImports() {
+  importGroup.clearLayers();
+  for (const e of S.project?.imports || []) {
+    if (!e.enabled) continue;
+    for (const o of S.importObjects[e.id] || []) {
+      if (o.ring.length >= 3) {
+        L.polygon(ringToLatLngs(o.ring), { color: "#c77dff", weight: o.building ? 2 : 1, fillOpacity: o.building ? 0.25 : 0.1 })
+          .bindTooltip(`${esc(o.name)} · ${o.height_m} m (importiert)`, { sticky: true }).addTo(importGroup);
+      }
+    }
+  }
+}
+async function loadImports() {
+  for (const e of S.project?.imports || []) {
+    if (S.importObjects[e.id]) continue;
+    try {
+      const d = await api("/api/import_data", { entry: e });
+      S.importObjects[e.id] = d.objects;
+      if (d.missing) logLine(`Import „${e.title}“ nicht mehr vorhanden – bitte neu importieren.`);
+    } catch (err) { logLine("Import: " + err.message); }
+  }
+  drawImports(); renderImports();
+}
+function renderImports() {
+  const ul = $("#imp-list");
+  const list = S.project?.imports || [];
+  ul.innerHTML = list.map((e) => {
+    const s = e.summary || {};
+    return `<li class="card" data-id="${esc(e.id)}">
+      <div class="card-title">${esc(e.title || e.id)}</div>
+      <div class="muted small">${s.converted ?? "?"} Objekte aus ${s.models ?? "?"} Modellen übernommen,
+        ${s.library_objects_skipped ?? 0} MSFS-Bibliotheksobjekte ausgelassen${(s.textures_failed || []).length ? `, ${s.textures_failed.length} Texturen nicht lesbar` : ""}.</div>
+      <label class="check"><input type="checkbox" data-k="enabled" ${e.enabled ? "checked" : ""}> Beim Bauen verwenden</label>
+      <label class="check"><input type="checkbox" data-k="replace_generated" ${e.replace_generated ? "checked" : ""}> Ersetzt erzeugte Gebäude an gleicher Stelle</label>
+      <button class="btn tiny danger" data-del="1">Entfernen</button>
+    </li>`;
+  }).join("") || `<li class="muted small">Noch nichts importiert.</li>`;
+}
+$("#imp-list").addEventListener("change", (ev) => {
+  const li = ev.target.closest("li"); const k = ev.target.dataset.k;
+  const e = S.project.imports.find((x) => x.id === li?.dataset.id);
+  if (!e || !k) return;
+  e[k] = ev.target.checked; setDirty(); drawImports();
+});
+$("#imp-list").addEventListener("click", (ev) => {
+  if (!ev.target.dataset.del) return;
+  const id = ev.target.closest("li").dataset.id;
+  S.project.imports = S.project.imports.filter((x) => x.id !== id);
+  setDirty(); drawImports(); renderImports();
+});
+$("#btn-import").addEventListener("click", async () => {
+  if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
+  const source = $("#imp-path").value.trim();
+  if (!source) return;
+  const d = await withBusy("Szenerie wird umgewandelt …", () => api("/api/import", { icao: S.project.icao, source }));
+  if (!d) return;
+  S.project.imports = [...(S.project.imports || []), d.entry];
+  S.importObjects[d.entry.id] = d.objects;
+  setDirty(); drawImports(); renderImports();
+  logLine(`Import „${d.entry.title}“: ${d.entry.summary.converted} Objekte übernommen.`);
+});
 
 // ------------------------------------------------------------------ Gebäude
 function bStyle(b, selected) {
@@ -579,7 +652,8 @@ async function openAirport(reload) {
   if (!d) return;
   S.layout = d.layout; S.project = d.project; S.ortho = d.ortho;
   selectBuilding(null);
-  drawOrtho(); drawLayout(); drawBuildings(); renderLighting(); refreshXpPreview();
+  S.importObjects = {};
+  drawOrtho(); drawLayout(); drawBuildings(); renderLighting(); refreshXpPreview(); loadImports();
   map.setView(d.layout.center, 15);
   const allB = L.featureGroup([...layoutGroup.getLayers()]);
   try { map.fitBounds(allB.getBounds(), { padding: [30, 30] }); } catch (_) { /* leer */ }

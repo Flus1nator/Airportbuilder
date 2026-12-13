@@ -33,6 +33,7 @@
       <button data-tab="buildings" class="active">Gebäude</button>
       <button data-tab="lighting">Beleuchtung</button>
       <button data-tab="layout">Rollwege</button>
+      <button data-tab="import">Import</button>
       <button data-tab="settings">Einstellungen</button>
     </nav>
 
@@ -103,6 +104,22 @@
         <label class="check"><input id="opt-labels" type="checkbox" checked> Rollweg-Bezeichnungen anzeigen</label>
         <label class="check"><input id="opt-signs" type="checkbox" checked> Schilder anzeigen</label>
       </div>
+    </section>
+
+    <section id="tab-import" class="tab">
+      <div class="card">
+        <div class="card-title">Szenerie aus anderem Simulator</div>
+        <p class="muted small">MSFS 2020/2024-Paket (Ordner aus „Community“ oder ZIP). Eigene 3D-Modelle werden
+          zu X-Plane-Objekten, Texturen zu PNG. Objekte aus der MSFS-Bibliothek gibt es in X-Plane nicht,
+          sie werden ausgelassen. Verschlüsselte Marketplace-Pakete lassen sich nicht lesen.</p>
+        <label>Pfad zum Paket
+          <input id="imp-path" type="text" spellcheck="false" placeholder="C:\…\Community\edlb  oder  …\edlb.zip">
+        </label>
+        <button id="btn-import" class="btn primary">Importieren</button>
+      </div>
+      <ul id="imp-list" class="imp-list"></ul>
+      <div class="card muted small">Importierte Gebäudemodelle ersetzen die automatisch erzeugten Gebäude an
+        derselben Stelle (abschaltbar). Bitte nur Szenerien verwenden, die du selbst nutzen darfst.</div>
     </section>
 
     <section id="tab-settings" class="tab">

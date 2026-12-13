@@ -139,3 +139,4 @@ label.check input { width: auto; }
 .osm-dim { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.85) saturate(.6); }
 
 .xp-note { color: #ffb347; margin-top: 4px; line-height: 1.35; }
+.imp-list { list-style: none; padding: 0; margin: 0; }
