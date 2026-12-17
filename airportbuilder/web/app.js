@@ -937,6 +937,7 @@ async function openAirport(reload) {
   try { map.fitBounds(allB.getBounds(), { padding: [30, 30] }); } catch (_) { /* leer */ }
   document.title = `Airportbuilder – ${icao} ${d.layout.name}`;
   setDirty(false);
+  searchSceneries(icao, false);
   logLine(`${icao} ${d.layout.name}: ${S.project.buildings.length} Gebäude, ${S.ortho.length} Luftbild-Kacheln. Quellen: ${S.project.sources.join(", ")}`);
 }
 $("#open-form").addEventListener("submit", (e) => { e.preventDefault(); openAirport(false); });
@@ -974,6 +975,54 @@ window.AB_select = (id) => {
 };
 window.AB_api = api;
 window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+// ------------------------------------------------------------------ Szenerie-Suche
+async function searchSceneries(icao, refresh) {
+  S.scnFor = icao;
+  $("#scn-status").textContent = `Suche Szenerien für ${icao} …`;
+  $("#scn-list").innerHTML = ""; $("#scn-hidden").innerHTML = ""; $("#scn-installed").textContent = "";
+  $("#scn-hidden-box").classList.add("hidden");
+  $("#scn-badge").classList.add("hidden");
+  let r;
+  try { r = await api("/api/scenery_search", { icao, refresh }); }
+  catch (e) { if (S.scnFor === icao) $("#scn-status").textContent = "Suche fehlgeschlagen: " + e.message; return; }
+  if (S.scnFor !== icao) return;      // inzwischen anderer Airport geöffnet
+  renderSceneries(r);
+}
+function renderSceneries(r) {
+  const n = r.results.length;
+  $("#scn-status").textContent = n ? `${n} Verbesserung${n === 1 ? "" : "en"} gefunden (Stand ${r.checked}).`
+    : `Keine Szenerie gefunden, die besser wäre (Stand ${r.checked}).`;
+  const errs = Object.entries(r.errors || {});
+  if (errs.length) $("#scn-status").textContent += ` Nicht erreichbar: ${errs.map((e) => e[0]).join(", ")}.`;
+  $("#scn-badge").textContent = n; $("#scn-badge").classList.toggle("hidden", !n);
+  const inst = r.installed.length ? r.installed.map((i) => i.name).join(", ") : "keine eigenen Pakete";
+  $("#scn-installed").textContent = `Installiert: ${r.baseline} · Custom Scenery: ${inst}`;
+  $("#scn-list").innerHTML = r.results.map((x) => `
+    <li class="card scn-item" data-url="${esc(x.url)}">
+      <div class="scn-head"><span class="pill ${x.free ? "free" : "pay"}">${x.free ? "Kostenlos" : esc(x.price || "Payware")}</span>
+        <span class="pill">XP${x.xp}</span><span class="muted small">${esc(x.source)}</span></div>
+      <div class="scn-title">${esc(x.title)}</div>
+      <div class="small muted">${esc(x.reason)}${x.author ? " · " + esc(x.author) : ""}${x.date ? " · " + esc(x.date) : ""}</div>
+      <button class="btn small-btn" data-open="1">Seite öffnen ↗</button>
+    </li>`).join("");
+  $("#scn-hidden-box").classList.toggle("hidden", !r.hidden.length);
+  $("#scn-hidden-sum").textContent = `${r.hidden.length} ausgeblendet (keine Verbesserung)`;
+  $("#scn-hidden").innerHTML = r.hidden.map((x) => `<li>${esc(x.title)} <span class="small">(${esc(x.source)}: ${esc(x.reason)})</span></li>`).join("");
+  $("#scn-links").innerHTML = r.links.map((l) => `<li><a href="#" data-url="${esc(l.url)}">${esc(l.title)}</a></li>`).join("");
+}
+async function openExternal(url) {
+  try { await api("/api/open_url", { url }); } catch (e) { window.open(url, "_blank"); }
+}
+$("#scn-list").addEventListener("click", (ev) => {
+  const li = ev.target.closest("li[data-url]");
+  if (li && ev.target.dataset.open) openExternal(li.dataset.url);
+});
+$("#scn-links").addEventListener("click", (ev) => {
+  const a = ev.target.closest("a[data-url]");
+  if (a) { ev.preventDefault(); openExternal(a.dataset.url); }
+});
+$("#btn-scn-refresh").addEventListener("click", () => { if (S.project) searchSceneries(S.project.icao, true); });
 
 // ------------------------------------------------------------------ Tabs, Einstellungen, Start
 $$(".tabs button").forEach((b) => b.addEventListener("click", () => {

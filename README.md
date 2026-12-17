@@ -1,3 +1,5 @@
+<p align="center"><img src="airportbuilder/web/logo.png" width="128" alt="Airportbuilder-Logo"></p>
+
 # Airportbuilder
 
 Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in X-Plane stecken, plus amtlichen bzw. freien Gebäudedaten. Mit Kartenansicht zum Prüfen und Bearbeiten.
@@ -11,6 +13,7 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
   - Sonst **OpenStreetMap**. OSM-Namen und -Typen (Hangar, Terminal, Tower) werden auch auf LoD2-Gebäude übertragen.
 - **Gebäude-Editor:** Gebäude auswählen, Form ändern, verschieben, löschen oder neu einzeichnen. Typ (Hangar, Terminal, Büro, Zweckbau, Lager, Haus, Garage, Tower), Höhe und X-Plane-Facade sind wählbar, mit Texturvorschau aus der X-Plane-Library.
 - **Beleuchtung:** Runway-Randbefeuerung, Mittellinie, Anflugbefeuerung, TDZ und REIL je Runway. PAPI, Windsack und Beacon lassen sich setzen und verschieben. „Beleuchtung vorschlagen“ ergänzt Fehlendes.
+- **Szenerie-Suche:** Beim Öffnen eines Airports sucht der Airportbuilder nach fertigen X-Plane-Szenerien (Reiter „Szenerien“): X-Plane Scenery Gateway und X-Plane.to (kostenlos) sowie simMarket (Payware). Jeder Fund wird mit dem verglichen, was schon installiert ist (Standard-Airport, Pakete in Custom Scenery); nur echte Verbesserungen erscheinen, kostenlose zuerst. X-Plane.org, flightsim.to und Aerosoft blockieren automatische Abfragen und sind als Suchlinks dabei.
 - **Ausgabe:** Ordner in `Custom Scenery` mit `apt.dat`, DSF-Overlay (Gebäude als Laminar-Facades, Tower als Library-Objekt, Ausschlusszonen für Autogen) und Bericht. Ein bereits umbenannter Ordner (z. B. `a_Airportbuilder_EDLB`) wird weiterverwendet.
 
 > Ein eigenes Airport-Paket ersetzt den Standard-Airport mit derselben ID, inklusive dessen Gateway-3D-Gebäuden.

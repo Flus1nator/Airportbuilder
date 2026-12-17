@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#173463"/>
+      <stop offset="0.45" stop-color="#2f7de0"/>
+      <stop offset="0.62" stop-color="#8fb8e8"/>
+      <stop offset="0.67" stop-color="#f2a65a"/>
+    </linearGradient>
+    <linearGradient id="rwy" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a2130"/>
+      <stop offset="1" stop-color="#0d1118"/>
+    </linearGradient>
+    <clipPath id="clip"><rect x="8" y="8" width="240" height="240" rx="52"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <g clip-path="url(#clip)">
+    <!-- Boden -->
+    <path d="M0 170 H256 V256 H0 Z" fill="#14324f"/>
+    <!-- Hangar -->
+    <path d="M34 170 v-22 l22 -12 l22 12 v22 z" fill="#e8eef7"/>
+    <path d="M45 170 v-15 h22 v15 z" fill="#2a4d78"/>
+    <!-- Runway in Perspektive -->
+    <path d="M110 170 H146 L196 256 H60 Z" fill="url(#rwy)"/>
+    <path d="M110 170 H146 L196 256 H60 Z" fill="none" stroke="#e8eef7" stroke-width="3" stroke-linejoin="round"/>
+    <g fill="#e8eef7">
+      <path d="M126.5 176 h3 l0.6 12 h-4.2 z"/>
+      <path d="M125.6 196 h4.8 l1 18 h-6.8 z"/>
+      <path d="M124.2 224 h7.6 l1.6 32 h-10.8 z"/>
+    </g>
+    <!-- Tower -->
+    <g fill="#e8eef7">
+      <path d="M196 170 v-46 h8 v46 z"/>
+      <path d="M186 124 h28 l-4 -16 h-20 z"/>
+      <rect x="188" y="102" width="24" height="5" rx="1.5"/>
+    </g>
+    <path d="M190 110 h20 l-2.5 10 h-15 z" fill="#7fc0ff"/>
+  </g>
+  <!-- Flugzeug im Anflug -->
+  <g transform="translate(92 58) rotate(-18)" fill="#ffffff">
+    <path d="M-46 0 C-46 -5 -40 -7 -30 -7 H34 C44 -7 50 -3 52 0 C50 3 44 7 34 7 H-30 C-40 7 -46 5 -46 0 Z"/>
+    <path d="M6 -6 L-14 -40 H-4 L26 -6 Z"/>
+    <path d="M6 6 L-14 40 H-4 L26 6 Z"/>
+    <path d="M-40 -5 L-50 -22 H-43 L-30 -6 Z"/>
+    <path d="M-40 5 L-50 22 H-43 L-30 6 Z"/>
+  </g>
+</svg>

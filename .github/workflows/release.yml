@@ -49,7 +49,7 @@ jobs:
       - name: exe bauen
         if: steps.ver.outputs.exists == 'false'
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name Airportbuilder \
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name Airportbuilder --icon assets/airportbuilder.ico \
             --add-data "airportbuilder/web;airportbuilder/web" \
             --collect-all webview \
             run_airportbuilder.py

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Airportbuilder</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/static/vendor/geoman/leaflet-geoman.css">
@@ -11,7 +12,7 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="logo">✈</span> Airportbuilder <span id="version" class="muted"></span></div>
+  <div class="brand"><img class="logo" src="/static/logo.svg" alt="" width="22" height="22"> Airportbuilder <span id="version" class="muted"></span></div>
   <form id="open-form" class="open-form">
     <input id="icao" placeholder="ICAO, z. B. EDLB" maxlength="8" autocomplete="off" spellcheck="false">
     <button type="submit" class="btn primary">Öffnen</button>
@@ -35,7 +36,8 @@
       <button data-tab="lighting">Beleuchtung</button>
       <button data-tab="layout">Rollwege</button>
       <button data-tab="import">Import</button>
-      <button data-tab="settings">Einstellungen</button>
+      <button data-tab="sceneries">Szenerien <span id="scn-badge" class="badge hidden"></span></button>
+      <button data-tab="settings" title="Einstellungen">⚙ Einstellungen</button>
     </nav>
 
     <section id="tab-buildings" class="tab active">
@@ -145,6 +147,21 @@
       <datalist id="xpobj-list"></datalist>
       <div class="card muted small">Klick auf ein importiertes Modell oder einen Punkt auf der Karte öffnet es oben.
         Bitte nur Szenerien verwenden, die du selbst nutzen darfst.</div>
+    </section>
+
+    <section id="tab-sceneries" class="tab">
+      <p class="muted small">Beim Öffnen eines Airports wird nach fertigen X-Plane-Szenerien gesucht.
+        Angezeigt werden nur Funde, die besser wären als das, was für diesen Airport schon installiert ist.
+        Kostenlose stehen oben.</p>
+      <div class="row"><span id="scn-status" class="muted small">Noch kein Airport geöffnet.</span>
+        <button id="btn-scn-refresh" class="btn small-btn" title="Erneut suchen">↻ Neu suchen</button></div>
+      <div id="scn-installed" class="small muted"></div>
+      <ul id="scn-list" class="list scn-list"></ul>
+      <details id="scn-hidden-box" class="small"><summary id="scn-hidden-sum">Ausgeblendet</summary>
+        <ul id="scn-hidden" class="muted"></ul></details>
+      <div class="card"><div class="card-title">Weitere Quellen (selbst suchen)</div>
+        <p class="muted small">Diese Seiten lassen keine automatische Abfrage zu. Ein Klick öffnet die Suche im Browser.</p>
+        <ul id="scn-links" class="scn-links"></ul></div>
     </section>
 
     <section id="tab-settings" class="tab">

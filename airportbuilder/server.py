@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import mimetypes
 import secrets
 import threading
@@ -317,6 +318,30 @@ def api_output_dir(st: AppState, body: dict) -> dict:
     return {"output_dir": str(default_output_dir(st.root, body["icao"]))}
 
 
+def api_scenery_search(st: AppState, body: dict) -> dict:
+    """Kostenlose und Payware-Szenerien für den Airport suchen, nur Verbesserungen liefern."""
+    from .aptdat import global_apt_dat
+    from .scenery_search import search
+    icao = body["icao"].strip().upper()
+    ap = st.airport(icao)
+    try:
+        apt = global_apt_dat(st.root)
+    except FileNotFoundError:
+        apt = None
+    return search(st.root, icao, ap.name, default_cache_dir(), apt_path=apt,
+                  refresh=bool(body.get("refresh")), log=st.log)
+
+
+def api_open_url(st: AppState, body: dict) -> dict:
+    """Link im Standardbrowser öffnen (das App-Fenster selbst bleibt beim Airportbuilder)."""
+    import webbrowser
+    url = str(body.get("url", ""))
+    if not re.match(r"^https://[A-Za-z0-9.-]+(/|$)", url):
+        raise ValueError("Nur https-Links werden geöffnet.")
+    webbrowser.open(url)
+    return {"opened": url}
+
+
 POST_ROUTES = {
     "/api/settings": api_settings, "/api/open": api_open, "/api/save": api_save,
     "/api/facades": api_facades, "/api/suggest_lighting": api_suggest, "/api/build": api_build,
@@ -324,6 +349,7 @@ POST_ROUTES = {
     "/api/import": api_import, "/api/import_data": api_import_data,
     "/api/import_replace": api_import_replace, "/api/libmap": api_libmap, "/api/libobjects": api_libobjects,
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
+    "/api/scenery_search": api_scenery_search, "/api/open_url": api_open_url,
 }
 
 

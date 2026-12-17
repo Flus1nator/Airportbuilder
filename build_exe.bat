@@ -3,7 +3,7 @@ rem Baut dist\Airportbuilder\Airportbuilder.exe (gleicher Ablauf wie das GitHub-
 cd /d "%~dp0"
 python -m pip install --upgrade pyinstaller
 python -m pip install -r requirements.txt
-python -m PyInstaller --noconfirm --clean --onedir --windowed --name Airportbuilder ^
+python -m PyInstaller --noconfirm --clean --onedir --windowed --name Airportbuilder --icon assets\airportbuilder.ico ^
   --add-data "airportbuilder\web;airportbuilder\web" ^
   --collect-all webview ^
   run_airportbuilder.py
