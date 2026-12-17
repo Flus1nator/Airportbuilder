@@ -59,11 +59,40 @@ Mit `--mapping eigene.json` (Kommandozeile) lassen sich Facades je Kategorie fes
 Im Reiter **Import** lässt sich ein MSFS-2020/2024-Szeneriepaket übernehmen: den Paketordner aus `Community`
 oder eine ZIP-Datei angeben und auf *Importieren* klicken.
 
-- Eigene 3D-Modelle des Pakets (glTF in den BGL-Dateien) werden zu X-Plane-Objekten (OBJ8), DDS-Texturen zu PNG.
-- Positionen, Ausrichtung und Maßstab werden aus den Platzierungen übernommen und in die DSF geschrieben.
-- Objekte aus der MSFS-eigenen Bibliothek (Autos, Menschen, Standardgebäude) gibt es in X-Plane nicht; sie werden gezählt, aber ausgelassen.
+- Eigene 3D-Modelle des Pakets (glTF in den BGL-Dateien) werden zu X-Plane-Objekten (OBJ8). Positionen,
+  Ausrichtung und Maßstab kommen aus den Platzierungen.
+- **Texturen für X-Plane 12 aufbereiten** (Standard): Viele Pakete haben kleine, stark komprimierte Texturen
+  (256–512 px, oft noch aus FSX-Zeiten). Der Builder rechnet sie auf bis zu 2048 px hoch (wie die XP12-Texturen),
+  glättet die Kompressionsblöcke, schärft nach und erzeugt eine Normal-/Material-Map im XP12-Format
+  (`NORMAL_METALNESS`, Glanz und Metallanteil aus dem MSFS-Material). Vorhandene Normal-Maps werden umgerechnet.
+  Neue Details, die im Original fehlen, kann das nicht erfinden: wirkt ein Modell trotzdem zu grob, ersetze es
+  durch ein Airportbuilder-Gebäude (siehe unten).
+- **Importierte Modelle bearbeiten:** Auf der Karte oder in der Liste anklicken. Dann lässt sich das Modell
+  *entfernen*, *verschieben*, *drehen* oder *durch ein Airportbuilder-Gebäude ersetzen*. Beim Ersetzen erscheint
+  das erzeugte Gebäude (NRW/OSM) an dieser Stelle wieder; gibt es keines, wird aus dem Grundriss des Modells ein
+  neues angelegt, das im Reiter *Gebäude* wie jedes andere anpassbar ist (Typ, Höhe, Facade).
+- **MSFS-Bibliotheksobjekte zuordnen:** Autos, Anhänger, Segelflugzeuge usw. liegen nicht im Paket, sondern in
+  MSFS selbst. In der Liste je Objekttyp ein X-Plane-Objekt wählen (z. B. `airside_operations/car_01.obj`), auf
+  Wunsch mit „Varianten mischen“ (car_01, car_02 … abwechselnd) und Drehung. Die Zuordnung gilt für alle Importe
+  (`%APPDATA%\Airportbuilder\msfs_library_map.json`). „Zeigen“ markiert alle Platzierungen des Typs auf der Karte.
+- Ist MSFS installiert, liest *MSFS-Bibliothek lesen* die Modellnamen (z. B. „Car_Sedan“) und schlägt passende
+  XP12-Objekte vor.
+- **Veraltete X-Plane-Pfade:** Zuordnungen oder Facades, die X-Plane 12 nur noch als veraltet führt
+  (`DEPRECATED` in der `library.txt`), werden beim Bauen auf ein aktuelles XP12-Objekt mit ähnlichem Namen umgestellt.
 - Importierte Gebäudemodelle ersetzen die automatisch erzeugten Gebäude an derselben Stelle (abschaltbar).
-- Verschlüsselte Marketplace-Pakete lassen sich nicht lesen. Bitte nur Szenerien verwenden, die du nutzen darfst; die umgewandelten Dateien sind für den eigenen Gebrauch.
+- Verschlüsselte Marketplace-Pakete lassen sich nicht lesen. Bitte nur Szenerien verwenden, die du nutzen darfst;
+  die umgewandelten Dateien sind für den eigenen Gebrauch.
+
+## 3D-Vorschau
+
+*3D-Vorschau* oben zeigt das Projekt so, wie X-Plane es bauen würde, ohne X-Plane zu starten:
+
+- Erzeugte Gebäude mit der echten Geometrie und Textur der gewählten X-Plane-Facade (Länge, Breite, Höhe wie im Sim).
+- Tower, zugeordnete Bibliotheksobjekte und importierte Modelle als OBJ mit ihren Texturen.
+- Darunter deine Ortho4XP-Luftbilder.
+- Linke Maustaste dreht, rechte verschiebt, Mausrad zoomt. Ein Klick wählt ein Gebäude aus, *Im Editor öffnen*
+  springt zur Bearbeitung. „In 3D zeigen“ im Editor fliegt direkt hin.
+- Nicht dargestellt: X-Plane-Beleuchtung, Zusatzobjekte an Facades (Türgriffe, Lüfter), Gelände-Höhen.
 
 ## Datenquellen und Lizenzen
 
@@ -72,7 +101,7 @@ oder eine ZIP-Datei angeben und auf *Importieren* klicken.
 - Gebäude sonst: © OpenStreetMap-Mitwirkende, [ODbL 1.0](https://www.openstreetmap.org/copyright).
 - Luftbilder: nur deine lokalen Ortho4XP-Kacheln, sie werden nicht weitergegeben. Online-Grundkarte: © OpenStreetMap.
 - Google-Maps-Bilder werden bewusst nicht verwendet (Nutzungsbedingungen).
-- Mitgeliefert: [Leaflet](https://leafletjs.com) (BSD-2), [Leaflet-Geoman](https://geoman.io) (MIT).
+- Mitgeliefert: [Leaflet](https://leafletjs.com) (BSD-2), [Leaflet-Geoman](https://geoman.io) (MIT), [three.js](https://threejs.org) (MIT).
 
 ## Entwicklung
 

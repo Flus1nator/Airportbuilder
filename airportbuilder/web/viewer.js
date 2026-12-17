@@ -1,0 +1,281 @@
+/* Airportbuilder – 3D-Vorschau (three.js). Zeigt das Projekt so, wie X-Plane es bauen würde:
+   Facades als echte X-Plane-Geometrie, Objekte (Tower, Bibliotheksobjekte, importierte Modelle)
+   als OBJ8 mit ihren Texturen, darunter die Ortho4XP-Luftbilder. */
+import * as THREE from "./vendor/three/three.module.min.js";
+import { OrbitControls } from "./vendor/three/OrbitControls.js";
+
+const $ = (s) => document.querySelector(s);
+const V = {
+  renderer: null, scene: null, camera: null, controls: null, groups: {}, ctx: null,
+  texCache: new Map(), meshCache: new Map(), pickables: [], selected: null, raf: 0, origin: null,
+};
+
+function status(t) { $("#v-status").textContent = t || ""; $("#v-status").classList.toggle("hidden", !t); }
+
+function init() {
+  const host = $("#v-canvas");
+  V.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  V.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  V.renderer.shadowMap.enabled = true;
+  V.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  V.renderer.outputColorSpace = THREE.SRGBColorSpace;
+  V.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  host.appendChild(V.renderer.domElement);
+  V.scene = new THREE.Scene();
+  V.scene.background = new THREE.Color("#9fb7cf");
+  V.scene.fog = new THREE.Fog("#9fb7cf", 2500, 9000);
+  V.camera = new THREE.PerspectiveCamera(45, 1, 0.5, 20000);
+  V.controls = new OrbitControls(V.camera, V.renderer.domElement);
+  V.controls.enableDamping = true;
+  V.controls.maxPolarAngle = Math.PI * 0.495;
+  V.controls.screenSpacePanning = false;
+  const hemi = new THREE.HemisphereLight("#dfe9f5", "#5b6450", 1.1);
+  V.scene.add(hemi);
+  const sun = new THREE.DirectionalLight("#fff4e0", 2.2);
+  sun.position.set(-400, 700, 300);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096);
+  Object.assign(sun.shadow.camera, { left: -800, right: 800, top: 800, bottom: -800, near: 10, far: 3000 });
+  sun.shadow.bias = -0.0004;
+  V.scene.add(sun); V.sun = sun;
+  for (const k of ["ground", "generated", "imports", "library"]) {
+    V.groups[k] = new THREE.Group(); V.scene.add(V.groups[k]);
+  }
+  window.addEventListener("resize", resize);
+  let down = null;
+  V.renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
+  V.renderer.domElement.addEventListener("pointerup", (e) => {
+    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4 && e.button === 0) pick(e);
+    down = null;
+  });
+  const vis = (id, g) => $(id).addEventListener("change", (e) => { V.groups[g].visible = e.target.checked; });
+  vis("#v-ortho", "ground"); vis("#v-generated", "generated"); vis("#v-imports", "imports"); vis("#v-library", "library");
+  $("#v-close").addEventListener("click", close);
+  $("#v-reload").addEventListener("click", () => V.ctx && load(V.ctx, true));
+  $("#v-info-edit").addEventListener("click", () => {
+    if (!V.selected) return;
+    const id = V.selected.userData.id;
+    close();
+    window.AB_select && window.AB_select(id);
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#viewer").classList.contains("hidden")) close(); });
+}
+
+function resize() {
+  const host = $("#v-canvas");
+  const w = host.clientWidth || 800, h = host.clientHeight || 600;
+  V.renderer.setSize(w, h, false);
+  V.camera.aspect = w / h; V.camera.updateProjectionMatrix();
+}
+
+function loop() {
+  V.raf = requestAnimationFrame(loop);
+  V.controls.update();
+  V.renderer.render(V.scene, V.camera);
+}
+
+function close() {
+  $("#viewer").classList.add("hidden");
+  cancelAnimationFrame(V.raf); V.raf = 0;
+}
+
+// ------------------------------------------------------------------ Daten
+function url(path, params) {
+  const q = new URLSearchParams({ ...params, t: V.ctx.token });
+  return `${path}?${q}`;
+}
+function texture(key) {
+  if (!key) return null;
+  if (!V.texCache.has(key)) {
+    const t = new THREE.TextureLoader().load(url("/api/tex", { k: key }));
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = V.renderer.capabilities.getMaxAnisotropy();
+    V.texCache.set(key, t);
+  }
+  return V.texCache.get(key);
+}
+function material(texKey, color, opts = {}) {
+  const map = texture(texKey);
+  return new THREE.MeshStandardMaterial({ map, color: map ? "#ffffff" : (color || "#b0b8c8"),
+    roughness: 0.85, metalness: 0.0, side: THREE.DoubleSide, alphaTest: map ? 0.5 : 0, ...opts });
+}
+function geometry(m) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(m.pos, 3));
+  if (m.uv && m.uv.length) g.setAttribute("uv", new THREE.Float32BufferAttribute(m.uv, 2));
+  if (m.nrm && m.nrm.length === m.pos.length) g.setAttribute("normal", new THREE.Float32BufferAttribute(m.nrm, 3));
+  const n = m.pos.length / 3;
+  g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(m.idx, 1) : new THREE.Uint16BufferAttribute(m.idx, 1));
+  if (!(m.nrm && m.nrm.length === m.pos.length)) g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+async function objMesh(ref) {
+  if (!V.meshCache.has(ref)) {
+    V.meshCache.set(ref, (async () => {
+      const r = await fetch(url("/api/mesh", { ref }), { headers: { "X-Token": V.ctx.token } });
+      if (!r.ok) return null;
+      const d = await r.json();
+      if (!d.idx || !d.idx.length) return null;
+      return { geo: geometry(d), mat: material(d.tex, "#c9ccd2") };
+    })());
+  }
+  return V.meshCache.get(ref);
+}
+
+function clear(group) {
+  for (const c of [...group.children]) {
+    group.remove(c);
+    c.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); });
+  }
+}
+
+function lonlatToLocal(lon, lat) {
+  const [lon0, lat0] = V.origin;
+  const my = Math.PI * 6371008.8 / 180, mx = my * Math.cos(lat0 * Math.PI / 180);
+  return [(lon - lon0) * mx, -(lat - lat0) * my];   // x Osten, z Süden
+}
+
+function drawGround(ctx) {
+  const g = V.groups.ground;
+  clear(g);
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), new THREE.MeshStandardMaterial({ color: "#5f6d4f", roughness: 1 }));
+  base.rotation.x = -Math.PI / 2; base.position.y = -0.3; base.receiveShadow = true;
+  g.add(base);
+  for (const o of ctx.ortho || []) {
+    const [[s, w], [n, e]] = o.bounds;
+    const [x0, z0] = lonlatToLocal(w, n), [x1, z1] = lonlatToLocal(e, s);
+    const tex = new THREE.TextureLoader().load(`/ortho/${o.key}.jpg?t=${ctx.token}`);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = V.renderer.capabilities.getMaxAnisotropy();
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set((x0 + x1) / 2, -0.1 - o.zoom * 0.001, (z0 + z1) / 2);
+    m.receiveShadow = true;
+    g.add(m);
+  }
+  if (!(ctx.ortho || []).length && ctx.layout) {
+    // ohne Luftbild: Runways und Rollflächen aus dem X-Plane-Layout
+    for (const f of ctx.layout.features.features) {
+      const k = f.properties.kind;
+      if (!["runway", "pavement"].includes(k) || f.geometry.type !== "Polygon") continue;
+      const ring = f.geometry.coordinates[0].map(([lon, lat]) => lonlatToLocal(lon, lat));
+      const shape = new THREE.Shape(ring.map(([x, z]) => new THREE.Vector2(x, -z)));
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({
+        color: k === "runway" ? "#3b3f45" : "#55595f", roughness: 1 }));
+      m.rotation.x = -Math.PI / 2; m.position.y = k === "runway" ? 0.02 : 0.01;
+      m.receiveShadow = true;
+      g.add(m);
+    }
+  }
+}
+
+async function drawScene(sc) {
+  clear(V.groups.generated); clear(V.groups.imports); clear(V.groups.library);
+  V.pickables = [];
+  for (const b of sc.buildings) {
+    const grp = new THREE.Group();
+    grp.userData = { id: b.id, label: `${b.name || b.category} · ${b.facade ? b.facade.split("/").slice(-2).join("/") : ""}`
+      + (b.fallback ? " (Ersatzkörper, Facade nicht lesbar)" : "") + ` · ${Number(b.height).toFixed(1)} m` };
+    for (const m of b.meshes) {
+      const mesh = new THREE.Mesh(geometry(m), material(m.tex, b.color));
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      grp.add(mesh);
+    }
+    V.groups.generated.add(grp); V.pickables.push(grp);
+  }
+  let missing = 0;
+  const jobs = sc.objects.map(async (o) => {
+    const res = await objMesh(o.ref);
+    if (!res) { missing++; return; }
+    const mesh = new THREE.Mesh(res.geo, res.mat);
+    mesh.userData.shared = true;
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    const grp = new THREE.Group();
+    grp.add(mesh);
+    grp.position.set(o.x, 0, o.z);
+    grp.rotation.y = -o.heading * Math.PI / 180;
+    grp.userData = { id: o.id, label: `${o.name || ""} · ${o.ref.split("/").slice(-2).join("/")}` };
+    const target = o.kind === "library" ? V.groups.library : o.kind === "import" ? V.groups.imports : V.groups.generated;
+    target.add(grp); V.pickables.push(grp);
+  });
+  await Promise.all(jobs);
+  return missing;
+}
+
+function focusOn(id) {
+  const obj = V.pickables.find((g) => g.userData.id === id);
+  if (!obj) return false;
+  const box = new THREE.Box3().setFromObject(obj);
+  const c = box.getCenter(new THREE.Vector3());
+  const r = Math.max(15, box.getSize(new THREE.Vector3()).length());
+  V.controls.target.copy(c);
+  V.camera.position.set(c.x + r * 1.2, c.y + r * 0.8, c.z + r * 1.4);
+  select(obj);
+  return true;
+}
+
+function select(obj) {
+  if (V.selected) V.selected.traverse((o) => { if (o.isMesh && o.userData.orig) { o.material = o.userData.orig; delete o.userData.orig; } });
+  V.selected = obj;
+  $("#v-info").classList.toggle("hidden", !obj);
+  if (!obj) return;
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    o.userData.orig = o.material;
+    o.material = o.material.clone();
+    o.material.emissive = new THREE.Color("#2a4a80");
+  });
+  $("#v-info-text").textContent = obj.userData.label;
+}
+
+function pick(e) {
+  const rect = V.renderer.domElement.getBoundingClientRect();
+  const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(p, V.camera);
+  const hits = ray.intersectObjects(V.pickables.filter((g) => g.parent && g.parent.visible), true);
+  if (!hits.length) return select(null);
+  let o = hits[0].object;
+  while (o && !V.pickables.includes(o)) o = o.parent;
+  select(o || null);
+}
+
+async function load(ctx, keepCamera = false) {
+  status("Szene wird berechnet …");
+  try {
+    const sc = await window.AB_api("/api/scene", { project: ctx.project });
+    V.origin = sc.origin;
+    drawGround(ctx);
+    const missing = await drawScene(sc);
+    if (!keepCamera) {
+      V.controls.target.set(0, 0, 0);
+      V.camera.position.set(-350, 300, 450);
+    }
+    if (ctx.focus || ctx.selected) focusOn(ctx.focus || ctx.selected);
+    const nB = sc.buildings.length, nO = sc.objects.length;
+    status(`${nB} Facade-Gebäude, ${nO} Objekte${missing ? `, ${missing} Modelle nicht gefunden` : ""}.`);
+    setTimeout(() => status(""), 6000);
+  } catch (err) {
+    status("Fehler: " + err.message);
+  }
+}
+
+window.AB3D = {
+  open(ctx) {
+    if (!V.renderer) init();
+    const top = document.querySelector(".topbar");
+    const foot = document.querySelector(".logbar");
+    $("#viewer").style.top = (top ? top.offsetHeight : 46) + "px";
+    $("#viewer").style.bottom = (foot ? foot.offsetHeight : 30) + "px";
+    $("#viewer").classList.remove("hidden");
+    V.ctx = ctx;
+    select(null);
+    resize();
+    if (!V.raf) loop();
+    load(ctx);
+  },
+  close,
+};

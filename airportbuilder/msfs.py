@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator
 
-from .geo import LonLat, offset_point, signed_area_m2
+from .geo import LonLat, distance_m, offset_point, signed_area_m2
 
 Log = Callable[[str], None]
 
@@ -221,6 +221,13 @@ def _node_matrix(node: dict) -> list[float]:
             r[6] * sz, r[7] * sz, r[8] * sz, 0, tx, ty, tz, 1]
 
 
+def _apply_dir(m: list[float], p: tuple) -> tuple[float, float, float]:
+    x, y, z = p[0], p[1], p[2]
+    v = (m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z)
+    ln = math.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2) or 1.0
+    return v[0] / ln, v[1] / ln, v[2] / ln
+
+
 def _apply(m: list[float], p: tuple) -> tuple[float, float, float]:
     x, y, z = p[0], p[1], p[2]
     return (m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13],
@@ -232,7 +239,11 @@ class MeshPart:
     texture: str | None        # Dateiname der Grundtextur im Paket
     lit: str | None            # Leuchttextur (emissive)
     blend: bool
-    tris: list[tuple[tuple, tuple, tuple]]  # je Dreieck 3 Ecken (x, y, z, u, v) im MSFS-System
+    tris: list[tuple[tuple, tuple, tuple]]  # je Dreieck 3 Ecken (x, y, z, u, v[, nx, ny, nz]) im MSFS-System
+    normal_tex: str | None = None   # Normal-Map
+    mr_tex: str | None = None       # Metal/Rough-Map (glTF: G = rau, B = metallisch)
+    metallic: float = 0.0
+    roughness: float = 0.7
 
 
 def glb_parts(glb: bytes) -> list[MeshPart]:
@@ -267,17 +278,31 @@ def glb_parts(glb: bytes) -> list[MeshPart]:
                 if prim.get("mode", 4) != 4 or "POSITION" not in prim.get("attributes", {}):
                     continue
                 pos = [_apply(m, p) for p in _accessor(js, binb, prim["attributes"]["POSITION"])]
+                n_i = prim["attributes"].get("NORMAL")
+                try:
+                    nrm = [_apply_dir(m, n) for n in _accessor(js, binb, n_i)] if n_i is not None else None
+                except (KeyError, struct.error):
+                    nrm = None
+                if nrm is not None and len(nrm) != len(pos):
+                    nrm = None
                 uv_i = prim["attributes"].get("TEXCOORD_0")
                 uvs = _accessor(js, binb, uv_i, half) if uv_i is not None else [(0.0, 0.0)] * len(pos)
                 idx = ([v[0] for v in _accessor(js, binb, prim["indices"])] if "indices" in prim
                        else list(range(len(pos))))
                 mat = js.get("materials", [])[prim["material"]] if "material" in prim else {}
                 pbr = mat.get("pbrMetallicRoughness", {})
+                # glTF-Standard für metallicFactor ist 1; ohne Angabe ist das bei Gebäuden falsch
+                metal = float(pbr["metallicFactor"]) if "metallicFactor" in pbr else 0.0
+                rough = float(pbr.get("roughnessFactor", 0.7 if "metallicFactor" not in pbr else 1.0))
                 key = (tex_name(pbr.get("baseColorTexture")), tex_name(mat.get("emissiveTexture")),
-                       mat.get("alphaMode") == "BLEND")
-                part = parts.setdefault(key, MeshPart(key[0], key[1], key[2], []))
+                       mat.get("alphaMode") == "BLEND", tex_name(mat.get("normalTexture")),
+                       tex_name(pbr.get("metallicRoughnessTexture")), round(metal, 2), round(rough, 2))
+                part = parts.setdefault(key, MeshPart(key[0], key[1], key[2], [], key[3], key[4], key[5], key[6]))
                 for t in range(0, len(idx) - 2, 3):
-                    tri = tuple((*pos[j], float(uvs[j][0]), float(uvs[j][1])) for j in idx[t:t + 3])
+                    if nrm is not None:
+                        tri = tuple((*pos[j], float(uvs[j][0]), float(uvs[j][1]), *nrm[j]) for j in idx[t:t + 3])
+                    else:
+                        tri = tuple((*pos[j], float(uvs[j][0]), float(uvs[j][1])) for j in idx[t:t + 3])
                     part.tris.append(tri)
         for c in node.get("children", []):
             visit(c, m)
@@ -310,8 +335,11 @@ def _xp(v: tuple, s: float) -> tuple[float, float, float]:
     return v[0] * s, v[1] * s, -v[2] * s
 
 
-def obj8_text(part: MeshPart, scale: float, tex: str | None, lit: str | None) -> str:
-    """X-Plane-OBJ8 mit flachen Normalen; beidseitig sichtbar, damit die Windung egal ist."""
+def obj8_text(part: MeshPart, scale: float, tex: str | None, lit: str | None,
+              normal: str | None = None) -> str:
+    """X-Plane-OBJ8. Normalen aus dem Modell (glatt), sonst flach; beidseitig sichtbar.
+
+    Mit Normal-Map im XP12-Materialformat (NORMAL_METALNESS, GLOBAL_specular 1)."""
     verts: list[str] = []
     all_pts = [_xp(v, scale) for tri in part.tris for v in tri]
     cx = sum(p[0] for p in all_pts) / len(all_pts)
@@ -333,13 +361,18 @@ def obj8_text(part: MeshPart, scale: float, tex: str | None, lit: str | None) ->
         elif abs(n[1]) >= 0.7 and (n[1] > 0) != (mid[1] >= 0):
             n = (-n[0], -n[1], -n[2])
         for (x, y, z), src in zip((a, b, c), tri):
-            verts.append(f"VT {x:.3f} {y:.3f} {z:.3f} {n[0]:.3f} {n[1]:.3f} {n[2]:.3f} "
+            vn = (src[5], src[6], -src[7]) if len(src) >= 8 else n
+            verts.append(f"VT {x:.3f} {y:.3f} {z:.3f} {vn[0]:.3f} {vn[1]:.3f} {vn[2]:.3f} "
                          f"{src[3]:.5f} {1.0 - src[4]:.5f}")
     lines = ["I", "800", "OBJ", ""]
     if tex:
         lines.append(f"TEXTURE {tex}")
     if lit:
         lines.append(f"TEXTURE_LIT {lit}")
+    if tex and normal:
+        lines.append(f"TEXTURE_NORMAL {normal}")
+        lines.append("NORMAL_METALNESS")
+        lines.append("GLOBAL_specular 1.0")
     lines.append(f"POINT_COUNTS {len(verts)} 0 0 {len(verts)}")
     lines.append("")
     lines += verts
@@ -401,8 +434,18 @@ def _rotate_ring(local: list[tuple[float, float]], lon: float, lat: float, headi
     return [offset_point((lon, lat), x * c + y * s, -x * s + y * c) for x, y in local]
 
 
-def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print) -> dict:
-    """Modelle in out_dir/objects und out_dir/textures schreiben; liefert die Importbeschreibung."""
+def _save_png(im, path: Path) -> None:
+    tmp = path.with_suffix(".part")
+    im.save(tmp, "PNG", optimize=False, compress_level=6)
+    tmp.replace(path)
+
+
+def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print, enhance: bool = True) -> dict:
+    """Modelle in out_dir/objects und out_dir/textures schreiben; liefert die Importbeschreibung.
+
+    enhance: Texturen für X-Plane 12 aufbereiten (hochskalieren, Normal-/Material-Map)."""
+    from .texfx import Material, render_textures
+
     obj_dir, tex_dir = out_dir / "objects", out_dir / "textures"
     for d in (obj_dir, tex_dir):
         if d.is_dir():
@@ -410,28 +453,69 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print) -> dict:
         d.mkdir(parents=True)
     parts_cache: dict[str, list[MeshPart]] = {}
     written: dict[tuple[str, float], list[str]] = {}
-    textures_done: dict[str, str | None] = {}
+    textures_done: dict[tuple, tuple[str | None, str | None, str | None]] = {}
     objects: list[dict] = []
-    skipped_lib = 0
+    library: list[dict] = []
     failed_tex: set[str] = set()
+    upgraded: dict[str, tuple[int, int]] = {}
 
-    def tex(name: str | None) -> str | None:
-        if not name:
-            return None
-        if name not in textures_done:
-            data = pkg.textures.get(name.lower())
-            png = texture_png_name(name)
-            if data is not None and convert_texture(data, tex_dir / png):
-                textures_done[name] = f"../textures/{png}"
-            else:
-                textures_done[name] = None
-                failed_tex.add(name)
-        return textures_done[name]
+    def textures(part: MeshPart) -> tuple[str | None, str | None, str | None]:
+        """(Albedo, Leuchttextur, Normal-Map) als Pfade relativ zum OBJ."""
+        if not part.texture:
+            return None, None, None
+        key = (part.texture, part.lit, part.normal_tex, part.mr_tex,
+               round(part.metallic, 2), round(part.roughness, 2))
+        if key in textures_done:
+            return textures_done[key]
+        get = lambda n: pkg.textures.get(n.lower()) if n else None  # noqa: E731
+        data = get(part.texture)
+        if data is None:
+            failed_tex.add(part.texture)
+            textures_done[key] = (None, None, None)
+            return textures_done[key]
+        try:
+            r = render_textures(data, Material(part.metallic, part.roughness), get(part.normal_tex),
+                                get(part.mr_tex), get(part.lit), enhance=enhance)
+        except Exception as e:  # noqa: BLE001 - z. B. BC7 bei altem Pillow
+            log(f"Textur {part.texture} nicht lesbar: {e}")
+            failed_tex.add(part.texture)
+            textures_done[key] = (None, None, None)
+            return textures_done[key]
+        base = texture_png_name(part.texture)[:-4]
+        # gleiche Albedo nur einmal schreiben; Normal-Map hängt vom Material ab
+        alb = f"{base}.png"
+        if not (tex_dir / alb).is_file():
+            _save_png(r["albedo"], tex_dir / alb)
+        if r["px"] > r["src_px"]:
+            upgraded[part.texture] = (r["src_px"], r["px"])
+        nml = lit = None
+        if r["normal"] is not None:
+            suffix = "" if (part.metallic, part.roughness) == (0.0, 0.7) and not part.normal_tex else \
+                f"_{int(part.metallic * 100)}_{int(part.roughness * 100)}"
+            nml = f"{base}{suffix}_nml.png"
+            if not (tex_dir / nml).is_file():
+                _save_png(r["normal"], tex_dir / nml)
+        if r["lit"] is not None:
+            lit = f"{texture_png_name(part.lit)[:-4]}.png"
+            if not (tex_dir / lit).is_file():
+                _save_png(r["lit"], tex_dir / lit)
+        textures_done[key] = (f"../textures/{alb}", f"../textures/{lit}" if lit else None,
+                              f"../textures/{nml}" if nml else None)
+        return textures_done[key]
 
+    # Ausreißer (z. B. vergessene Beispielobjekte am anderen Ende der Welt) weglassen
+    lats = sorted(p.lat for p in pkg.placements)
+    lons = sorted(p.lon for p in pkg.placements)
+    mid = (lons[len(lons) // 2], lats[len(lats) // 2]) if lats else (0.0, 0.0)
+    far = 0
     for pl in pkg.placements:
+        if distance_m(mid, (pl.lon, pl.lat)) > 30_000:
+            far += 1
+            continue
         model = pkg.models.get(pl.guid)
         if model is None:
-            skipped_lib += 1
+            library.append({"guid": pl.guid, "lon": pl.lon, "lat": pl.lat, "heading": round(pl.heading, 2),
+                            "scale": round(pl.scale, 3), "alt_m": round(pl.alt_m, 2)})
             continue
         if pl.guid not in parts_cache:
             try:
@@ -449,7 +533,8 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print) -> dict:
             files = []
             for k, part in enumerate(parts):
                 fname = f"{safe}_{pl.guid[:8]}_{int(scale * 100)}{'_' + str(k) if len(parts) > 1 else ''}.obj"
-                (obj_dir / fname).write_text(obj8_text(part, scale, tex(part.texture), tex(part.lit)),
+                alb, lit, nml = textures(part)
+                (obj_dir / fname).write_text(obj8_text(part, scale, alb, lit, nml),
                                              encoding="utf-8", newline="\n")
                 files.append(f"objects/{fname}")
             written[key] = files
@@ -459,27 +544,36 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print) -> dict:
                              building=False)
         obj.building = obj.area_m2 >= 30 and height >= 2.5
         objects.append(asdict(obj))
+    types: dict[str, int] = {}
+    for item in library:
+        types[item["guid"]] = types.get(item["guid"], 0) + 1
     summary = {
         "title": pkg.title, "models": len(pkg.models), "placements": len(pkg.placements),
-        "converted": len(objects), "library_objects_skipped": skipped_lib,
+        "converted": len(objects), "library_objects_skipped": len(library),
+        "library_types": len(types),
         "other_records": pkg.other_records, "encrypted_files": pkg.encrypted,
         "textures_failed": sorted(failed_tex), "has_airport": pkg.has_airport,
+        "textures_upgraded": {k: list(v) for k, v in sorted(upgraded.items())},
+        "enhanced": enhance, "format": 2, "far_away_skipped": far,
     }
-    data = {"summary": summary, "objects": objects}
+    data = {"summary": summary, "objects": objects, "library": library}
     (out_dir / "import.json").write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    if far:
+        log(f"{far} Platzierungen liegen über 30 km vom Platz entfernt und wurden ausgelassen.")
     log(f"MSFS-Import {pkg.title}: {len(objects)} Objekte aus {len(pkg.models)} Modellen umgewandelt, "
-        f"{skipped_lib} MSFS-Bibliotheksobjekte nicht übertragbar.")
+        f"{len(upgraded)} Texturen für X-Plane 12 aufbereitet, "
+        f"{len(library)} Platzierungen von {len(types)} MSFS-Bibliotheksobjekten zum Zuordnen.")
     return data
 
 
-def import_msfs(source: str | Path, out_dir: Path, log: Log = print) -> dict:
+def import_msfs(source: str | Path, out_dir: Path, log: Log = print, enhance: bool = True) -> dict:
     pkg = read_package(source)
     if not pkg.models and pkg.encrypted:
         raise ValueError("Das Paket ist verschlüsselt (Marketplace) und kann nicht gelesen werden.")
     if not pkg.placements:
         raise ValueError("Keine Objektplatzierungen in den BGL-Dateien gefunden.")
     out_dir.mkdir(parents=True, exist_ok=True)
-    data = convert_package(pkg, out_dir, log)
+    data = convert_package(pkg, out_dir, log, enhance)
     data["summary"]["source"] = str(source)
     (out_dir / "import.json").write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     return data

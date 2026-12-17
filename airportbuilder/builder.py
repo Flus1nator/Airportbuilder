@@ -72,6 +72,33 @@ def default_output_dir(xplane_root: Path, icao: str) -> Path:
     return cs / f"Airportbuilder_{icao.upper()}"
 
 
+def library_mapping_args(lib: FacadeLibrary) -> dict:
+    """Zuordnung der MSFS-Bibliotheksobjekte (eigene Tabelle, Namen aus MSFS, XP12-Objekte)."""
+    from .objmap import load_map, load_name_index
+    return {"user_map": load_map(), "names": load_name_index(default_cache_dir() / "msfs_names.json"),
+            "objects": lib.current_objects(), "xp12": lib.xp12_path}
+
+
+def upgrade_references(buildings: list[Building], lib: FacadeLibrary) -> list[str]:
+    """Selbst gewählte Facades/Objekte, die es in XP12 nicht mehr (öffentlich) gibt, ersetzen."""
+    if not lib.facades and not lib.objects:
+        return []
+    changed = []
+    for b in buildings:
+        for attr in ("facade", "obj"):
+            v = getattr(b, attr)
+            if not v or v.startswith("imports/"):
+                continue
+            # nur bekannte veraltete Pfade; fremde Libraries (z. B. simHeaven) bleiben unberührt
+            if v not in lib.deprecated:
+                continue
+            new = lib.xp12_path(v)
+            if new and new != v:
+                setattr(b, attr, new)
+                changed.append(f"{v.rsplit('/', 1)[-1]} → {new.rsplit('/', 1)[-1]}")
+    return changed
+
+
 def assign_facades(buildings: list[Building], lib: FacadeLibrary) -> None:
     for b in buildings:
         if b.facade or b.obj:
@@ -93,11 +120,15 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
     edited = apply_edits(airport, project.layout_edits)
 
     buildings = [b for b in (pb.to_building() for pb in project.buildings if not pb.excluded) if b]
-    buildings, imported, replaced, import_dirs = apply_imports(buildings, project.imports, default_cache_dir(), log)
+    lib = load_library(root, mapping_file)
+    buildings, imported, replaced, import_dirs = apply_imports(
+        buildings, project.imports, default_cache_dir(), log, **library_mapping_args(lib))
     if imported:
         log(f"{len(imported)} importierte Objekte, {len(replaced)} erzeugte Gebäude dadurch ersetzt.")
-    lib = load_library(root, mapping_file)
     warnings: list[str] = []
+    upgraded = upgrade_references(buildings, lib)
+    if upgraded:
+        log(f"{len(upgraded)} veraltete X-Plane-Pfade auf XP12 umgestellt: " + ", ".join(upgraded[:5]))
     if not lib.facades:
         warnings.append("Keine Laminar-Facades gefunden (Resources/default scenery/*/library.txt).")
     assign_facades(buildings, lib)

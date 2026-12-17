@@ -14,10 +14,14 @@ from typing import Any
 
 from . import __version__
 from .aptdat import Airport
-from .builder import assign_facades, build_project, default_cache_dir, default_output_dir, load_airport
+from .builder import (assign_facades, build_project, default_cache_dir, default_output_dir, library_mapping_args,
+                      load_airport, upgrade_references)
 from .facades import choose_facade, placement_preview
 from .geo import expand_bbox, oriented_dims
-from .imports import apply_imports, load_import_data, new_import
+from .geo import centroid, point_in_ring
+from .imports import apply_imports, load_import_data, new_import, object_edit, replacement_category
+from . import objmap
+from .scene import MeshStore, TextureStore, building_scene
 from .imagery import dds_to_jpeg, find_textures, texture_preview
 from .layout import parse_layout, suggest_lighting
 from .library import FacadeLibrary, load_library
@@ -43,6 +47,11 @@ class AppState:
         self.log_lines: list[str] = []
         self.lock = threading.Lock()
         self.cache_dir = default_cache_dir()
+        self.textures = TextureStore(self.cache_dir)
+        self.meshes = MeshStore(self.cache_dir, self.textures)
+
+    def names(self) -> dict[str, str]:
+        return objmap.load_name_index(self.cache_dir / "msfs_names.json")
 
     def log(self, msg: str) -> None:
         with self.lock:
@@ -145,15 +154,62 @@ def api_facades(st: AppState, body: dict) -> dict:
 def api_placement(st: AppState, body: dict) -> dict:
     """Was X-Plane aus den Gebäuden des Projekts tatsächlich baut (Facade, Form, Höhe)."""
     project = Project.from_json(body["project"])
-    buildings = [b for b in (pb.to_building() for pb in project.buildings if not pb.excluded) if b]
-    buildings, _, replaced, _ = apply_imports(buildings, project.imports, default_cache_dir(), st.log)
-    assign_facades(buildings, st.library())
+    buildings, _, replaced, _ = _prepared(st, project)
     return {"items": placement_preview(buildings, st.library()), "replaced": sorted(replaced)}
+
+
+def _prepared(st: AppState, project: Project):
+    """Gebäude und Importe genau so vorbereiten wie beim Bauen."""
+    lib = st.library()
+    buildings = [b for b in (pb.to_building() for pb in project.buildings if not pb.excluded) if b]
+    buildings, imported, replaced, dirs = apply_imports(buildings, project.imports, default_cache_dir(),
+                                                        lambda m: None, **library_mapping_args(lib))
+    upgrade_references(buildings, lib)
+    assign_facades(buildings, lib)
+    return buildings, imported, replaced, dirs
+
+
+def api_scene(st: AppState, body: dict) -> dict:
+    """Alles für die 3D-Vorschau: Facades als fertige Netze, Objekte als Verweise."""
+    project = Project.from_json(body["project"])
+    ap = st.airport(project.icao)
+    lat0, lon0 = ap.reference_point()
+    buildings, imported, _, _ = _prepared(st, project)
+    sc = building_scene(buildings, imported, st.library(), st.meshes, (lon0, lat0))
+    sc["origin"] = [lon0, lat0]
+    return sc
 
 
 def _import_objects(data: dict) -> list[dict]:
     return [{"name": o["name"], "ring": o["ring"], "building": o["building"], "height_m": o["height_m"],
-             "lon": o["lon"], "lat": o["lat"]} for o in data["objects"]]
+             "lon": o["lon"], "lat": o["lat"], "heading": o.get("heading", 0)} for o in data["objects"]]
+
+
+def _library_types(st: AppState, data: dict) -> list[dict]:
+    """Je MSFS-Bibliotheksobjekt (GUID): Anzahl, Name, aktuelle Zuordnung."""
+    lib = st.library()
+    user, names, objects = objmap.load_map(), st.names(), lib.current_objects()
+    counts: dict[str, int] = {}
+    for it in data.get("library") or []:
+        counts[it["guid"]] = counts.get(it["guid"], 0) + 1
+    out = []
+    for g, n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        r = objmap.resolve(g, user, names, objects, lib.xp12_path)
+        out.append({"guid": g, "count": n, **r})
+    return out
+
+
+def _import_payload(st: AppState, data: dict | None) -> dict:
+    if data is None:
+        return {"objects": [], "library": [], "types": [], "missing": True}
+    lib_items = [{"guid": i["guid"], "lon": i["lon"], "lat": i["lat"], "heading": i["heading"]}
+                 for i in data.get("library") or []]
+    try:
+        types = _library_types(st, data)
+    except ValueError:      # X-Plane-Ordner noch nicht gesetzt
+        types = []
+    return {"objects": _import_objects(data), "library": lib_items, "types": types, "missing": False,
+            "old_format": "library" not in data}
 
 
 def api_import(st: AppState, body: dict) -> dict:
@@ -162,14 +218,80 @@ def api_import(st: AppState, body: dict) -> dict:
     if not source or not Path(source).exists():
         raise ValueError("Pfad nicht gefunden: " + source)
     st.log_lines.clear()
-    entry = new_import(body["icao"], source, default_cache_dir(), st.log)
+    entry = new_import(body["icao"], source, default_cache_dir(), st.log,
+                       enhance=bool(body.get("enhance", True)))
     data = load_import_data(entry, default_cache_dir())
-    return {"entry": entry, "objects": _import_objects(data) if data else [], "log": st.log_lines}
+    return {"entry": entry, **_import_payload(st, data), "log": st.log_lines}
 
 
 def api_import_data(st: AppState, body: dict) -> dict:
-    data = load_import_data(body.get("entry") or {}, default_cache_dir())
-    return {"objects": _import_objects(data) if data else [], "missing": data is None}
+    return _import_payload(st, load_import_data(body.get("entry") or {}, default_cache_dir()))
+
+
+def api_import_replace(st: AppState, body: dict) -> dict:
+    """Importiertes Modell durch ein Airportbuilder-Gebäude ersetzen.
+
+    Liegt dort schon ein erzeugtes Gebäude, erscheint es wieder; sonst wird eines aus dem
+    Grundriss des Modells angelegt (danach im Gebäude-Editor frei anpassbar)."""
+    project = Project.from_json(body["project"])
+    entry = next((e for e in project.imports if e.get("id") == body["entry_id"]), None)
+    data = load_import_data(entry or {}, default_cache_dir())
+    if entry is None or data is None:
+        raise ValueError("Import nicht gefunden.")
+    k = int(body["index"])
+    o = data["objects"][k]
+    from .imports import _moved
+    ring = _moved(o, object_edit(entry, f"o:{k}"))[3]
+    if len(ring) < 3:
+        raise ValueError("Das Modell hat keine Grundfläche.")
+    existing = []
+    for pb in project.buildings:
+        c = centroid([tuple(p) for p in pb.ring])
+        if point_in_ring(c, ring):
+            existing.append(pb.id)
+    if existing:
+        return {"building": None, "existing": existing}
+    cat, h = replacement_category(o)
+    from .geo import clean_ring
+    r = clean_ring(ring)
+    pb = ProjectBuilding(id=f"import:{entry['id']}:{k}", ring=[list(p) for p in r], category=cat,
+                         height_m=round(h, 1), source="import", name=o.get("name", ""),
+                         height_source="import")
+    return {"building": pb.__dict__, "existing": []}
+
+
+def api_libmap(st: AppState, body: dict) -> dict:
+    """Zuordnung MSFS-Bibliotheksobjekt -> X-Plane-Objekt speichern (gilt für alle Importe)."""
+    m = objmap.load_map()
+    g = str(body["guid"])
+    if body.get("reset"):
+        m.pop(g, None)
+    else:
+        xp = body.get("xp") or None
+        if xp and xp not in st.library().real_paths:
+            raise ValueError("Unbekanntes X-Plane-Objekt: " + xp)
+        m[g] = {"xp": xp, "vary": bool(body.get("vary")), "heading_offset": float(body.get("heading_offset") or 0),
+                "name": str(body.get("name") or "")}
+    objmap.save_map(m)
+    lib = st.library()
+    return {"mapping": objmap.resolve(g, m, st.names(), lib.current_objects(), lib.xp12_path)}
+
+
+def api_libobjects(st: AppState, body: dict) -> dict:
+    return {"objects": st.library().current_objects()}
+
+
+def api_msfs_scan(st: AppState, body: dict) -> dict:
+    """Modellnamen aus der MSFS-Installation lesen (für Zuordnungsvorschläge)."""
+    st.log_lines.clear()
+    roots = [Path(body["path"])] if body.get("path") else objmap.msfs_package_roots()
+    roots = [r for r in roots if r.is_dir()]
+    if not roots:
+        raise ValueError("Keine MSFS-Installation gefunden. Bitte den Paketordner angeben "
+                         "(der Ordner mit „Official“ und „Community“).")
+    st.log("Durchsuche " + ", ".join(map(str, roots)) + " …")
+    idx = objmap.build_name_index(roots, st.cache_dir / "msfs_names.json", st.log)
+    return {"names": len(idx), "roots": [str(r) for r in roots]}
 
 
 def api_suggest(st: AppState, body: dict) -> dict:
@@ -197,6 +319,8 @@ POST_ROUTES = {
     "/api/facades": api_facades, "/api/suggest_lighting": api_suggest, "/api/build": api_build,
     "/api/output_dir": api_output_dir, "/api/placement": api_placement,
     "/api/import": api_import, "/api/import_data": api_import_data,
+    "/api/import_replace": api_import_replace, "/api/libmap": api_libmap, "/api/libobjects": api_libobjects,
+    "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
 }
 
 
@@ -233,7 +357,10 @@ def make_handler(st: AppState):
                 f = (WEB_DIR / path[len("/static/"):]).resolve()
                 if WEB_DIR not in f.parents or not f.is_file():
                     return self._send(404, b"not found", "text/plain")
-                ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+                # Windows liefert für .js teils text/plain aus der Registry; ES-Module brauchen JS
+                ctype = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
+                         ".html": "text/html", ".png": "image/png", ".svg": "image/svg+xml"}.get(
+                    f.suffix.lower()) or mimetypes.guess_type(f.name)[0] or "application/octet-stream"
                 return self._send(200, f.read_bytes(), ctype, cache=False)
             if not self._authorized(q):
                 return self._send(403, b"Forbidden", "text/plain")
@@ -249,6 +376,17 @@ def make_handler(st: AppState):
                         return self._send(404, b"unknown", "text/plain")
                     jpg = dds_to_jpeg(st.ortho[key], st.cache_dir)
                     return self._send(200, jpg.read_bytes(), "image/jpeg", cache=True)
+                if path == "/api/mesh":
+                    ref = (q.get("ref") or [""])[0]
+                    d = st.meshes.obj_json(ref, st.library())
+                    if d is None:
+                        return self._json(404, {"error": "Modell nicht gefunden: " + ref})
+                    return self._json(200, d)
+                if path == "/api/tex":
+                    png = st.textures.png((q.get("k") or [""])[0])
+                    if png is None:
+                        return self._send(404, b"keine Textur", "text/plain")
+                    return self._send(200, png, "image/png", cache=True)
                 if path == "/api/preview":
                     virt = (q.get("path") or [""])[0]
                     reals = st.library().real_paths.get(virt) or []

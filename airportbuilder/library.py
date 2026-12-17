@@ -77,6 +77,23 @@ class FacadeLibrary:
     real_paths: dict[str, list[Path]] = field(default_factory=dict)
     preferences: dict[str, list[str]] = field(default_factory=lambda: dict(DEFAULT_PREFERENCES))
     overrides: dict[str, list[str]] = field(default_factory=dict)
+    deprecated: set[str] = field(default_factory=set)   # nur noch für alte Szenerien vorhanden
+
+    def current_objects(self) -> list[str]:
+        """Objekte, die X-Plane 12 aktuell öffentlich anbietet (ohne veraltete Pfade)."""
+        return [o for o in self.objects if o not in self.deprecated]
+
+    def xp12_path(self, virt: str | None) -> str | None:
+        """Veraltete Library-Pfade (DEPRECATED/PRIVATE) auf einen aktuellen XP12-Pfad abbilden.
+
+        Ähnlicher Name und gleicher Ordner bevorzugt; ohne Ersatz None. Pfade, die X-Plane nicht
+        als veraltet kennt (aktuell oder aus fremden Libraries), bleiben unverändert."""
+        if not virt:
+            return None
+        if virt not in self.deprecated:
+            return virt
+        pool = self.current_objects() if virt.lower().endswith(".obj") else self.building_facades()
+        return closest_path(virt, pool)
 
     def building_facades(self) -> list[str]:
         return [f for f in self.facades if not NON_BUILDING.search(f)]
@@ -119,13 +136,21 @@ class FacadeLibrary:
         return cands[zlib.crc32(str(seed).encode()) % len(cands)]
 
 
-def parse_library_exports(path: os.PathLike | str, ext: str = ".fac") -> list[tuple[str, Path]]:
-    """(virtueller Pfad, echte Datei) aller EXPORT-Zeilen mit passender Endung."""
+def parse_library_exports(path: os.PathLike | str, ext: str = ".fac",
+                          deprecated: set[str] | None = None) -> list[tuple[str, Path]]:
+    """(virtueller Pfad, echte Datei) aller EXPORT-Zeilen mit passender Endung.
+
+    Pfade aus DEPRECATED- oder PRIVATE-Abschnitten (alte X-Plane-Versionen, nur noch für alte
+    Szenerien vorhanden) werden zusätzlich in ``deprecated`` gesammelt."""
     out = []
     base = Path(path).parent
+    section = "PUBLIC"
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             tok = line.split()
+            if tok and tok[0] in ("PUBLIC", "PRIVATE", "DEPRECATED"):
+                section = tok[0]
+                continue
             if len(tok) >= 3 and tok[0] in EXPORT_KEYWORDS:
                 if tok[0] == "EXPORT_RATIO" and len(tok) >= 4:
                     virt, real = tok[2], " ".join(tok[3:])
@@ -133,6 +158,8 @@ def parse_library_exports(path: os.PathLike | str, ext: str = ".fac") -> list[tu
                     virt, real = tok[1], " ".join(tok[2:])
                 if virt.lower().endswith(ext):
                     out.append((virt, base / real.replace("\\", "/")))
+                    if deprecated is not None and section != "PUBLIC":
+                        deprecated.add(virt)
     return out
 
 
@@ -140,13 +167,20 @@ def parse_library_txt(path: os.PathLike | str, ext: str = ".fac") -> list[str]:
     return [v for v, _ in parse_library_exports(path, ext)]
 
 
-def _scan(xplane_root: os.PathLike | str, ext: str) -> dict[str, list[Path]]:
+def _scan(xplane_root: os.PathLike | str, ext: str, deprecated: set[str] | None = None) -> dict[str, list[Path]]:
     base = Path(xplane_root) / "Resources" / "default scenery"
     found: dict[str, list[Path]] = {}
+    old: set[str] = set()
+    public: set[str] = set()
     if base.is_dir():
         for lib in sorted(base.glob("*/library.txt")):
-            for virt, real in parse_library_exports(lib, ext):
+            dep: set[str] = set()
+            for virt, real in parse_library_exports(lib, ext, dep):
                 found.setdefault(virt, []).append(real)
+                (old if virt in dep else public).add(virt)
+    if deprecated is not None:
+        # veraltet nur, wenn es den Pfad nirgends mehr öffentlich gibt
+        deprecated |= old - public
     return found
 
 
@@ -155,9 +189,42 @@ def scan_xplane_library(xplane_root: os.PathLike | str, ext: str = ".fac") -> li
 
 
 def load_library(xplane_root: os.PathLike | str, mapping_file: os.PathLike | str | None = None) -> FacadeLibrary:
-    facs, objs = _scan(xplane_root, ".fac"), _scan(xplane_root, ".obj")
-    lib = FacadeLibrary(facades=sorted(facs), objects=sorted(objs), real_paths={**facs, **objs})
+    dep: set[str] = set()
+    facs, objs = _scan(xplane_root, ".fac", dep), _scan(xplane_root, ".obj", dep)
+    lib = FacadeLibrary(facades=sorted(facs), objects=sorted(objs), real_paths={**facs, **objs}, deprecated=dep)
     if mapping_file and Path(mapping_file).is_file():
         data = json.loads(Path(mapping_file).read_text(encoding="utf-8"))
         lib.overrides = {k: (v if isinstance(v, list) else [v]) for k, v in data.items()}
     return lib
+
+
+def closest_path(virt: str, pool: list[str]) -> str | None:
+    """Ähnlichster aktueller Pfad: gleiche Wörter im Namen zählen am meisten, dann gemeinsamer Ordner.
+
+    Ohne gemeinsames Wort und ohne gleichen Ordner gibt es keinen Ersatz (lieber nichts als Unsinn)."""
+    if not pool:
+        return None
+
+    def words(p: str) -> set[str]:
+        return set(re.findall(r"[a-z]{3,}", p.lower().rsplit("/", 1)[-1])) - {"obj", "fac", "lib"}
+
+    parts = virt.lower().split("/")
+    want = words(virt)
+
+    def score(p: str) -> tuple[int, int, int]:
+        q = p.lower().split("/")
+        common = 0
+        for a, b in zip(parts[:-1], q[:-1]):
+            if a != b:
+                break
+            common += 1
+        same_dir = int(common == len(parts) - 1 == len(q) - 1)
+        return len(want & words(p)), same_dir, common
+
+    best = max(sorted(pool), key=score)
+    w, same, common = score(best)
+    if w == 0 and not same:
+        return None
+    if w == 0 and common < 3:
+        return None
+    return best

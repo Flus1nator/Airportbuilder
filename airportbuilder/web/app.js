@@ -202,67 +202,331 @@ function showXpNote() {
 }
 
 // ------------------------------------------------------------------ Import (MSFS)
-S.importObjects = {};
+// S.importData[id] = {objects, library, types, old_format}; Bearbeitungen in entry.edits:
+// "o:<n>" = umgewandeltes Modell, "l:<n>" = Platzierung eines MSFS-Bibliotheksobjekts.
+S.importData = {};
+S.impSel = null;          // {eid, kind: "o"|"l", k}
+S.impLayers = new Map();  // "eid:o:k" -> Layer
+S.libType = null;         // markierte GUID
+const IMP_STATE = { excluded: "entfernt", replaced: "ersetzt" };
+
+function impEntry(eid) { return (S.project?.imports || []).find((e) => e.id === eid); }
+function impEdit(e, key, create = false) {
+  e.edits = e.edits || {};
+  if (!e.edits[key] && create) e.edits[key] = {};
+  return e.edits[key] || {};
+}
+function metersPerDeg(lat) { const m = Math.PI * 6371008.8 / 180; return [m * Math.cos(lat * Math.PI / 180), m]; }
+// Grundfläche nach Verschieben/Drehen (wie im Backend, Drehung im Uhrzeigersinn)
+function movedRing(o, ed) {
+  const lon = ed.lon ?? o.lon, lat = ed.lat ?? o.lat, h = ed.heading ?? o.heading ?? 0;
+  const d = (h - (o.heading ?? 0)) * Math.PI / 180, c = Math.cos(d), s = Math.sin(d);
+  const [mx, my] = metersPerDeg(o.lat), [nx, ny] = metersPerDeg(lat);
+  return o.ring.map(([x0, y0]) => {
+    const x = (x0 - o.lon) * mx, y = (y0 - o.lat) * my;
+    return [lon + (x * c + y * s) / nx, lat + (-x * s + y * c) / ny];
+  });
+}
+function typeOf(e, guid) { return (S.importData[e.id]?.types || []).find((t) => t.guid === guid); }
+
+function impObjStyle(o, ed, selected) {
+  const st = ed.state;
+  return { color: selected ? "#ffffff" : st === "excluded" ? "#ff6b6b" : st === "replaced" ? "#f0b429" : "#c77dff",
+    weight: selected ? 3 : (o.building ? 2 : 1), fillOpacity: st ? 0.05 : (o.building ? 0.25 : 0.1),
+    dashArray: st ? "4 4" : null };
+}
+function libStyle(t, ed, selected, typeSel) {
+  const mapped = t && t.xp;
+  const col = ed.state === "excluded" ? "#ff6b6b" : mapped ? "#3fbf7f" : (t && t.label && !t.xp ? "#666" : "#9aa3b2");
+  return { radius: selected || typeSel ? 6 : 4, color: selected ? "#ffffff" : typeSel ? "#4f9dff" : col,
+    weight: selected || typeSel ? 3 : 1.5, fillColor: col, fillOpacity: ed.state === "excluded" ? 0.15 : 0.8 };
+}
 function drawImports() {
-  importGroup.clearLayers();
+  importGroup.clearLayers(); S.impLayers.clear();
   for (const e of S.project?.imports || []) {
     if (!e.enabled) continue;
-    for (const o of S.importObjects[e.id] || []) {
-      if (o.ring.length >= 3) {
-        L.polygon(ringToLatLngs(o.ring), { color: "#c77dff", weight: o.building ? 2 : 1, fillOpacity: o.building ? 0.25 : 0.1 })
-          .bindTooltip(`${esc(o.name)} · ${o.height_m} m (importiert)`, { sticky: true }).addTo(importGroup);
-      }
-    }
+    const d = S.importData[e.id];
+    if (!d) continue;
+    d.objects.forEach((o, k) => {
+      if (o.ring.length < 3) return;
+      const ed = impEdit(e, `o:${k}`);
+      const sel = S.impSel && S.impSel.eid === e.id && S.impSel.kind === "o" && S.impSel.k === k;
+      const poly = L.polygon(ringToLatLngs(movedRing(o, ed)), impObjStyle(o, ed, sel))
+        .bindTooltip(`${esc(o.name)} · ${o.height_m} m (importiert${ed.state ? ", " + IMP_STATE[ed.state] : ""})`, { sticky: true });
+      poly.on("click", (ev) => { L.DomEvent.stopPropagation(ev); selectImport(e.id, "o", k); });
+      poly.on("pm:dragend", () => {
+        const o2 = d.objects[k], ed2 = impEdit(e, `o:${k}`, true);
+        const c0 = L.polygon(ringToLatLngs(movedRing(o2, ed2))).getBounds().getCenter();
+        const c1 = poly.getBounds().getCenter();
+        ed2.lon = (ed2.lon ?? o2.lon) + (c1.lng - c0.lng); ed2.lat = (ed2.lat ?? o2.lat) + (c1.lat - c0.lat);
+        setDirty(); showImportEditor();
+      });
+      poly.addTo(importGroup);
+      S.impLayers.set(`${e.id}:o:${k}`, poly);
+    });
+    if (e.use_library === false) continue;
+    d.library.forEach((it, k) => {
+      const ed = impEdit(e, `l:${k}`);
+      const t = typeOf(e, it.guid);
+      const sel = S.impSel && S.impSel.eid === e.id && S.impSel.kind === "l" && S.impSel.k === k;
+      const m = L.circleMarker([ed.lat ?? it.lat, ed.lon ?? it.lon], libStyle(t, ed, sel, S.libType === it.guid))
+        .bindTooltip(`${esc(libLabel(t, it.guid))}${t && t.xp ? " → " + esc(shortPath(t.xp)) : " (ohne Zuordnung)"}`, { sticky: true });
+      m.on("click", (ev) => { L.DomEvent.stopPropagation(ev); selectImport(e.id, "l", k); });
+      m.addTo(importGroup);
+      S.impLayers.set(`${e.id}:l:${k}`, m);
+    });
   }
 }
-async function loadImports() {
+function libLabel(t, guid) { return (t && (t.name || t.label)) || `MSFS-Objekt ${guid.slice(0, 8)}`; }
+
+async function loadImports(force = false) {
   for (const e of S.project?.imports || []) {
-    if (S.importObjects[e.id]) continue;
+    if (S.importData[e.id] && !force) continue;
     try {
       const d = await api("/api/import_data", { entry: e });
-      S.importObjects[e.id] = d.objects;
+      S.importData[e.id] = d;
       if (d.missing) logLine(`Import „${e.title}“ nicht mehr vorhanden – bitte neu importieren.`);
+      else if (d.old_format) logLine(`Import „${e.title}“ stammt aus 0.3: für Bibliotheksobjekte und neue Texturen bitte neu importieren.`);
     } catch (err) { logLine("Import: " + err.message); }
   }
   drawImports(); renderImports();
 }
+
 function renderImports() {
   const ul = $("#imp-list");
   const list = S.project?.imports || [];
   ul.innerHTML = list.map((e) => {
     const s = e.summary || {};
+    const d = S.importData[e.id] || { objects: [], types: [] };
+    const nEx = Object.values(e.edits || {}).filter((x) => x.state).length;
+    const up = Object.keys(s.textures_upgraded || {}).length;
+    const types = d.types || [];
+    const mapped = types.filter((t) => t.xp).reduce((n, t) => n + t.count, 0);
+    const libTotal = types.reduce((n, t) => n + t.count, 0);
     return `<li class="card" data-id="${esc(e.id)}">
       <div class="card-title">${esc(e.title || e.id)}</div>
-      <div class="muted small">${s.converted ?? "?"} Objekte aus ${s.models ?? "?"} Modellen übernommen,
-        ${s.library_objects_skipped ?? 0} MSFS-Bibliotheksobjekte ausgelassen${(s.textures_failed || []).length ? `, ${s.textures_failed.length} Texturen nicht lesbar` : ""}.</div>
+      <div class="muted small">${s.converted ?? "?"} Modell-Platzierungen aus ${s.models ?? "?"} Modellen${nEx ? `, ${nEx} bearbeitet` : ""}.
+        ${up ? `${up} Texturen für XP12 aufbereitet.` : (s.enhanced === false ? "Texturen unverändert." : "")}
+        ${(s.textures_failed || []).length ? `${s.textures_failed.length} Texturen nicht lesbar.` : ""}</div>
       <label class="check"><input type="checkbox" data-k="enabled" ${e.enabled ? "checked" : ""}> Beim Bauen verwenden</label>
       <label class="check"><input type="checkbox" data-k="replace_generated" ${e.replace_generated ? "checked" : ""}> Ersetzt erzeugte Gebäude an gleicher Stelle</label>
-      <button class="btn tiny danger" data-del="1">Entfernen</button>
+      <label class="check"><input type="checkbox" data-k="use_library" ${e.use_library !== false ? "checked" : ""}> Zugeordnete Bibliotheksobjekte setzen</label>
+      <details ${d.objects.length <= 20 ? "open" : ""}><summary>Modelle (${d.objects.length})</summary>
+        <ul class="list obj-list">${d.objects.map((o, k) => {
+          const ed = impEdit(e, `o:${k}`);
+          return `<li data-obj="${k}" class="${ed.state === "excluded" ? "excluded" : ""}">
+            <span class="grow">${esc(o.name)}</span>
+            ${ed.state ? `<span class="pill ${ed.state}">${IMP_STATE[ed.state]}</span>` : ""}
+            <span class="muted small">${o.height_m} m</span></li>`;
+        }).join("")}</ul></details>
+      <details ${types.length ? "open" : ""}><summary>MSFS-Bibliotheksobjekte: ${types.length} Typen, ${mapped} von ${libTotal} zugeordnet</summary>
+        ${d.old_format ? `<div class="muted small">Dieser Import stammt aus Version 0.3. Bitte neu importieren, um Bibliotheksobjekte zuzuordnen.</div>` : ""}
+        <ul class="lib-types">${types.map((t) => `<li data-guid="${esc(t.guid)}" class="${S.libType === t.guid ? "selected" : ""}">
+          <div class="lt-head"><span class="grow" title="${esc(t.guid)}">${esc(libLabel(t, t.guid))}</span>
+            <span class="muted small">${t.count}×</span>
+            ${t.source ? `<span class="src ${t.source}">${t.source === "eigene" ? "eigene" : "Vorschlag"}</span>` : ""}
+            <button class="btn tiny" data-act="show">Zeigen</button></div>
+          <input type="text" list="xpobj-list" data-act="xp" placeholder="X-Plane-Objekt wählen … (leer = nicht übertragen)" value="${esc(t.xp || "")}" spellcheck="false">
+          <div class="row wrap small">
+            <label class="check"><input type="checkbox" data-act="vary" ${t.vary ? "checked" : ""}> Varianten mischen</label>
+            <label>Drehung <select data-act="hdg">${[0, 90, 180, 270].map((h) => `<option ${Number(t.heading_offset) === h ? "selected" : ""}>${h}</option>`).join("")}</select>°</label>
+            ${t.upgraded_from ? `<span class="muted">alt: ${esc(shortPath(t.upgraded_from))} → XP12</span>` : ""}
+            ${t.source === "eigene" ? `<button class="btn tiny" data-act="reset">Zurücksetzen</button>` : ""}
+          </div></li>`).join("")}</ul>
+      </details>
+      <button class="btn tiny danger" data-del="1">Import entfernen</button>
     </li>`;
   }).join("") || `<li class="muted small">Noch nichts importiert.</li>`;
 }
+async function saveLibMapping(eid, guid, patch) {
+  const e = impEntry(eid);
+  const t = typeOf(e, guid) || {};
+  const body = { guid, xp: t.xp || null, vary: !!t.vary, heading_offset: Number(t.heading_offset) || 0,
+    name: t.name || "", ...patch };
+  try {
+    const d = await api("/api/libmap", body);
+    for (const dd of Object.values(S.importData)) {
+      const tt = (dd.types || []).find((x) => x.guid === guid);
+      if (tt) Object.assign(tt, d.mapping);
+    }
+    drawImports(); renderImports(); scheduleXpPreview();
+    logLine(d.mapping.xp ? `Zuordnung gespeichert: ${libLabel(d.mapping, guid)} → ${shortPath(d.mapping.xp)}` : "Zuordnung gespeichert: wird nicht übertragen.");
+  } catch (err) { alert(err.message); }
+}
 $("#imp-list").addEventListener("change", (ev) => {
-  const li = ev.target.closest("li"); const k = ev.target.dataset.k;
-  const e = S.project.imports.find((x) => x.id === li?.dataset.id);
-  if (!e || !k) return;
-  e[k] = ev.target.checked; setDirty(); drawImports();
+  const li = ev.target.closest("li.card"); const k = ev.target.dataset.k;
+  const e = impEntry(li?.dataset.id);
+  if (!e) return;
+  if (k) { e[k] = ev.target.checked; setDirty(); drawImports(); return; }
+  const tl = ev.target.closest("li[data-guid]");
+  if (!tl) return;
+  const act = ev.target.dataset.act, guid = tl.dataset.guid;
+  if (act === "xp") saveLibMapping(e.id, guid, { xp: ev.target.value.trim() || null, vary: ev.target.value.trim() ? (typeOf(e, guid)?.vary ?? true) : false });
+  if (act === "vary") saveLibMapping(e.id, guid, { vary: ev.target.checked });
+  if (act === "hdg") saveLibMapping(e.id, guid, { heading_offset: Number(ev.target.value) });
 });
 $("#imp-list").addEventListener("click", (ev) => {
-  if (!ev.target.dataset.del) return;
-  const id = ev.target.closest("li").dataset.id;
-  S.project.imports = S.project.imports.filter((x) => x.id !== id);
-  setDirty(); drawImports(); renderImports();
+  const li = ev.target.closest("li.card");
+  if (!li) return;
+  const eid = li.dataset.id;
+  if (ev.target.dataset.del) {
+    if (!confirm("Import aus dem Projekt entfernen?")) return;
+    S.project.imports = S.project.imports.filter((x) => x.id !== eid);
+    S.impSel = null; showImportEditor();
+    setDirty(); drawImports(); renderImports(); return;
+  }
+  const ol = ev.target.closest("li[data-obj]");
+  if (ol) { selectImport(eid, "o", Number(ol.dataset.obj), true); return; }
+  const tl = ev.target.closest("li[data-guid]");
+  if (!tl) return;
+  const act = ev.target.dataset.act, guid = tl.dataset.guid;
+  if (act === "show") {
+    S.libType = S.libType === guid ? null : guid;
+    drawImports(); renderImports();
+    const d = S.importData[eid];
+    const pts = d.library.filter((it) => it.guid === guid).map((it) => [it.lat, it.lon]);
+    if (S.libType && pts.length) map.fitBounds(L.latLngBounds(pts), { maxZoom: 18, padding: [80, 80] });
+  }
+  if (act === "reset") saveLibMapping(eid, guid, { reset: true });
 });
 $("#btn-import").addEventListener("click", async () => {
   if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
   const source = $("#imp-path").value.trim();
   if (!source) return;
-  const d = await withBusy("Szenerie wird umgewandelt …", () => api("/api/import", { icao: S.project.icao, source }));
+  const d = await withBusy("Szenerie wird umgewandelt, Texturen werden aufbereitet …",
+    () => api("/api/import", { icao: S.project.icao, source, enhance: $("#imp-enhance").checked }));
   if (!d) return;
   S.project.imports = [...(S.project.imports || []), d.entry];
-  S.importObjects[d.entry.id] = d.objects;
+  S.importData[d.entry.id] = d;
   setDirty(); drawImports(); renderImports();
   logLine(`Import „${d.entry.title}“: ${d.entry.summary.converted} Objekte übernommen.`);
+});
+$("#btn-msfs-scan").addEventListener("click", async () => {
+  const d = await withBusy("MSFS-Bibliothek wird gelesen (kann einige Minuten dauern) …",
+    () => api("/api/msfs_scan", { path: $("#msfs-root").value.trim() }));
+  if (!d) return;
+  logLine(`${d.names} MSFS-Modellnamen gelesen.`);
+  await loadImports(true);
+});
+
+function selectImport(eid, kind, k, pan = false) {
+  stopImportMove();
+  S.impSel = eid ? { eid, kind, k } : null;
+  if (eid) selectBuilding(null);
+  drawImports(); showImportEditor();
+  if (!eid) return;
+  $$(".tabs button").find((x) => x.dataset.tab === "import").click();
+  const lyr = S.impLayers.get(`${eid}:${kind}:${k}`);
+  if (pan && lyr) {
+    if (lyr.getBounds) map.fitBounds(lyr.getBounds(), { maxZoom: 19, padding: [80, 80] });
+    else map.setView(lyr.getLatLng(), Math.max(map.getZoom(), 18));
+  }
+}
+function currentImp() {
+  if (!S.impSel) return null;
+  const e = impEntry(S.impSel.eid), d = S.importData[S.impSel.eid];
+  if (!e || !d) return null;
+  const item = S.impSel.kind === "o" ? d.objects[S.impSel.k] : d.library[S.impSel.k];
+  if (!item) return null;
+  return { e, d, item, key: `${S.impSel.kind}:${S.impSel.k}`, kind: S.impSel.kind, k: S.impSel.k };
+}
+function showImportEditor() {
+  const c = currentImp();
+  $("#io-editor").classList.toggle("hidden", !c);
+  if (!c) return;
+  const ed = impEdit(c.e, c.key);
+  const st = ed.state;
+  $("#io-state").textContent = st ? IMP_STATE[st] : "aktiv";
+  $("#io-state").className = "pill " + (st || "");
+  $("#io-heading").value = Math.round(ed.heading ?? c.item.heading ?? 0);
+  if (c.kind === "o") {
+    const o = c.item;
+    $("#io-title").textContent = o.name;
+    $("#io-info").textContent = `Importiertes Modell aus „${c.e.title}“ · Höhe ${o.height_m} m`
+      + (o.building ? " · gilt als Gebäude" : "");
+    $("#io-map").textContent = st === "replaced" ? "Wird durch ein Airportbuilder-Gebäude ersetzt (im Reiter Gebäude anpassbar)."
+      : st === "excluded" ? "Wird nicht gebaut." : "Wird als umgewandeltes Modell gebaut.";
+    $("#io-replace").classList.remove("hidden");
+  } else {
+    const t = typeOf(c.e, c.item.guid);
+    $("#io-title").textContent = libLabel(t, c.item.guid);
+    $("#io-info").textContent = `MSFS-Bibliotheksobjekt (${c.item.guid.slice(0, 8)}…), ${t ? t.count : "?"}× in „${c.e.title}“`;
+    $("#io-map").textContent = st === "excluded" ? "Wird nicht gebaut."
+      : t && t.xp ? `In X-Plane: ${shortPath(t.xp)}${t.vary ? " (mit Varianten)" : ""}` : "Noch keinem X-Plane-Objekt zugeordnet: unten in der Liste wählen.";
+    $("#io-replace").classList.add("hidden");
+  }
+  $("#io-exclude").textContent = st ? "Wieder verwenden" : "Entfernen";
+  $("#io-exclude").classList.toggle("danger", !st);
+}
+function stopImportMove() {
+  for (const lyr of S.impLayers.values()) {
+    if (lyr.pm && lyr.pm.layerDragEnabled && lyr.pm.layerDragEnabled()) lyr.pm.disableLayerDrag();
+    if (lyr.dragging && lyr.dragging.enabled && lyr.dragging.enabled()) lyr.dragging.disable();
+  }
+  $("#io-move").checked = false;
+}
+$("#io-move").addEventListener("change", (ev) => {
+  const c = currentImp();
+  if (!c) return;
+  const lyr = S.impLayers.get(`${c.e.id}:${c.key}`);
+  if (!lyr) return;
+  if (!ev.target.checked) { stopImportMove(); hint(""); return; }
+  if (c.kind === "o") lyr.pm.enableLayerDrag();
+  else {
+    // Kreismarker lassen sich nicht ziehen: nächster Klick auf die Karte setzt den Punkt
+    S.placingImport = c;
+  }
+  hint(c.kind === "o" ? "Modell auf der Karte ziehen. Haken entfernen zum Beenden." : "Klick auf die Karte setzt das Objekt neu. Esc bricht ab.");
+});
+$("#io-heading").addEventListener("change", (ev) => {
+  const c = currentImp();
+  if (!c) return;
+  impEdit(c.e, c.key, true).heading = ((Number(ev.target.value) % 360) + 360) % 360;
+  setDirty(); drawImports();
+});
+$("#io-exclude").addEventListener("click", () => {
+  const c = currentImp();
+  if (!c) return;
+  const ed = impEdit(c.e, c.key, true);
+  if (ed.state) {
+    if (ed.state === "replaced") removeReplacement(c);
+    delete ed.state;
+  } else ed.state = "excluded";
+  setDirty(); drawImports(); renderImports(); showImportEditor();
+});
+function removeReplacement(c) {
+  const id = `import:${c.e.id}:${c.k}`;
+  const b = findB(id);
+  if (b && confirm("Das dafür angelegte Airportbuilder-Gebäude wieder löschen?")) {
+    buildingGroup.removeLayer(S.bLayers.get(id)); S.bLayers.delete(id);
+    S.project.buildings = S.project.buildings.filter((x) => x.id !== id);
+    renderBuildingList();
+  }
+}
+$("#io-replace").addEventListener("click", async () => {
+  const c = currentImp();
+  if (!c || c.kind !== "o") return;
+  try {
+    const d = await api("/api/import_replace", { project: S.project, entry_id: c.e.id, index: c.k });
+    impEdit(c.e, c.key, true).state = "replaced";
+    let target = null;
+    if (d.building) {
+      S.project.buildings.push(d.building);
+      addBuildingLayer(d.building);
+      target = d.building.id;
+      logLine(`„${c.item.name}“ wird durch ein Airportbuilder-Gebäude ersetzt (${S.categories[d.building.category]}). Typ, Höhe und Facade jetzt im Gebäude-Editor anpassen.`);
+    } else {
+      target = d.existing[0];
+      logLine(`„${c.item.name}“ entfernt: das erzeugte Gebäude an dieser Stelle wird wieder gebaut.`);
+    }
+    setDirty(); drawImports(); renderImports(); renderBuildingList();
+    S.impSel = null; showImportEditor();
+    if (target) selectBuilding(target, true);
+  } catch (err) { alert(err.message); }
+});
+$("#io-3d").addEventListener("click", () => {
+  const c = currentImp();
+  if (c) open3D(`imp:${c.e.id}:${c.key}`);
 });
 
 // ------------------------------------------------------------------ Gebäude
@@ -306,6 +570,7 @@ function stopEditing() {
 }
 function selectBuilding(id, pan = false) {
   stopEditing();
+  if (id && S.impSel) { S.impSel = null; drawImports(); showImportEditor(); }
   if (S.selected && S.bLayers.get(S.selected)) {
     const old = findB(S.selected);
     if (old) S.bLayers.get(S.selected).setStyle(bStyle(old, false));
@@ -455,10 +720,18 @@ map.on("pm:create", (e) => {
 });
 map.on("pm:drawend", () => hint(""));
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { map.pm.disableDraw(); S.placing = null; hint(""); stopEditing(); }
+  if (e.key === "Escape") { map.pm.disableDraw(); S.placing = null; S.placingImport = null; hint(""); stopEditing(); }
 });
 map.on("click", (e) => {
   if (S.placing) return placePoint(e.latlng);
+  if (S.placingImport) {
+    const c = S.placingImport; S.placingImport = null; hint("");
+    const ed = impEdit(c.e, c.key, true);
+    ed.lat = e.latlng.lat; ed.lon = e.latlng.lng;
+    $("#io-move").checked = false;
+    setDirty(); drawImports(); showImportEditor(); return;
+  }
+  if (S.impSel) selectImport(null);
   if (!map.pm.globalDrawModeEnabled()) selectBuilding(null);
 });
 
@@ -652,7 +925,7 @@ async function openAirport(reload) {
   if (!d) return;
   S.layout = d.layout; S.project = d.project; S.ortho = d.ortho;
   selectBuilding(null);
-  S.importObjects = {};
+  S.importData = {}; S.impSel = null; S.libType = null; showImportEditor();
   drawOrtho(); drawLayout(); drawBuildings(); renderLighting(); refreshXpPreview(); loadImports();
   map.setView(d.layout.center, 15);
   const allB = L.featureGroup([...layoutGroup.getLayers()]);
@@ -679,6 +952,22 @@ $("#btn-build").addEventListener("click", async () => {
   logLine(msg.split("\n")[0]);
   alert(msg);
 });
+// ------------------------------------------------------------------ 3D-Vorschau (viewer.js)
+async function open3D(focusId) {
+  if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
+  if (!window.AB3D) return alert("Die 3D-Vorschau wird noch geladen …");
+  stopEditing();
+  window.AB3D.open({ project: S.project, ortho: S.ortho, layout: S.layout, token: TOKEN, focus: focusId || null,
+    selected: focusId || S.selected || null });
+}
+$("#btn-3d").addEventListener("click", () => open3D(S.selected));
+// Aus der 3D-Ansicht im Editor auswählen
+window.AB_select = (id) => {
+  const m = /^imp:([A-Za-z0-9_]+):([ol]):(\d+)$/.exec(id);
+  if (m) selectImport(m[1], m[2], Number(m[3]), true);
+  else if (findB(id)) selectBuilding(id, true);
+};
+window.AB_api = api;
 window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 // ------------------------------------------------------------------ Tabs, Einstellungen, Start
@@ -722,6 +1011,10 @@ $("#btn-settings").addEventListener("click", async () => {
     logLine("Bitte X-Plane-12-Ordner in den Einstellungen angeben.");
   }
   if (st.settings.last_icao) $("#icao").value = st.settings.last_icao;
+  // Liste aller X-Plane-Objekte für die Zuordnung (einmalig)
+  api("/api/libobjects", {}).then((d) => {
+    $("#xpobj-list").innerHTML = d.objects.map((p) => `<option value="${esc(p)}">`).join("");
+  }).catch(() => {});
   // Liste aller Facades für die Suche (einmalig)
   api("/api/facades", { category: "generic", include_all: true }).then((d) => {
     $("#facade-list").innerHTML = d.all.map((p) => `<option value="${esc(p)}">`).join("");

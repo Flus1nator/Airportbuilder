@@ -19,6 +19,7 @@
   </form>
   <div class="top-actions">
     <span id="dirty" class="muted"></span>
+    <button id="btn-3d" class="btn" title="So sieht X-Plane das Projekt: Facades, Objekte und importierte Modelle in 3D">3D-Vorschau</button>
     <button id="btn-save" class="btn">Speichern</button>
     <button id="btn-build" class="btn accent">Szenerie bauen</button>
   </div>
@@ -107,19 +108,43 @@
     </section>
 
     <section id="tab-import" class="tab">
+      <div id="io-editor" class="card hidden">
+        <div class="card-title"><span id="io-title">Importiertes Objekt</span> <span id="io-state" class="pill"></span></div>
+        <div class="muted small" id="io-info"></div>
+        <div class="small xp-note" id="io-map"></div>
+        <div class="grid2">
+          <label>Kurs (°) <input id="io-heading" type="number" min="0" max="360" step="1"></label>
+          <label class="check" style="margin-top:24px"><input id="io-move" type="checkbox"> Verschieben</label>
+        </div>
+        <div class="row wrap">
+          <button id="io-exclude" class="btn danger">Entfernen</button>
+          <button id="io-replace" class="btn primary" title="Statt des Modells ein Gebäude aus der X-Plane-Library setzen, danach im Gebäude-Editor anpassbar">Durch Airportbuilder-Gebäude ersetzen</button>
+          <button id="io-3d" class="btn">In 3D zeigen</button>
+        </div>
+      </div>
       <div class="card">
         <div class="card-title">Szenerie aus anderem Simulator</div>
         <p class="muted small">MSFS 2020/2024-Paket (Ordner aus „Community“ oder ZIP). Eigene 3D-Modelle werden
-          zu X-Plane-Objekten, Texturen zu PNG. Objekte aus der MSFS-Bibliothek gibt es in X-Plane nicht,
-          sie werden ausgelassen. Verschlüsselte Marketplace-Pakete lassen sich nicht lesen.</p>
+          zu X-Plane-Objekten. Objekte aus der MSFS-Bibliothek (Autos, Anhänger …) ordnest du unten einmal
+          einem X-Plane-Objekt zu. Verschlüsselte Marketplace-Pakete lassen sich nicht lesen.</p>
         <label>Pfad zum Paket
           <input id="imp-path" type="text" spellcheck="false" placeholder="C:\…\Community\edlb  oder  …\edlb.zip">
         </label>
+        <label class="check"><input id="imp-enhance" type="checkbox" checked> Texturen für X-Plane 12 aufbereiten
+          (hochrechnen, Normal- und Material-Map)</label>
         <button id="btn-import" class="btn primary">Importieren</button>
       </div>
       <ul id="imp-list" class="imp-list"></ul>
-      <div class="card muted small">Importierte Gebäudemodelle ersetzen die automatisch erzeugten Gebäude an
-        derselben Stelle (abschaltbar). Bitte nur Szenerien verwenden, die du selbst nutzen darfst.</div>
+      <div class="card">
+        <div class="card-title">Namen der MSFS-Bibliotheksobjekte</div>
+        <p class="muted small">Ist MSFS installiert, liest der Builder die Modellnamen (z. B. „Car_Sedan“) und schlägt
+          passende X-Plane-12-Objekte vor. Ohne Pfad sucht er die Installation selbst.</p>
+        <input id="msfs-root" type="text" spellcheck="false" placeholder="optional: MSFS-Paketordner (mit Official und Community)">
+        <button id="btn-msfs-scan" class="btn">MSFS-Bibliothek lesen</button>
+      </div>
+      <datalist id="xpobj-list"></datalist>
+      <div class="card muted small">Klick auf ein importiertes Modell oder einen Punkt auf der Karte öffnet es oben.
+        Bitte nur Szenerien verwenden, die du selbst nutzen darfst.</div>
     </section>
 
     <section id="tab-settings" class="tab">
@@ -152,10 +177,30 @@
   <pre id="log" class="log hidden"></pre>
 </footer>
 
+<div id="viewer" class="viewer hidden">
+  <div class="viewer-bar">
+    <strong>3D-Vorschau</strong>
+    <label class="check"><input id="v-ortho" type="checkbox" checked> Luftbild</label>
+    <label class="check"><input id="v-generated" type="checkbox" checked> Erzeugte Gebäude</label>
+    <label class="check"><input id="v-imports" type="checkbox" checked> Importierte Modelle</label>
+    <label class="check"><input id="v-library" type="checkbox" checked> Bibliotheksobjekte</label>
+    <span class="muted small grow">Linke Maustaste drehen, rechte verschieben, Mausrad zoomen, Klick wählt aus.</span>
+    <button id="v-reload" class="btn tiny">Neu laden</button>
+    <button id="v-close" class="btn tiny">Schließen</button>
+  </div>
+  <div id="v-canvas" class="viewer-canvas"></div>
+  <div id="v-info" class="viewer-info hidden">
+    <div id="v-info-text"></div>
+    <button id="v-info-edit" class="btn tiny primary">Im Editor öffnen</button>
+  </div>
+  <div id="v-status" class="viewer-status muted small"></div>
+</div>
+
 <div id="busy" class="busy hidden"><div class="spinner"></div><div id="busy-text">Bitte warten …</div></div>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/geoman/leaflet-geoman.min.js"></script>
 <script src="/static/app.js"></script>
+<script type="module" src="/static/viewer.js"></script>
 </body>
 </html>
