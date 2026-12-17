@@ -394,9 +394,14 @@ $("#btn-import").addEventListener("click", async () => {
   const source = $("#imp-path").value.trim();
   if (!source) return;
   const d = await withBusy("Szenerie wird umgewandelt, Texturen werden aufbereitet …",
-    () => api("/api/import", { icao: S.project.icao, source, enhance: $("#imp-enhance").checked }));
+    () => api("/api/import", { icao: S.project.icao, source, enhance: $("#imp-enhance").checked,
+                          imports: S.project.imports || [] }));
   if (!d) return;
-  S.project.imports = [...(S.project.imports || []), d.entry];
+  // Ein früherer Import desselben Pakets wird ersetzt (nicht doppelt anzeigen).
+  const keep = new Set(d.imports.map((e) => e.id));
+  for (const id of Object.keys(S.importData)) if (!keep.has(id)) delete S.importData[id];
+  if (S.impSel && !keep.has(S.impSel.eid)) { S.impSel = null; showImportEditor(); }
+  S.project.imports = d.imports;
   S.importData[d.entry.id] = d;
   setDirty(); drawImports(); renderImports();
   logLine(`Import „${d.entry.title}“: ${d.entry.summary.converted} Objekte übernommen.`);

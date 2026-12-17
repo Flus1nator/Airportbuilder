@@ -319,3 +319,21 @@ def test_fix_up_axis_rights_z_up_model():
     # Ein normales Y-oben-Modell bleibt unverändert.
     ok = MeshPart(texture="t.png", lit=None, blend=False, tris=[(v(0, 0, 0), v(4, 0, 0), v(4, 6, 0))])
     assert not fix_up_axis([ok])
+
+
+def test_reimport_replaces_previous_entry():
+    from airportbuilder.project import Project, add_import
+    old = {"id": "msfs_a", "source": "C:\\\\MSFS\\\\edlb\\\\", "title": "EDLB", "enabled": False,
+           "summary": {"converted": 3}, "edits": {"o:1": {"state": "excluded"}}}
+    other = {"id": "msfs_b", "source": "C:/x/eddg", "title": "EDDG", "summary": {"converted": 5}}
+    new = {"id": "msfs_c", "source": "c:/msfs/edlb", "title": "EDLB", "enabled": True,
+           "summary": {"converted": 3}, "edits": {}}
+    res = add_import([old, other], new)
+    assert [e["id"] for e in res] == ["msfs_b", "msfs_c"]
+    assert res[-1]["edits"] == {"o:1": {"state": "excluded"}} and res[-1]["enabled"] is False
+    # Projekte aus 0.4.1 mit doppeltem Eintrag werden beim Laden bereinigt.
+    p = Project.from_json({"icao": "EDLB", "imports": [old, other, new]})
+    assert [e["id"] for e in p.imports] == ["msfs_b", "msfs_c"]
+    # Andere Modellzahl: alte Bearbeitungen passen nicht mehr und werden nicht übernommen.
+    new2 = dict(new, summary={"converted": 4})
+    assert add_import([old], new2)[-1]["edits"] == {}

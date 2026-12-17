@@ -220,8 +220,11 @@ def api_import(st: AppState, body: dict) -> dict:
     st.log_lines.clear()
     entry = new_import(body["icao"], source, default_cache_dir(), st.log,
                        enhance=bool(body.get("enhance", True)))
+    from .project import add_import
+    imports = add_import(list(body.get("imports") or []), entry)
+    entry = imports[-1]
     data = load_import_data(entry, default_cache_dir())
-    return {"entry": entry, **_import_payload(st, data), "log": st.log_lines}
+    return {"entry": entry, "imports": imports, **_import_payload(st, data), "log": st.log_lines}
 
 
 def api_import_data(st: AppState, body: dict) -> dict:

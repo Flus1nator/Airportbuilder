@@ -75,7 +75,46 @@ class Project:
         return cls(icao=data["icao"], buildings=blds,
                    layout_edits=data.get("layout_edits") or {"runways": {}, "points": [], "added": []},
                    sources=data.get("sources", []), version=data.get("version", 1),
-                   imports=data.get("imports") or [])
+                   imports=dedupe_imports(data.get("imports") or []))
+
+
+def _import_keys(e: dict) -> set:
+    keys = set()
+    src = str(e.get("source") or "").replace("\\", "/").rstrip("/").lower()
+    if src:
+        keys.add("src:" + src)
+    if e.get("title"):
+        keys.add("title:" + str(e["title"]).strip().lower())
+    return keys
+
+
+def add_import(imports: list[dict], entry: dict) -> list[dict]:
+    """Neuen Import anhängen. Ein früherer Import desselben Pakets (gleicher Pfad oder Titel)
+    wird dabei ersetzt, sonst stünden alle Modelle doppelt in Szenerie und Vorschau.
+    Bearbeitungen und Schalter des alten Eintrags werden übernommen, solange die Modellzahl
+    gleich ist (die Nummern in "edits" zeigen dann auf dieselben Objekte)."""
+    keys = _import_keys(entry)
+    old = [e for e in imports if _import_keys(e) & keys]
+    entry = dict(entry)
+    if old:
+        prev = old[-1]
+        for flag in ("enabled", "replace_generated", "use_library"):
+            if flag in prev:
+                entry[flag] = prev[flag]
+        same = ((prev.get("summary") or {}).get("converted")
+                == (entry.get("summary") or {}).get("converted"))
+        if same and prev.get("edits") and not entry.get("edits"):
+            entry["edits"] = prev["edits"]
+    return [e for e in imports if e not in old] + [entry]
+
+
+def dedupe_imports(imports: list[dict]) -> list[dict]:
+    """Doppelte Importe desselben Pakets (aus 0.4.1: Neu-Import hing einen zweiten Eintrag an)
+    auf den neuesten reduzieren."""
+    out: list[dict] = []
+    for e in imports:
+        out = add_import(out, e)
+    return out
 
 
 def projects_dir() -> Path:
