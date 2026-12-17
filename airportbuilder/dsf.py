@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import shutil
+import sys
 import subprocess
 from collections import defaultdict
 from pathlib import Path
@@ -130,6 +131,9 @@ def find_dsftool(explicit: os.PathLike | str | None = None, xplane_root: os.Path
             return p
     here = Path(__file__).resolve().parent.parent
     dirs = [here, here / "tools", Path.cwd(), Path.cwd() / "tools"]
+    if getattr(sys, "frozen", False):  # Windows-exe: neben Airportbuilder.exe suchen
+        exe_dir = Path(sys.executable).resolve().parent
+        dirs = [exe_dir, exe_dir / "tools"] + dirs
     if xplane_root:
         dirs += [Path(xplane_root) / "xptools", Path(xplane_root) / "Tools"]
     for d in dirs:

@@ -298,3 +298,24 @@ def test_server_scene_and_libmap(tmp_path, monkeypatch):
             assert r.headers["Content-Type"].startswith("text/javascript")
     finally:
         srv.shutdown()
+
+
+def test_fix_up_axis_rights_z_up_model():
+    from airportbuilder.msfs import MeshPart, fix_up_axis
+    # Quader 4 x 6 (Höhe) x 2, mit Z-oben exportiert: Höhe zeigt nach -z, Fassade (+y-Seite)
+    # nach oben. Boden liegt bei z = 0.
+    def v(x, y, z):
+        return (x, y, z, 0.0, 0.0, 0.0, 1.0, 0.0)
+    tri_floor = (v(0, -1, 0), v(4, -1, 0), v(4, 1, 0))
+    tri_roof = (v(0, -1, -6), v(4, 1, -6), v(4, -1, -6))
+    tri_front = (v(0, 1, 0), v(0, 1, -6), v(4, 1, -6))   # Fassade, Normale +y
+    part = MeshPart(texture="t.png", lit=None, blend=False, tris=[tri_floor, tri_roof, tri_front])
+    assert fix_up_axis([part])
+    ys = [p[1] for t in part.tris for p in t]
+    assert min(ys) == pytest.approx(0) and max(ys) == pytest.approx(6)
+    front = part.tris[2]
+    assert all(p[2] == pytest.approx(-1) for p in front)       # Fassade zeigt jetzt nach vorn (-z)
+    assert front[0][5:] == pytest.approx((0.0, 0.0, -1.0))     # Normale (0,1,0) -> (0,0,-1)
+    # Ein normales Y-oben-Modell bleibt unverändert.
+    ok = MeshPart(texture="t.png", lit=None, blend=False, tris=[(v(0, 0, 0), v(4, 0, 0), v(4, 6, 0))])
+    assert not fix_up_axis([ok])

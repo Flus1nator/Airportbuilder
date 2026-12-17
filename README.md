@@ -15,21 +15,21 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
 
 > Ein eigenes Airport-Paket ersetzt den Standard-Airport mit derselben ID, inklusive dessen Gateway-3D-Gebäuden.
 
-## Voraussetzungen
+## Download und Voraussetzungen
 
-- Windows mit **Python 3.10+** ([python.org](https://www.python.org/downloads/), beim Installieren „Add to PATH“ anhaken).
-- Beim ersten Start installiert `Start.bat` automatisch **pywebview** (eigenes Fenster über Edge WebView2) und **Pillow** (Luftbilder und Vorschauen). Ohne pywebview öffnet sich die Oberfläche im Standardbrowser.
-- **DSFTool** von Laminar (kostenlos, Teil der [XPTools](https://developer.x-plane.com/tools/xptools/)). `DSFTool.exe` in den Ordner `tools` legen oder in den Einstellungen angeben.
+- Jede Version steht unter **Releases** auf GitHub als `Airportbuilder-<Version>-windows.zip` bereit. ZIP entpacken und `Airportbuilder.exe` starten. Python wird dafür nicht gebraucht.
+- Windows 10/11 mit **Edge WebView2** (ist meist schon installiert). Fehlt es, öffnet sich die Oberfläche im Standardbrowser.
+- **DSFTool** von Laminar (kostenlos, Teil der [XPTools](https://developer.x-plane.com/tools/xptools/)). `DSFTool.exe` in den Ordner `tools` neben `Airportbuilder.exe` legen oder in den Einstellungen angeben.
 - Internet für OSM und NRW-LoD2 (beides wird zwischengespeichert: `%LOCALAPPDATA%\Airportbuilder\cache`).
 
 ## Bedienung
 
-1. `Start.bat` doppelklicken.
+1. `Airportbuilder.exe` doppelklicken.
 2. Beim ersten Mal unter **Einstellungen** den X-Plane-12-Ordner prüfen.
 3. ICAO-Code eingeben und **Öffnen**. Gebäude werden automatisch geladen und als Projekt gespeichert (`%APPDATA%\Airportbuilder\projects`).
 4. Gebäude, Beleuchtung und Rollwege prüfen und anpassen, dann **Szenerie bauen**.
 
-Kommandozeile ohne Oberfläche:
+Kommandozeile ohne Oberfläche (aus dem Quellcode):
 
 ```
 python -m airportbuilder EDLB --xplane "D:\X-Plane 12"
@@ -109,4 +109,8 @@ oder eine ZIP-Datei angeben und auf *Importieren* klicken.
 python -m pytest tests
 ```
 
-`build_exe.bat` erzeugt mit PyInstaller eine `.exe`.
+Aus dem Quellcode starten: `Start.bat` (installiert pywebview und Pillow beim ersten Mal, braucht Python 3.10+).
+
+`build_exe.bat` baut lokal `dist\Airportbuilder\Airportbuilder.exe`.
+
+**Releases:** Bei jedem Push auf `main` baut GitHub Actions (`.github/workflows/release.yml`) die exe und veröffentlicht `Airportbuilder-<Version>-windows.zip` als Release `v<Version>`, sofern es diese Version noch nicht gibt. Die Version steht in `airportbuilder/__init__.py`, die Release-Notizen in `releases/<Version>.md`.

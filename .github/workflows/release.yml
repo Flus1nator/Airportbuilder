@@ -1,0 +1,74 @@
+name: Release
+
+# Baut bei jedem Push auf main die Windows-exe und veröffentlicht sie als
+# GitHub-Release, sobald es für die Version in airportbuilder/__init__.py
+# noch kein Release gibt.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version lesen
+        id: ver
+        run: |
+          ver=$(python -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('airportbuilder/__init__.py', encoding='utf-8').read()).group(1))")
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          if gh release view "v$ver" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release v$ver gibt es schon, nichts zu tun."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.ver.outputs.exists == 'false'
+        with:
+          python-version: "3.12"
+
+      - name: Tests
+        if: steps.ver.outputs.exists == 'false'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest pyinstaller
+          python -m pytest -q tests
+
+      - name: exe bauen
+        if: steps.ver.outputs.exists == 'false'
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name Airportbuilder \
+            --add-data "airportbuilder/web;airportbuilder/web" \
+            --collect-all webview \
+            run_airportbuilder.py
+          mkdir -p dist/Airportbuilder/tools
+          cp tools/README.txt dist/Airportbuilder/tools/
+          cp README.md dist/Airportbuilder/
+
+      - name: ZIP packen
+        if: steps.ver.outputs.exists == 'false'
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          Compress-Archive -Path dist/Airportbuilder -DestinationPath "Airportbuilder-$ver-windows.zip"
+
+      - name: Release veröffentlichen
+        if: steps.ver.outputs.exists == 'false'
+        run: |
+          ver="${{ steps.ver.outputs.version }}"
+          notes="releases/$ver.md"
+          if [ -f "$notes" ]; then args=(--notes-file "$notes"); else args=(--generate-notes); fi
+          gh release create "v$ver" "Airportbuilder-$ver-windows.zip" \
+            --target "$GITHUB_SHA" --title "Airportbuilder $ver" "${args[@]}"

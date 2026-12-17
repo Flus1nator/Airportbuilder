@@ -312,6 +312,32 @@ def glb_parts(glb: bytes) -> list[MeshPart]:
     return [p for p in parts.values() if p.tris]
 
 
+def fix_up_axis(parts: list[MeshPart]) -> bool:
+    """Modelle, die mit Z-oben statt Y-oben umgewandelt wurden (z. B. alte FSX-Modelle über
+    ModelConverterX), aufrichten. Erkennung: In Y-oben-Lesart läge ein großer Teil des Modells
+    unter dem Boden (y < 0), während die z-Ausdehnung bei 0 endet. Dann so drehen, dass -z nach
+    oben zeigt und die bisher nach oben zeigende Seite (+y, die Hauptfassade) nach vorn (-z):
+    (x, y, z) -> (-x, -z, -y), eine echte Drehung (Determinante +1, Dreiecke behalten ihre
+    Umlaufrichtung). Danach auf den Boden stellen. Liefert True, wenn gedreht wurde."""
+    pts = [v for p in parts for t in p.tris for v in t]
+    if not pts:
+        return False
+    ymin, ymax = min(v[1] for v in pts), max(v[1] for v in pts)
+    zmin, zmax = min(v[2] for v in pts), max(v[2] for v in pts)
+    if not (ymin < -0.5 and ymin < -0.15 * (ymax - ymin) and zmax - zmin > 0.3):
+        return False
+    lift = max(0.0, zmax)          # nach dem Drehen liegt der tiefste Punkt bei y = -zmax
+
+    def rot(v: tuple) -> tuple:
+        out = (-v[0], -v[2] + lift, -v[1], v[3], v[4])
+        if len(v) >= 8:
+            out += (-v[5], -v[7], -v[6])
+        return out
+    for p in parts:
+        p.tris = [tuple(rot(v) for v in t) for t in p.tris]
+    return True
+
+
 # ------------------------------------------------------------------ X-Plane-Ausgabe
 
 def texture_png_name(name: str) -> str:
@@ -458,6 +484,7 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print, enhance: 
     library: list[dict] = []
     failed_tex: set[str] = set()
     upgraded: dict[str, tuple[int, int]] = {}
+    uprighted: list[str] = []
 
     def textures(part: MeshPart) -> tuple[str | None, str | None, str | None]:
         """(Albedo, Leuchttextur, Normal-Map) als Pfade relativ zum OBJ."""
@@ -523,6 +550,9 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print, enhance: 
             except (KeyError, IndexError, ValueError, struct.error) as e:
                 log(f"Modell {model.name} nicht lesbar: {e}")
                 parts_cache[pl.guid] = []
+            if parts_cache[pl.guid] and fix_up_axis(parts_cache[pl.guid]):
+                uprighted.append(model.name)
+                log(f"Modell {model.name} lag auf der Seite (Z-oben) und wurde aufgerichtet.")
         parts = parts_cache[pl.guid]
         if not parts:
             continue
@@ -554,7 +584,7 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print, enhance: 
         "other_records": pkg.other_records, "encrypted_files": pkg.encrypted,
         "textures_failed": sorted(failed_tex), "has_airport": pkg.has_airport,
         "textures_upgraded": {k: list(v) for k, v in sorted(upgraded.items())},
-        "enhanced": enhance, "format": 2, "far_away_skipped": far,
+        "enhanced": enhance, "format": 2, "far_away_skipped": far, "uprighted": uprighted,
     }
     data = {"summary": summary, "objects": objects, "library": library}
     (out_dir / "import.json").write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
