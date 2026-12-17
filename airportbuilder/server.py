@@ -36,6 +36,8 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 class AppState:
     def __init__(self) -> None:
         self.token = secrets.token_urlsafe(16)
+        self.browser_mode = False            # Oberfläche läuft im Standardbrowser (kein eigenes Fenster)
+        self.quit_event = threading.Event()  # "Beenden" im Browser-Modus
         self.settings = load_settings()
         if not self.settings.get("xplane_root"):
             roots = detect_xplane_roots()
@@ -81,7 +83,7 @@ class AppState:
 # ------------------------------------------------------------------ API-Funktionen
 
 def api_state(st: AppState, _: dict) -> dict:
-    return {"version": __version__, "settings": st.settings,
+    return {"version": __version__, "settings": st.settings, "browser_mode": st.browser_mode,
             "detected_roots": [str(p) for p in detect_xplane_roots()],
             "categories": CATEGORY_LABELS, "default_heights": DEFAULT_HEIGHTS}
 
@@ -342,6 +344,12 @@ def api_open_url(st: AppState, body: dict) -> dict:
     return {"opened": url}
 
 
+def api_quit(st: AppState, body: dict) -> dict:
+    """Programm beenden (nur im Browser-Modus nötig; das eigene Fenster schließt man einfach)."""
+    st.quit_event.set()
+    return {"quit": True}
+
+
 POST_ROUTES = {
     "/api/settings": api_settings, "/api/open": api_open, "/api/save": api_save,
     "/api/facades": api_facades, "/api/suggest_lighting": api_suggest, "/api/build": api_build,
@@ -349,7 +357,7 @@ POST_ROUTES = {
     "/api/import": api_import, "/api/import_data": api_import_data,
     "/api/import_replace": api_import_replace, "/api/libmap": api_libmap, "/api/libobjects": api_libobjects,
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
-    "/api/scenery_search": api_scenery_search, "/api/open_url": api_open_url,
+    "/api/scenery_search": api_scenery_search, "/api/quit": api_quit, "/api/open_url": api_open_url,
 }
 
 

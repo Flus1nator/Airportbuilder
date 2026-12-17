@@ -1050,10 +1050,17 @@ $("#btn-settings").addEventListener("click", async () => {
   $("#set-status").textContent = d.xplane_ok ? "✓ X-Plane-Ordner gefunden, gespeichert." : "✗ Im angegebenen Ordner wurde kein X-Plane 12 gefunden.";
 });
 
+$("#btn-quit").addEventListener("click", async () => {
+  if (S.dirty && !confirm("Ungespeicherte Änderungen verwerfen und beenden?")) return;
+  await api("/api/quit", {}).catch(() => {});
+  document.body.insertAdjacentHTML("beforeend", '<div style="position:fixed;inset:0;z-index:99999;background:#0f1115;color:#ccc;padding:40px;font:16px sans-serif">Airportbuilder wurde beendet. Dieser Tab kann geschlossen werden.</div>');
+});
+
 (async function init() {
   const st = await api("/api/state");
   S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings;
   $("#version").textContent = "v" + st.version;
+  $("#btn-quit").classList.toggle("hidden", !st.browser_mode);
   const catOpts = Object.entries(st.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
   $("#be-category").innerHTML = catOpts;
   $("#draw-category").innerHTML = catOpts;

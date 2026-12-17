@@ -44,7 +44,10 @@ def detect_xplane_roots() -> list[Path]:
                 if line and is_xplane_root(line) and Path(line) not in roots:
                     roots.append(Path(line))
     for guess in (r"C:\X-Plane 12", r"D:\X-Plane 12", r"E:\X-Plane 12",
-                  r"C:\Program Files (x86)\Steam\steamapps\common\X-Plane 12"):
+                  r"C:\Program Files (x86)\Steam\steamapps\common\X-Plane 12",
+                  os.path.join(Path.home(), "X-Plane 12"),
+                  os.path.join(Path.home(), ".local", "share", "Steam", "steamapps", "common", "X-Plane 12"),
+                  os.path.join(Path.home(), ".steam", "steam", "steamapps", "common", "X-Plane 12")):
         if is_xplane_root(guess) and Path(guess) not in roots:
             roots.append(Path(guess))
     return roots

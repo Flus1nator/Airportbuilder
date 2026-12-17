@@ -1,8 +1,8 @@
 name: Release
 
-# Baut bei jedem Push auf main die Windows-exe und veröffentlicht sie als
-# GitHub-Release, sobald es für die Version in airportbuilder/__init__.py
-# noch kein Release gibt.
+# Bei jedem Push auf main: Für die Version in airportbuilder/__init__.py die Windows- und die
+# Linux-Ausgabe bauen und als GitHub-Release v<Version> veröffentlichen. Fehlt einem bestehenden
+# Release eine der beiden Dateien, wird nur diese nachgebaut und ergänzt.
 on:
   push:
     branches: [main]
@@ -11,43 +11,52 @@ on:
 permissions:
   contents: write
 
+env:
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
-  release:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      exists: ${{ steps.ver.outputs.exists }}
+      need_windows: ${{ steps.ver.outputs.need_windows }}
+      need_linux: ${{ steps.ver.outputs.need_linux }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version und vorhandene Downloads prüfen
+        id: ver
+        run: |
+          ver=$(python3 -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('airportbuilder/__init__.py', encoding='utf-8').read()).group(1))")
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          win="Airportbuilder-$ver-windows.zip"
+          lin="Airportbuilder-$ver-linux-x86_64.tar.gz"
+          if assets=$(gh release view "v$ver" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null); then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"; assets=""
+          fi
+          grep -qx "$win" <<< "$assets" && echo "need_windows=false" >> "$GITHUB_OUTPUT" || echo "need_windows=true" >> "$GITHUB_OUTPUT"
+          grep -qx "$lin" <<< "$assets" && echo "need_linux=false" >> "$GITHUB_OUTPUT" || echo "need_linux=true" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.need_windows == 'true'
     runs-on: windows-latest
     defaults:
       run:
         shell: bash
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Version lesen
-        id: ver
-        run: |
-          ver=$(python -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('airportbuilder/__init__.py', encoding='utf-8').read()).group(1))")
-          echo "version=$ver" >> "$GITHUB_OUTPUT"
-          if gh release view "v$ver" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Release v$ver gibt es schon, nichts zu tun."
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: actions/setup-python@v5
-        if: steps.ver.outputs.exists == 'false'
         with:
           python-version: "3.12"
-
       - name: Tests
-        if: steps.ver.outputs.exists == 'false'
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest pyinstaller
           python -m pytest -q tests
-
       - name: exe bauen
-        if: steps.ver.outputs.exists == 'false'
         run: |
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name Airportbuilder --icon assets/airportbuilder.ico \
             --add-data "airportbuilder/web;airportbuilder/web" \
@@ -56,19 +65,69 @@ jobs:
           mkdir -p dist/Airportbuilder/tools
           cp tools/README.txt dist/Airportbuilder/tools/
           cp README.md dist/Airportbuilder/
-
       - name: ZIP packen
-        if: steps.ver.outputs.exists == 'false'
         shell: pwsh
-        run: |
-          $ver = "${{ steps.ver.outputs.version }}"
-          Compress-Archive -Path dist/Airportbuilder -DestinationPath "Airportbuilder-$ver-windows.zip"
+        run: Compress-Archive -Path dist/Airportbuilder -DestinationPath "Airportbuilder-${{ needs.prepare.outputs.version }}-windows.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Airportbuilder-*-windows.zip
 
-      - name: Release veröffentlichen
-        if: steps.ver.outputs.exists == 'false'
+  linux:
+    needs: prepare
+    if: needs.prepare.outputs.need_linux == 'true'
+    # ältere Ubuntu-Basis, damit die Binärdatei auch auf älteren Distributionen läuft (glibc)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests
         run: |
-          ver="${{ steps.ver.outputs.version }}"
-          notes="releases/$ver.md"
-          if [ -f "$notes" ]; then args=(--notes-file "$notes"); else args=(--generate-notes); fi
-          gh release create "v$ver" "Airportbuilder-$ver-windows.zip" \
-            --target "$GITHUB_SHA" --title "Airportbuilder $ver" "${args[@]}"
+          python -m pip install --upgrade pip
+          python -m pip install Pillow pytest pyinstaller
+          python -m pytest -q tests
+      - name: Programm bauen
+        # Unter Linux öffnet sich die Oberfläche im Standardbrowser (kein pywebview nötig).
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --name Airportbuilder \
+            --add-data "airportbuilder/web:airportbuilder/web" \
+            --exclude-module webview \
+            run_airportbuilder.py
+          mkdir -p dist/Airportbuilder/tools
+          cp tools/README.txt dist/Airportbuilder/tools/
+          cp README.md dist/Airportbuilder/
+          cp airportbuilder/web/logo.png dist/Airportbuilder/airportbuilder.png
+          ./dist/Airportbuilder/Airportbuilder --help > /dev/null
+          tar -C dist -czf "Airportbuilder-${{ needs.prepare.outputs.version }}-linux-x86_64.tar.gz" Airportbuilder
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: Airportbuilder-*-linux-x86_64.tar.gz
+
+  publish:
+    needs: [prepare, windows, linux]
+    if: >-
+      always() && needs.prepare.result == 'success' &&
+      (needs.windows.result == 'success' || needs.linux.result == 'success') &&
+      needs.windows.result != 'failure' && needs.linux.result != 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Release veröffentlichen bzw. ergänzen
+        run: |
+          ver="${{ needs.prepare.outputs.version }}"
+          ls -la out
+          if [ "${{ needs.prepare.outputs.exists }}" = "true" ]; then
+            gh release upload "v$ver" out/* -R "$GITHUB_REPOSITORY"
+          else
+            notes="releases/$ver.md"
+            if [ -f "$notes" ]; then args=(--notes-file "$notes"); else args=(--generate-notes); fi
+            gh release create "v$ver" out/* -R "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "Airportbuilder $ver" "${args[@]}"
+          fi

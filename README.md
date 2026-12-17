@@ -21,6 +21,7 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
 ## Download und Voraussetzungen
 
 - Jede Version steht unter **Releases** auf GitHub als `Airportbuilder-<Version>-windows.zip` bereit. ZIP entpacken und `Airportbuilder.exe` starten. Python wird dafür nicht gebraucht.
+- **Linux:** `Airportbuilder-<Version>-linux-x86_64.tar.gz` entpacken (`tar xzf …`) und `Airportbuilder/Airportbuilder` starten. Die Oberfläche öffnet sich im Standardbrowser; beendet wird über „Beenden“ oben rechts. X-Plane wird über `~/.x-plane/x-plane_install_12.txt` bzw. den Steam-Ordner gefunden, sonst in den Einstellungen angeben.
 - Windows 10/11 mit **Edge WebView2** (ist meist schon installiert). Fehlt es, öffnet sich die Oberfläche im Standardbrowser.
 - **DSFTool** von Laminar (kostenlos, Teil der [XPTools](https://developer.x-plane.com/tools/xptools/)). `DSFTool.exe` in den Ordner `tools` neben `Airportbuilder.exe` legen oder in den Einstellungen angeben.
 - Internet für OSM und NRW-LoD2 (beides wird zwischengespeichert: `%LOCALAPPDATA%\Airportbuilder\cache`).
@@ -116,4 +117,4 @@ Aus dem Quellcode starten: `Start.bat` (installiert pywebview und Pillow beim er
 
 `build_exe.bat` baut lokal `dist\Airportbuilder\Airportbuilder.exe`.
 
-**Releases:** Bei jedem Push auf `main` baut GitHub Actions (`.github/workflows/release.yml`) die exe und veröffentlicht `Airportbuilder-<Version>-windows.zip` als Release `v<Version>`, sofern es diese Version noch nicht gibt. Die Version steht in `airportbuilder/__init__.py`, die Release-Notizen in `releases/<Version>.md`.
+**Releases:** Bei jedem Push auf `main` baut GitHub Actions (`.github/workflows/release.yml`) die Windows-exe und das Linux-Programm und veröffentlicht `Airportbuilder-<Version>-windows.zip` und `Airportbuilder-<Version>-linux-x86_64.tar.gz` als Release `v<Version>`. Fehlt einem bestehenden Release eine der beiden Dateien, wird sie ergänzt. Die Version steht in `airportbuilder/__init__.py`, die Release-Notizen in `releases/<Version>.md`.
