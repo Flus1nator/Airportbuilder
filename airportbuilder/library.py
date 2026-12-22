@@ -78,6 +78,7 @@ class FacadeLibrary:
     preferences: dict[str, list[str]] = field(default_factory=lambda: dict(DEFAULT_PREFERENCES))
     overrides: dict[str, list[str]] = field(default_factory=dict)
     deprecated: set[str] = field(default_factory=set)   # nur noch für alte Szenerien vorhanden
+    _buildings: tuple[int, list[str]] | None = field(default=None, repr=False)     # Zwischenspeicher
 
     def current_objects(self) -> list[str]:
         """Objekte, die X-Plane 12 aktuell öffentlich anbietet (ohne veraltete Pfade)."""
@@ -96,7 +97,9 @@ class FacadeLibrary:
         return closest_path(virt, pool)
 
     def building_facades(self) -> list[str]:
-        return [f for f in self.facades if not NON_BUILDING.search(f)]
+        if self._buildings is None or self._buildings[0] != len(self.facades):
+            self._buildings = (len(self.facades), [f for f in self.facades if not NON_BUILDING.search(f)])
+        return self._buildings[1]
 
     def candidates(self, category: str) -> list[str]:
         if self.overrides.get(category):

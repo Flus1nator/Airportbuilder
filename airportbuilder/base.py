@@ -29,12 +29,14 @@ Log = Callable[[str], None]
 PROP = re.compile(r"vehicle|aircraft|airplane|plane_|helicopter|truck|\bcars?\b|car_|_cars?|\bbus|tree|forest|shrub|bush|"
                   r"light|lamp|pole|mast|antenna|beacon|windsock|sign|fence|barrier|cone|cart|trailer|"
                   r"ramp_equipment|jetway|people|person|pilot|parking|plant|flag|marking|grass|"
-                  r"baggage|dolly|dollies|container|marshall|generator|bench|hydrant", re.IGNORECASE)
+                  r"baggage|dolly|dollies|container|marshall|generator|bench|hydrant|"
+                  r"elevation|terrain|asphalt|snow", re.IGNORECASE)
 # Teile, die zu einem Gebäude gehören und mit ihm verschwinden (Tore, Dachaufbauten …)
 PART = re.compile(r"door|roof|parts|entrance|canopy|skylight|pipe|interior|awning|window|_vent|aircon", re.IGNORECASE)
 
 MIN_AREA_M2 = 12.0
 MIN_HEIGHT_M = 2.2
+MAX_FLAT_M2, FLAT_HEIGHT_M = 30_000.0, 10.0     # größer und flacher: Geländemodell, kein Gebäude
 OVERLAP = 0.1                       # ab diesem Anteil stehen zwei Gebäude "am selben Platz"
 DISPLACE = 0.3                      # ab diesem Anteil verdrängt ein Neubau auch benachbarte Originale
 FORCED = ("manual", "import")       # ausdrücklich vom Nutzer gesetzt: verdrängt das Original
@@ -292,7 +294,13 @@ def load_base(root: Path, airport: Airport, cfg: dict, lib: FacadeLibrary, log: 
             seen[k] = seen.get(k, 0) + 1
             if seen[k] > 1:
                 k += f"~{seen[k]}"
-            base.items.append(_describe(BaseItem(k, it, tile), base.assets))
+            b = BaseItem(k, it, tile)
+            try:
+                _describe(b, base.assets)
+            except Exception as ex:  # noqa: BLE001 – ein unlesbares Modell darf nicht alles aufhalten
+                b.ring, b.building = [], False
+                log(f"Modell nicht auswertbar: {it.path} ({type(ex).__name__}: {ex})")
+            base.items.append(b)
     for p in base.problems:
         log("Szenerie nicht lesbar: " + p)
     n = sum(b.building for b in base.items)
@@ -399,11 +407,13 @@ def _describe(b: BaseItem, assets: Assets) -> BaseItem:
         elif real and (d := assets.obj_dims(real)):
             box = (d[0], d[1], -d[3], -d[2], d[4])
         if box:
-            b.ring = _rect(pos, it.heading, *box[:4])
+            if box[1] - box[0] > 0.01 and box[3] - box[2] > 0.01:      # sonst nur Lichter oder leeres Modell
+                b.ring = _rect(pos, it.heading, *box[:4])
             b.height = box[4]
         prop = bool(PROP.search(label))
     area = abs(signed_area_m2(b.ring)) if len(b.ring) >= 3 else 0.0
-    b.building = not prop and area >= MIN_AREA_M2 and b.height >= MIN_HEIGHT_M
+    ground = area > MAX_FLAT_M2 and b.height < FLAT_HEIGHT_M and low.endswith(".obj")
+    b.building = not prop and not ground and area >= MIN_AREA_M2 and b.height >= MIN_HEIGHT_M
     return b
 
 

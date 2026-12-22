@@ -8,6 +8,7 @@ import math
 import re
 import threading
 from pathlib import Path
+from typing import Callable
 
 from .base import BaseItem, BaseScenery, Resolution, dims_text, flat_winding
 from .buildings import Building
@@ -19,6 +20,13 @@ from .mesh3d import Facade, Mesh, facade_meshes, parse_facade, parse_obj8
 COLORS = {"hangar": "#8fa7c4", "terminal": "#b9a6d6", "office": "#a8c6c8", "commercial": "#b8c9a8",
           "industrial": "#c9b98f", "residential": "#d6aaa0", "small": "#a7acb5", "tower": "#d6a6c8",
           "generic": "#b0b8c8"}
+
+
+Report = Callable[[str, Exception], None]      # meldet ein Modell, das sich nicht darstellen lässt
+
+
+def _quiet(path: str, ex: Exception) -> None:
+    pass
 
 
 class TextureStore:
@@ -76,7 +84,7 @@ class MeshStore:
         if p not in self.facades:
             try:
                 self.facades[p] = parse_facade(p)
-            except (OSError, ValueError):
+            except (OSError, ValueError, IndexError):
                 self.facades[p] = None
         return self.facades[p]
 
@@ -130,7 +138,7 @@ def box_mesh(ring_local: list[tuple[float, float]], height: float) -> Mesh:
 
 
 def building_scene(buildings: list[Building], imported: list[Building], lib: FacadeLibrary,
-                   store: MeshStore, origin: tuple[float, float]) -> dict:
+                   store: MeshStore, origin: tuple[float, float], report: Report = _quiet) -> dict:
     """{'buildings': [...], 'objects': [...]} mit lokalen Koordinaten um origin (lon, lat)."""
     blds, objs = [], []
     for b in buildings:
@@ -148,7 +156,10 @@ def building_scene(buildings: list[Building], imported: list[Building], lib: Fac
         real = next((Path(p) for p in lib.real_paths.get(b.facade) or [] if Path(p).is_file()), None)
         fac = store.facade(real) if real else None
         if fac is not None:
-            meshes = facade_meshes(fac, lines, b.height_m)
+            try:
+                meshes = facade_meshes(fac, lines, b.height_m)
+            except Exception as ex:  # noqa: BLE001 – dann eben ein Ersatzkörper
+                report(b.facade, ex)
         fallback = not meshes
         if fallback:
             meshes = [box_mesh(_local(b.ring, origin), b.model_height_m or b.height_m)]
@@ -168,7 +179,7 @@ def building_scene(buildings: list[Building], imported: list[Building], lib: Fac
 
 
 def base_scene(base: BaseScenery, res: Resolution, store: MeshStore, origin: tuple[float, float],
-               describe: dict[str, str]) -> list[dict]:
+               describe: dict[str, str], report: Report = _quiet) -> list[dict]:
     """Stehen bleibende Gebäude und Objekte der Ausgangsszenerie für die 3D-Vorschau.
 
     describe: Kurzbeschreibung je erzeugtem Gebäude (für den Vergleich)."""
@@ -176,7 +187,11 @@ def base_scene(base: BaseScenery, res: Resolution, store: MeshStore, origin: tup
     for b in res.kept:
         if not b.visible:
             continue
-        meshes, parts = _base_geometry(b, base, store, origin)
+        try:
+            meshes, parts = _base_geometry(b, base, store, origin)
+        except Exception as ex:  # noqa: BLE001 – dann eben ein Ersatzkörper
+            report(b.item.path, ex)
+            meshes, parts = [], []
         if not meshes and not parts:
             if len(b.ring) < 3 or not b.building:
                 continue

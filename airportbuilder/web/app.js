@@ -1114,7 +1114,9 @@ $("#btn-settings").addEventListener("click", async () => {
     only_inside_aerodrome: $("#set-inside").checked, exclude_autogen: $("#set-excl").checked,
     check_updates: $("#set-updates").checked,
   });
+  const moved = S.settings.xplane_root !== d.settings.xplane_root;
   S.settings = d.settings;
+  if (moved) checkTools();
   $("#set-status").textContent = d.xplane_ok ? "✓ X-Plane-Ordner gefunden, gespeichert." : "✗ Im angegebenen Ordner wurde kein X-Plane 12 gefunden.";
 });
 
@@ -1122,6 +1124,31 @@ $("#btn-quit").addEventListener("click", async () => {
   if (S.dirty && !confirm("Ungespeicherte Änderungen verwerfen und beenden?")) return;
   await api("/api/quit", {}).catch(() => {});
   document.body.insertAdjacentHTML("beforeend", '<div style="position:fixed;inset:0;z-index:99999;background:#0f1115;color:#ccc;padding:40px;font:16px sans-serif">Airportbuilder wurde beendet. Dieser Tab kann geschlossen werden.</div>');
+});
+
+// ------------------------------------------------------------------ DSFTool und DDSTool
+function showTools(t) {
+  const names = t.missing.join(" und "), one = t.missing.length === 1;
+  $("#tools-status").innerHTML = t.items.map((i) => i.path ? `✓ ${esc(i.name)}: ${esc(i.path)}` : `✗ ${esc(i.name)} fehlt`).join("<br>");
+  for (const c of t.copied) logLine(`${c.name} aus X-Plane kopiert: ${c.source}`);
+  $("#tools-bar").classList.toggle("hidden", !t.missing.length);
+  if (!t.missing.length) return;
+  $("#tools-text").textContent = `${names} ${one ? "fehlt" : "fehlen"} im Ordner „tools“ und ${one ? "liegt" : "liegen"} `
+    + (S.settings.xplane_root ? `${t.complete ? "" : "in den durchsuchten Teilen "}auch nicht im X-Plane-Ordner.` : "ohne X-Plane-Ordner nicht zum Kopieren bereit.")
+    + (t.missing.includes("DSFTool") ? " Ohne DSFTool entsteht keine fertige Szenerie." : "");
+  $("#tools-download").textContent = t.can_download ? "Von Laminar laden" : "Zum Download ↗";
+  S.tools = t;
+}
+async function checkTools() {
+  $("#tools-status").textContent = "DSFTool und DDSTool werden geprüft …";
+  try { showTools(await api("/api/tools_check", {})); }
+  catch (e) { $("#tools-status").textContent = "Prüfung von DSFTool und DDSTool fehlgeschlagen: " + e.message; }
+}
+$("#tools-later").addEventListener("click", () => $("#tools-bar").classList.add("hidden"));
+$("#tools-download").addEventListener("click", async () => {
+  if (!S.tools.can_download) return openExternal(S.tools.page);
+  const t = await withBusy("DSFTool und DDSTool werden geladen …", () => api("/api/tools_download", {}));
+  if (t) showTools(t);
 });
 
 // ------------------------------------------------------------------ Programm-Update
@@ -1166,6 +1193,7 @@ $("#update-install").addEventListener("click", async () => {
     logLine("Bitte X-Plane-12-Ordner in den Einstellungen angeben.");
   }
   if (st.update_result) logLine("Update: " + st.update_result);
+  checkTools();
   if (st.settings.check_updates ?? true) checkUpdate(false);
   if (st.settings.last_icao) $("#icao").value = st.settings.last_icao;
   // Liste aller X-Plane-Objekte für die Zuordnung (einmalig)

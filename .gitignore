@@ -5,3 +5,5 @@ dist/
 *.spec
 tools/*.exe
 .pytest_cache/
+tools/DSFTool
+tools/DDSTool

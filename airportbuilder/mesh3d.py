@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from .imagery import texture_paths
@@ -99,11 +100,12 @@ class Segment:
     verts: list[tuple[float, ...]] = field(default_factory=list)   # x y z nx ny nz u v
     idx: list[int] = field(default_factory=list)
 
-    @property
+    # erst nach dem Einlesen der Datei abfragen: das Ergebnis wird gemerkt
+    @cached_property
     def zmin(self) -> float:
         return min((v[2] for v in self.verts), default=0.0)
 
-    @property
+    @cached_property
     def zmax(self) -> float:
         return max((v[2] for v in self.verts), default=0.0)
 

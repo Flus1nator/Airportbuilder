@@ -126,13 +126,28 @@ function material(texKey, color, opts = {}) {
   return new THREE.MeshStandardMaterial({ map, color: map ? "#ffffff" : (color || "#b0b8c8"),
     roughness: 0.85, metalness: 0.0, side: THREE.DoubleSide, alphaTest: map ? 0.5 : 0, ...opts });
 }
+// X-Plane zählt die Ecken im Uhrzeigersinn, three.js andersherum. Ohne Angleichen an die Normalen
+// dreht das doppelseitige Material sie um: Dächer und Bäume wären dann von oben schwarz.
+function matchWinding(m) {
+  const { pos: p, nrm: n, idx } = m, out = idx.slice();
+  for (let i = 0; i + 2 < idx.length; i += 3) {
+    const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
+    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
+    const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+    const dot = (uy * vz - uz * vy) * (n[a] + n[b] + n[c]) + (uz * vx - ux * vz) * (n[a + 1] + n[b + 1] + n[c + 1])
+      + (ux * vy - uy * vx) * (n[a + 2] + n[b + 2] + n[c + 2]);
+    if (dot < 0) { out[i + 1] = idx[i + 2]; out[i + 2] = idx[i + 1]; }
+  }
+  return out;
+}
 function geometry(m) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(m.pos, 3));
   if (m.uv && m.uv.length) g.setAttribute("uv", new THREE.Float32BufferAttribute(m.uv, 2));
   if (m.nrm && m.nrm.length === m.pos.length) g.setAttribute("normal", new THREE.Float32BufferAttribute(m.nrm, 3));
   const n = m.pos.length / 3;
-  g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(m.idx, 1) : new THREE.Uint16BufferAttribute(m.idx, 1));
+  const idx = m.nrm && m.nrm.length === m.pos.length ? matchWinding(m) : m.idx;
+  g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
   if (!(m.nrm && m.nrm.length === m.pos.length)) g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
@@ -142,8 +157,9 @@ async function objMesh(ref) {
     V.meshCache.set(ref, (async () => {
       const r = await fetch(url("/api/mesh", { ref }), { headers: { "X-Token": V.ctx.token } });
       if (!r.ok) return null;
-      const d = await r.json();
-      if (!d.idx || !d.idx.length) return null;
+      const d = await r.json().catch(() => null);
+      if (!d) return null;
+      if (!d.idx || !d.idx.length) return { empty: true };      // z. B. reine Lichter: nichts zu zeichnen
       return { geo: geometry(d), mat: material(d.tex, "#c9ccd2") };
     })());
   }
@@ -226,6 +242,7 @@ async function drawScene(sc) {
     await Promise.all(b.parts.map(async (p) => {
       const res = await objMesh(p.ref);
       if (!res) { missing++; return; }
+      if (res.empty) return;
       const mesh = new THREE.Mesh(res.geo, res.mat);
       mesh.userData.shared = true;
       mesh.castShadow = true; mesh.receiveShadow = true;
@@ -235,8 +252,14 @@ async function drawScene(sc) {
     }));
   });
   const jobs = sc.objects.map(async (o) => {
-    const res = await objMesh(o.ref);
-    if (!res) { missing++; return; }
+    let res = await objMesh(o.ref);
+    if (!res) {
+      missing++;
+      if (o.kind === "library" || o.kind === "import") return;
+      // erzeugtes Gebäude ohne Modell: Ersatzkörper, damit es sichtbar und anklickbar bleibt
+      res = { geo: new THREE.BoxGeometry(8, 12, 8).translate(0, 6, 0), mat: material(null, "#b8bcc4") };
+    }
+    if (res.empty) return;
     const mesh = new THREE.Mesh(res.geo, res.mat);
     mesh.userData.shared = true;
     mesh.castShadow = true; mesh.receiveShadow = true;
@@ -279,7 +302,7 @@ function select(obj) {
   const d = obj.userData, b = d.base, alt = b && b.alternatives.length ? b.alternatives : null;
   $("#v-info-text").textContent = d.label + (b ? "" : d.dims ? ` · ${d.dims}` : "");
   $("#v-info-alt").textContent = b
-    ? [b.dims && `Original: ${b.dims}`, b.building && (alt ? `Alternative: ${alt.map((a) => a.text).join(" + ")}`
+    ? [b.dims && `Original: ${b.dims}`, b.building && (alt ? `Alternative: ${alt.slice(0, 3).map((a) => a.text).join(" + ")}${alt.length > 3 ? ` und ${alt.length - 3} weitere` : ""}`
       : "Alternative: wird aus dem Grundriss des Originals erzeugt")].filter(Boolean).join("\n")
     : d.replaces ? "Ersetzt das Original an dieser Stelle." : "";
   $("#v-info-swap").textContent = b ? "Alternative" : "Original";

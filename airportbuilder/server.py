@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import mimetypes
 import secrets
 import threading
 import traceback
 import urllib.parse
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -19,6 +21,7 @@ from . import custompack
 from .base import auto_base, connected, dims_text, pack_folder
 from .base import sources as list_sources
 from .builder import Prepared, build_project, default_cache_dir, default_output_dir, load_airport, prepare
+from .dsf import find_dsftool
 from .facades import choose_facade, placement_preview
 from .geo import expand_bbox, oriented_dims
 from .geo import centroid, point_in_ring
@@ -30,7 +33,7 @@ from .layout import parse_layout, suggest_lighting
 from .library import FacadeLibrary, load_library
 from .buildings import DEFAULT_HEIGHTS
 from .project import CATEGORY_LABELS, Project, ProjectBuilding, collect_buildings, load_project, save_project
-from .settings import detect_xplane_roots, is_xplane_root, load_settings, save_settings
+from .settings import detect_xplane_roots, is_xplane_root, load_settings, save_settings, settings_path
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
@@ -80,6 +83,46 @@ class AppState:
         if icao not in self.airports:
             self.airports[icao] = load_airport(self.root, icao)
         return self.airports[icao]
+
+
+# ------------------------------------------------------------------ Hilfen
+
+def error_text(ex: BaseException) -> str:
+    """Fehlertext für die Oberfläche, nie leer (z. B. bei AssertionError oder MemoryError ohne Text)."""
+    if isinstance(ex, (ValueError, RuntimeError)) and str(ex):
+        return str(ex)
+    where = traceback.extract_tb(ex.__traceback__)
+    at = f" in {Path(where[-1].filename).name}:{where[-1].lineno}" if where else ""
+    return f"{type(ex).__name__}{': ' + str(ex) if str(ex) else ''}{at}"
+
+
+def log_error(where: str) -> None:
+    """Fehler samt Aufrufliste in fehler.log festhalten (die exe hat keine Konsole)."""
+    traceback.print_exc()
+    try:
+        p = settings_path().parent / "fehler.log"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        mode = "a" if p.is_file() and p.stat().st_size < 1_000_000 else "w"
+        with open(p, mode, encoding="utf-8", errors="replace") as f:
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} Airportbuilder {__version__} {where}\n{traceback.format_exc()}\n")
+    except OSError:
+        pass
+
+
+def to_json(data: Any) -> str:
+    """JSON ohne NaN/Infinity: die sind in JSON ungültig, der Browser könnte die Antwort nicht lesen."""
+    def clean(v: Any) -> Any:
+        if isinstance(v, float):
+            return v if math.isfinite(v) else 0.0
+        if isinstance(v, dict):
+            return {k: clean(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [clean(x) for x in v]
+        return v
+    try:
+        return json.dumps(data, ensure_ascii=False, allow_nan=False)
+    except ValueError:
+        return json.dumps(clean(data), ensure_ascii=False)
 
 
 # ------------------------------------------------------------------ API-Funktionen
@@ -199,14 +242,21 @@ def api_scene(st: AppState, body: dict) -> dict:
     ap = st.airport(project.icao)
     lat0, lon0 = ap.reference_point()
     p = _prepared(st, project)
-    sc = building_scene(p.buildings, p.imported, st.library(), st.meshes, (lon0, lat0))
+    bad: set[str] = set()
+
+    def report(path: str, ex: Exception) -> None:
+        if path not in bad:
+            bad.add(path)
+            st.log(f"3D-Vorschau: {path} nicht darstellbar ({error_text(ex)})")
+
+    sc = building_scene(p.buildings, p.imported, st.library(), st.meshes, (lon0, lat0), report)
     sc["origin"] = [lon0, lat0]
     sc["base"], sc["base_info"] = [], _base_info(st, project, p)
     sc["base_replaces"], sc["removed"] = p.resolution.replaces, []
     if p.base is not None:
         text = {pb.id: f"{pb.name or CATEGORY_LABELS.get(pb.category, pb.category)}, "
                        + dims_text([tuple(q) for q in pb.ring], pb.height_m) for pb in project.buildings}
-        sc["base"] = base_scene(p.base, p.resolution, st.meshes, (lon0, lat0), text)
+        sc["base"] = base_scene(p.base, p.resolution, st.meshes, (lon0, lat0), text, report)
         names = {b.key: b.name for b in p.base.items}
         sc["removed"] = [{"key": k, "name": names[k]} for k, c in (project.base.get("choices") or {}).items()
                          if c == "removed" and k in names]
@@ -416,6 +466,8 @@ def api_build(st: AppState, body: dict) -> dict:
     save_project(project)
     st.log_lines.clear()
     dsftool = st.settings.get("dsftool") or None
+    if find_dsftool(dsftool, st.root) is None:         # Suche vom Programmstart läuft noch oder war erfolglos
+        api_tools_check(st, {})
     res = build_project(project, st.root, dsftool=Path(dsftool) if dsftool else None,
                         exclude_autogen=bool(st.settings.get("exclude_autogen", True)),
                         airport=st.airport(project.icao), log=st.log)
@@ -475,6 +527,24 @@ def api_update_install(st: AppState, body: dict) -> dict:
     return res
 
 
+def _root_or_none(st: AppState) -> Path | None:
+    r = st.settings.get("xplane_root")
+    return Path(r) if r and is_xplane_root(r) else None
+
+
+def api_tools_check(st: AppState, body: dict) -> dict:
+    """Beim Start: DSFTool und DDSTool vorhanden? Fehlende aus dem X-Plane-Ordner kopieren."""
+    from . import tools
+    return tools.ensure(_root_or_none(st), st.log)
+
+
+def api_tools_download(st: AppState, body: dict) -> dict:
+    """Fehlende Werkzeuge von Laminars Server laden (nur auf Knopfdruck)."""
+    from . import tools
+    st.log_lines.clear()
+    return tools.download(st.log)
+
+
 def api_quit(st: AppState, body: dict) -> dict:
     """Programm beenden (nur im Browser-Modus nötig; das eigene Fenster schließt man einfach)."""
     st.quit_event.set()
@@ -490,6 +560,7 @@ POST_ROUTES = {
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
+    "/api/tools_check": api_tools_check, "/api/tools_download": api_tools_download,
     "/api/update_check": api_update_check, "/api/update_install": api_update_install, "/api/open_url": api_open_url,
 }
 
@@ -508,7 +579,7 @@ def make_handler(st: AppState):
             self.wfile.write(body)
 
         def _json(self, code: int, data: Any) -> None:
-            self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+            self._send(code, to_json(data).encode("utf-8"), "application/json; charset=utf-8")
 
         def _authorized(self, query: dict) -> bool:
             tok = self.headers.get("X-Token") or (query.get("t") or [""])[0]
@@ -570,8 +641,8 @@ def make_handler(st: AppState):
                     return self._send(200, png, "image/png", cache=True)
                 return self._send(404, b"not found", "text/plain")
             except Exception as ex:  # noqa: BLE001
-                traceback.print_exc()
-                return self._json(500, {"error": str(ex)})
+                log_error(self.path.split("?")[0])
+                return self._json(500, {"error": error_text(ex)})
 
         def do_POST(self) -> None:  # noqa: N802
             url = urllib.parse.urlparse(self.path)
@@ -585,9 +656,9 @@ def make_handler(st: AppState):
                 body = json.loads(self.rfile.read(n) or b"{}")
                 return self._json(200, fn(st, body))
             except Exception as ex:  # noqa: BLE001
-                traceback.print_exc()
-                st.log(f"FEHLER: {ex}")
-                return self._json(400, {"error": str(ex)})
+                log_error(url.path)
+                st.log(f"FEHLER: {error_text(ex)}")
+                return self._json(400, {"error": error_text(ex)})
 
     return Handler
 

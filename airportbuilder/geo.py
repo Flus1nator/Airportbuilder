@@ -116,7 +116,8 @@ def oriented_dims(ring: Sequence[LonLat]) -> tuple[float, float, float]:
         if best is None or w * h < best[0]:
             axis = ang if w >= h else ang + math.pi / 2
             best = (w * h, max(w, h), min(w, h), axis)
-    assert best is not None
+    if best is None:                    # alle Punkte gleich
+        return 0.0, 0.0, 0.0
     _, length, width, axis = best
     heading = (90.0 - math.degrees(axis)) % 180.0  # mathematischer Winkel -> Kurs, Achse ist ungerichtet
     return length, width, heading
@@ -144,7 +145,8 @@ def oriented_box(ring: Sequence[LonLat]) -> tuple[LonLat, float, float, float]:
             cx, cy = mu * c - mv * s, mu * s + mv * c
             axis = ang if w >= h else ang + math.pi / 2
             best = (w * h, max(w, h), min(w, h), axis, cx, cy)
-    assert best is not None
+    if best is None:                    # alle Punkte gleich
+        return origin, 0.0, 0.0, 0.0
     _, length, width, axis, cx, cy = best
     mx, my = meters_per_degree(origin[1])
     center = (origin[0] + cx / mx, origin[1] + cy / my)

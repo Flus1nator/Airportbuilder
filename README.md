@@ -25,7 +25,7 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
 - Jede Version steht unter **Releases** auf GitHub als `Airportbuilder-<Version>-windows.zip` bereit. ZIP entpacken und `Airportbuilder.exe` starten. Python wird dafür nicht gebraucht.
 - **Linux:** `Airportbuilder-<Version>-linux-x86_64.tar.gz` entpacken (`tar xzf …`) und `Airportbuilder/Airportbuilder` starten. Die Oberfläche öffnet sich im Standardbrowser; beendet wird über „Beenden“ oben rechts. X-Plane wird über `~/.x-plane/x-plane_install_12.txt` bzw. den Steam-Ordner gefunden, sonst in den Einstellungen angeben.
 - Windows 10/11 mit **Edge WebView2** (ist meist schon installiert). Fehlt es, öffnet sich die Oberfläche im Standardbrowser.
-- **DSFTool** von Laminar (kostenlos, Teil der [XPTools](https://developer.x-plane.com/tools/xptools/)). `DSFTool.exe` in den Ordner `tools` neben `Airportbuilder.exe` legen oder in den Einstellungen angeben.
+- **DSFTool** von Laminar (kostenlos, Teil der [XPTools](https://developer.x-plane.com/tools/xptools/)). Beim Start prüft der Airportbuilder, ob `DSFTool` und `DDSTool` im Ordner `tools` liegen. Fehlende kopiert er aus deinem X-Plane-Ordner, falls sie dort irgendwo liegen. X-Plane 12 selbst bringt sie nicht mit; findet er nichts, lädt *Von Laminar laden* sie direkt vom Hersteller. Ein eigener Pfad lässt sich weiterhin in den Einstellungen angeben.
 - Internet für OSM und NRW-LoD2 (beides wird zwischengespeichert: `%LOCALAPPDATA%\Airportbuilder\cache`).
 
 ## Bedienung

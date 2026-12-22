@@ -34,6 +34,12 @@
   <button id="update-later" class="btn tiny">Später</button>
 </div>
 
+<div id="tools-bar" class="update-bar hidden">
+  <span id="tools-text" class="grow"></span>
+  <button id="tools-download" class="btn tiny primary">Von Laminar laden</button>
+  <button id="tools-later" class="btn tiny">Später</button>
+</div>
+
 <main class="main">
   <div id="map"></div>
   <div id="map-hint" class="map-hint hidden"></div>
@@ -192,6 +198,7 @@
         <label>DSFTool (leer = im Ordner „tools“ suchen)
           <input id="set-dsftool" type="text" spellcheck="false">
         </label>
+        <div id="tools-status" class="muted small"></div>
         <label>Suchrand um den Airport (m) <input id="set-margin" type="number" min="0" max="3000" step="50"></label>
         <label class="check"><input id="set-nrw" type="checkbox"> Amtliche Gebäudedaten NRW (LoD2) nutzen</label>
         <label class="check"><input id="set-inside" type="checkbox"> Nur Gebäude innerhalb der Flughafengrenze</label>

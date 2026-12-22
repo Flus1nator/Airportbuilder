@@ -171,6 +171,8 @@ def find_dsftool(explicit: os.PathLike | str | None = None, xplane_root: os.Path
     if getattr(sys, "frozen", False):  # Windows-exe: neben Airportbuilder.exe suchen
         exe_dir = Path(sys.executable).resolve().parent
         dirs = [exe_dir, exe_dir / "tools"] + dirs
+    from .tools import folders
+    dirs += folders()
     if xplane_root:
         dirs += [Path(xplane_root) / "xptools", Path(xplane_root) / "Tools"]
     for d in dirs:

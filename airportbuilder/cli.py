@@ -16,6 +16,9 @@ def main(argv: list[str] | None = None) -> int:
     if len(argv) == 3 and argv[0] == "--finish-update":
         from .update import finish_update
         return finish_update(argv[1], argv[2])
+    if len(argv) == 3 and argv[0] == "--self-check":
+        from .selfcheck import self_check
+        return self_check(argv[1], argv[2])
     if not argv:
         from .app import run_app
         run_app()

@@ -1,0 +1,81 @@
+"""Prüft das fertig gebaute Programm vor der Veröffentlichung (läuft im Release-Workflow).
+
+    python -m tests.check_program dist/Airportbuilder/Airportbuilder.exe [--window]
+
+Baut einen kleinen X-Plane-Ordner mit Laminars echten Werkzeugen und einem Modell ohne Ausdehnung
+(Ursache des Fehlers „HTTP 400“ in 0.6.0) und arbeitet mit einer Kopie des Programms.
+--window startet zusätzlich die normale Oberfläche: Sie muss die Werkzeuge beim Öffnen selbst kopieren."""
+import hashlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from airportbuilder import tools
+
+from .dsf_fixture import make_xplane
+
+
+def main() -> None:
+    exe = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+        tmp = Path(d)
+        root = make_xplane(tmp)
+        (root / "Resources/default scenery/airport/objects/truck.obj").write_text("A\n800\nOBJ\n")
+        url, digest = tools.DOWNLOADS[sys.platform]
+        data = urllib.request.urlopen(url, timeout=120).read()
+        assert hashlib.sha256(data).hexdigest() == digest, "XPTools: Prüfsumme"
+        source = root / "Custom Scenery" / "WED" / "tools"
+        source.mkdir(parents=True)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for t in tools.TOOLS:
+                (source / tools.file_name(t)).write_bytes(z.read(f"tools/{tools.file_name(t)}"))
+
+        env = {**os.environ, "APPDATA": str(tmp / "roaming"), "HOME": str(tmp / "home")}
+        for cfg in (tmp / "roaming", tmp / "home" / ".config"):
+            if sys.platform != "win32":
+                env.pop("APPDATA", None)
+            (cfg / "Airportbuilder").mkdir(parents=True)
+            (cfg / "Airportbuilder" / "settings.json").write_text(json.dumps({"xplane_root": str(root)}), encoding="utf-8")
+
+        def copied(app: Path) -> bool:
+            return all((app / "tools" / tools.file_name(t)).is_file()
+                       and (app / "tools" / tools.file_name(t)).read_bytes() == (source / tools.file_name(t)).read_bytes()
+                       for t in tools.TOOLS)
+
+        app = tmp / "programm 1"
+        shutil.copytree(exe.parent, app, symlinks=True)
+        report = tmp / "bericht.json"
+        code = subprocess.run([str(app / exe.name), "--self-check", "EDXX", str(report)], env=env, timeout=300).returncode
+        print(report.read_text(encoding="utf-8").encode("ascii", "backslashreplace").decode())
+        r = json.loads(report.read_text(encoding="utf-8"))
+        assert code == 0 and not r["errors"], "Selbsttest fehlgeschlagen"
+        assert r["buildings"] == 3 and r["models"] >= 3 and r["meshes"] >= 2, "3D-Szene unvollständig"
+        assert not r["tools"]["missing"] and copied(app), "Werkzeuge nicht kopiert"
+
+        if "--window" in sys.argv:
+            app = tmp / "programm 2"
+            shutil.copytree(exe.parent, app, symlinks=True)
+            p = subprocess.Popen([str(app / exe.name)], env=env)
+            try:
+                end = time.monotonic() + 90
+                while not copied(app):
+                    assert p.poll() is None, "Programm hat sich beendet"
+                    assert time.monotonic() < end, "Oberfläche hat die Werkzeuge nicht kopiert"
+                    time.sleep(1)
+            finally:
+                p.kill()
+                p.wait()
+            print("Fenster: Werkzeuge beim Start kopiert")
+    print("OK")
+
+
+if __name__ == "__main__":
+    main()

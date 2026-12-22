@@ -87,6 +87,10 @@ jobs:
           Start-Sleep 5
           if (-not (Get-Process Airportbuilder -ErrorAction SilentlyContinue)) { throw "Kein Neustart nach dem Update" }
           Get-Process Airportbuilder | Stop-Process -Force
+      - name: 3D-Vorschau und Werkzeuge mit der fertigen exe prüfen
+        env:
+          PYTHONUTF8: "1"
+        run: python -m tests.check_program dist/Airportbuilder/Airportbuilder.exe --window
       - name: ZIP packen
         shell: pwsh
         run: Compress-Archive -Path dist/Airportbuilder -DestinationPath "Airportbuilder-${{ needs.prepare.outputs.version }}-windows.zip"
@@ -122,6 +126,7 @@ jobs:
           cp README.md dist/Airportbuilder/
           cp airportbuilder/web/logo.png dist/Airportbuilder/airportbuilder.png
           ./dist/Airportbuilder/Airportbuilder --help > /dev/null
+          python -m tests.check_program dist/Airportbuilder/Airportbuilder
           tar -C dist -czf "Airportbuilder-${{ needs.prepare.outputs.version }}-linux-x86_64.tar.gz" Airportbuilder
       - uses: actions/upload-artifact@v4
         with:
