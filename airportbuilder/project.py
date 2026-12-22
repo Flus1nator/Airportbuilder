@@ -42,6 +42,11 @@ class ProjectBuilding:
     height_source: str = "manual"
     roof: str = ""
     excluded: bool = False            # beim Bauen weglassen
+    subtype: str = ""                 # Unterkategorie (subtypes.py)
+    obj: str | None = None            # fertiges Modell (.obj/.agp) statt Facade
+    parts: list[str] = field(default_factory=list)       # weitere OBJ-Dateien desselben Modells
+    heading: float | None = None      # Ausrichtung; None = Längsachse des Grundrisses
+    offset: list[float] | None = None # Modellursprung neben dem Grundriss-Mittelpunkt (Meter bei Kurs 0)
 
     def to_building(self) -> Building | None:
         ring = clean_ring([tuple(p) for p in self.ring])
@@ -52,7 +57,13 @@ class ProjectBuilding:
                      height_source=self.height_source, area_m2=round(abs(signed_area_m2(ring)), 1),
                      name=self.name, length_m=round(length, 1), width_m=round(width, 1),
                      heading_deg=round(heading, 1))
-        b.facade = self.facade
+        b.facade = None if self.obj else self.facade
+        b.subtype, b.obj, b.parts, b.direction = self.subtype, self.obj, list(self.parts or []), self.heading
+        if self.heading is not None:
+            b.heading_deg = round(float(self.heading) % 360, 1)
+        if self.obj and self.offset:
+            from .models import place_ring
+            b.pos = place_ring([tuple(self.offset)], centroid([tuple(p) for p in self.ring]), b.heading_deg)[0]
         return b
 
 

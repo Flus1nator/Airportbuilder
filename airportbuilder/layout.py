@@ -11,6 +11,13 @@ from .geo import meters_per_degree
 
 SURFACES = {1: "Asphalt", 2: "Beton", 3: "Gras", 4: "Schotter", 5: "Kies", 12: "Seegrund", 13: "Wasser",
             14: "Schnee/Eis", 15: "Transparent"}
+
+
+def surface_name(code: int) -> str:
+    """Belag; X-Plane 12 kennt zusätzlich viele Asphalt- (20–38) und Betonvarianten (50–57)."""
+    return "Asphalt" if 20 <= code <= 38 else "Beton" if 50 <= code <= 57 else SURFACES.get(code, "?")
+
+
 EDGE_LIGHTS = {0: "keine", 1: "LIRL (niedrig)", 2: "MIRL (mittel)", 3: "HIRL (hoch)"}
 APPROACH_LIGHTS = {0: "keine", 1: "ALSF-I", 2: "ALSF-II", 3: "Calvert", 4: "Calvert ILS Cat II/III", 5: "SSALR",
                    6: "SSALF", 7: "SALS", 8: "MALSR", 9: "MALSF", 10: "MALS", 11: "ODALS", 12: "RAIL"}
@@ -155,7 +162,7 @@ def parse_layout(airport: Airport) -> dict[str, Any]:
             width = _f(tok, 1)
             rw = {
                 "index": rwy_idx, "line": line_no, "name": f"{tok[8]}/{tok[17]}",
-                "width": width, "surface": int(_f(tok, 2)), "surface_name": SURFACES.get(int(_f(tok, 2)), "?"),
+                "width": width, "surface": int(_f(tok, 2)), "surface_name": surface_name(int(_f(tok, 2))),
                 "length": round(length_m(lat1, lon1, lat2, lon2)),
                 "centre_lights": int(_f(tok, 5)), "edge_lights": int(_f(tok, 6)),
                 "ends": [],
@@ -180,7 +187,7 @@ def parse_layout(airport: Airport) -> dict[str, Any]:
             name = " ".join(tok[4:]) if code == "110" else " ".join(tok[1:])
             chain_props = {"name": name, "line": line_no}
             if code == "110":
-                chain_props["surface"] = SURFACES.get(int(_f(tok, 1)), "?")
+                chain_props["surface"] = surface_name(int(_f(tok, 1)))
         elif code == "1201" and len(tok) >= 5:
             nodes_1201[tok[4]] = (_f(tok, 2), _f(tok, 1))
         elif code == "1202" and len(tok) >= 5:
@@ -233,7 +240,7 @@ def suggest_lighting(airport: Airport) -> dict[str, Any]:
     has = {k: any(f["properties"]["kind"] == k for f in feats) for k in ("windsock", "beacon")}
     papi_rwys = {f["properties"].get("runway") for f in feats if f["properties"]["kind"] == "light"}
     edits: dict[str, Any] = {"runways": {}, "points": [], "added": [], "notes": []}
-    paved = [r for r in layout["runways"] if r["surface"] in (1, 2)]
+    paved = [r for r in layout["runways"] if r["surface_name"] in ("Asphalt", "Beton")]
     for rw in paved:
         change = {}
         if rw["edge_lights"] == 0 and rw["length"] >= 800:

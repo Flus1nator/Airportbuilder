@@ -67,10 +67,26 @@ function init() {
   $("#v-info-remove").addEventListener("click", () => {
     if (V.selected?.userData.base) swap({ action: "removed", key: V.selected.userData.base.key });
   });
+  for (const [btn, action] of [["copy", "AB_copy"], ["store", "AB_store"], ["texture", "AB_texture"]]) {
+    $(`#v-info-${btn}`).addEventListener("click", () => {
+      const target = V.selected && targetOf(V.selected.userData);
+      if (target) window[action](target, V.hit);
+    });
+  }
   $("#v-all-alt").addEventListener("click", () => swap({ action: "all_alt" }));
   $("#v-all-orig").addEventListener("click", () => swap({ action: "all_original" }));
   $("#v-restore").addEventListener("click", () => swap({ action: "restore_removed" }));
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#viewer").classList.contains("hidden")) close(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#viewer").classList.contains("hidden") && $("#texedit").classList.contains("hidden")) close();
+  });
+}
+
+// Welches Gebäude ist gemeint? (Angabe für Kopieren, Bibliothek und Textur-Editor)
+function targetOf(d) {
+  if (d.base) return d.base.building ? { base: d.base.key } : null;
+  const m = /^imp:([A-Za-z0-9_]+):o:(\d+)$/.exec(d.id || "");
+  if (m) return { import: m[1], index: Number(m[2]) };
+  return /^imp:/.test(d.id || "") ? null : { building: d.id };
 }
 
 // Gebäude austauschen und die Szene an Ort und Stelle neu aufbauen
@@ -107,23 +123,26 @@ function close() {
 
 // ------------------------------------------------------------------ Daten
 function url(path, params) {
-  const q = new URLSearchParams({ ...params, t: V.ctx.token });
+  const q = new URLSearchParams({ ...params, t: window.AB_TOKEN });
   return `${path}?${q}`;
 }
 function texture(key) {
   if (!key) return null;
   if (!V.texCache.has(key)) {
-    const t = new THREE.TextureLoader().load(url("/api/tex", { k: key }));
+    let done;
+    const ready = new Promise((resolve) => { done = resolve; });
+    const t = new THREE.TextureLoader().load(url("/api/tex", { k: key }), done, undefined, done);
+    t.userData.ready = ready;
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = V.renderer.capabilities.getMaxAnisotropy();
+    t.anisotropy = V.renderer ? V.renderer.capabilities.getMaxAnisotropy() : 4;
     V.texCache.set(key, t);
   }
   return V.texCache.get(key);
 }
 function material(texKey, color, opts = {}) {
   const map = texture(texKey);
-  return new THREE.MeshStandardMaterial({ map, color: map ? "#ffffff" : (color || "#b0b8c8"),
+  return new THREE.MeshStandardMaterial({ userData: { tex: texKey }, map, color: map ? "#ffffff" : (color || "#b0b8c8"),
     roughness: 0.85, metalness: 0.0, side: THREE.DoubleSide, alphaTest: map ? 0.5 : 0, ...opts });
 }
 // X-Plane zählt die Ecken im Uhrzeigersinn, three.js andersherum. Ohne Angleichen an die Normalen
@@ -155,7 +174,7 @@ function geometry(m) {
 async function objMesh(ref) {
   if (!V.meshCache.has(ref)) {
     V.meshCache.set(ref, (async () => {
-      const r = await fetch(url("/api/mesh", { ref }), { headers: { "X-Token": V.ctx.token } });
+      const r = await fetch(url("/api/mesh", { ref }), { headers: { "X-Token": window.AB_TOKEN } });
       if (!r.ok) return null;
       const d = await r.json().catch(() => null);
       if (!d) return null;
@@ -214,9 +233,28 @@ function drawGround(ctx) {
   }
 }
 
+// Objektdateien eines zusammengesetzten Modells in die Gruppe setzen
+async function addParts(grp, parts) {
+  let missing = 0;
+  await Promise.all((parts || []).map(async (p) => {
+    const res = await objMesh(p.ref);
+    if (!res) { missing++; return; }
+    if (res.empty) return;
+    const mesh = new THREE.Mesh(res.geo, res.mat);
+    mesh.userData.shared = true;
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.position.set(p.x, p.y, p.z);
+    mesh.rotation.y = -p.heading * Math.PI / 180;
+    grp.add(mesh);
+  }));
+  return missing;
+}
+
 async function drawScene(sc) {
   for (const k of ["base", "generated", "imports", "library"]) clear(V.groups[k]);
   V.pickables = [];
+  let missing = 0;
+  const partJobs = [];
   for (const b of sc.buildings) {
     const grp = new THREE.Group();
     grp.userData = { id: b.id, label: `${b.name || b.category} · ${b.facade ? b.facade.split("/").slice(-2).join("/") : ""}`
@@ -228,8 +266,8 @@ async function drawScene(sc) {
       grp.add(mesh);
     }
     V.groups.generated.add(grp); V.pickables.push(grp);
+    partJobs.push(addParts(grp, b.parts));
   }
-  let missing = 0;
   const baseJobs = (sc.base || []).map(async (b) => {
     const grp = new THREE.Group();
     grp.userData = { id: b.id, base: b, label: b.name + (b.fallback ? " (Ersatzkörper, Modell nicht lesbar)" : "") };
@@ -239,17 +277,7 @@ async function drawScene(sc) {
       grp.add(mesh);
     }
     V.groups.base.add(grp); V.pickables.push(grp);
-    await Promise.all(b.parts.map(async (p) => {
-      const res = await objMesh(p.ref);
-      if (!res) { missing++; return; }
-      if (res.empty) return;
-      const mesh = new THREE.Mesh(res.geo, res.mat);
-      mesh.userData.shared = true;
-      mesh.castShadow = true; mesh.receiveShadow = true;
-      mesh.position.set(p.x, p.y, p.z);
-      mesh.rotation.y = -p.heading * Math.PI / 180;
-      grp.add(mesh);
-    }));
+    missing += await addParts(grp, b.parts);
   });
   const jobs = sc.objects.map(async (o) => {
     let res = await objMesh(o.ref);
@@ -273,6 +301,7 @@ async function drawScene(sc) {
     target.add(grp); V.pickables.push(grp);
   });
   await Promise.all([...jobs, ...baseJobs]);
+  for (const n of await Promise.all(partJobs)) missing += n;
   return missing;
 }
 
@@ -289,6 +318,7 @@ function focusOn(id) {
 }
 
 function select(obj) {
+  V.hit = null;
   if (V.selected) V.selected.traverse((o) => { if (o.isMesh && o.userData.orig) { o.material = o.userData.orig; delete o.userData.orig; } });
   V.selected = obj;
   $("#v-info").classList.toggle("hidden", !obj);
@@ -310,6 +340,7 @@ function select(obj) {
   $("#v-info-edit").classList.toggle("hidden", !!b && !b.building);
   $("#v-info-edit").title = b ? "Tauscht das Original gegen das erzeugte Gebäude und öffnet es im Gebäude-Editor" : "";
   $("#v-info-remove").classList.toggle("hidden", !b);
+  for (const k of ["copy", "store", "texture"]) $(`#v-info-${k}`).classList.toggle("hidden", !targetOf(d));
 }
 
 function pick(e) {
@@ -322,6 +353,8 @@ function pick(e) {
   let o = hits[0].object;
   while (o && !V.pickables.includes(o)) o = o.parent;
   select(o || null);
+  const hit = hits[0], tex = hit.object.userData.orig?.userData.tex;
+  if (o && hit.uv && tex) V.hit = { tex, u: hit.uv.x, v: hit.uv.y };
 }
 
 function showBaseBar(sc) {
@@ -362,7 +395,67 @@ async function load(ctx, keepCamera = false) {
   }
 }
 
+// ------------------------------------------------------------------ Vorschaubilder
+const T = { renderer: null, cache: new Map(), queue: Promise.resolve() };
+
+async function drawThumb(body) {
+  const sc = await window.AB_api("/api/model_scene", body);
+  const scene = new THREE.Scene(), all = new THREE.Group();
+  scene.background = new THREE.Color("#9fb7cf");
+  scene.add(new THREE.HemisphereLight("#dfe9f5", "#5b6450", 1.4), all);
+  const sun = new THREE.DirectionalLight("#fff4e0", 2.2);
+  sun.position.set(0.8, 1.2, 1); scene.add(sun);
+  for (const b of sc.buildings) {
+    if (b.fallback) return null;
+    const grp = new THREE.Group();
+    for (const m of b.meshes) grp.add(new THREE.Mesh(geometry(m), material(m.tex, b.color)));
+    await addParts(grp, b.parts);
+    all.add(grp);
+  }
+  for (const o of sc.objects) {
+    const grp = new THREE.Group();
+    await addParts(grp, [{ ref: o.ref, x: o.x, y: 0, z: o.z, heading: o.heading }]);
+    all.add(grp);
+  }
+  const box = new THREE.Box3().setFromObject(all);
+  if (box.isEmpty()) return null;
+  const maps = new Set();
+  all.traverse((o) => { if (o.material?.map) maps.add(o.material.map); });
+  await Promise.all([...maps].map((m) => m.userData.ready));
+  const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2 || 1;
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(r * 30, 40), new THREE.MeshStandardMaterial({ color: "#6d7a5c", roughness: 1 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(c.x, -0.05, c.z); scene.add(floor);
+  const cam = new THREE.PerspectiveCamera(30, 2, r / 50, r * 60);
+  cam.position.set(c.x + r * 2.4, c.y + r * 1.4, c.z + r * 2.9); cam.lookAt(c);
+  if (!T.renderer) {
+    T.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    T.renderer.setSize(520, 260, false);
+    T.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  }
+  T.renderer.render(scene, cam);
+  const src = T.renderer.domElement.toDataURL("image/jpeg", 0.85);
+  all.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); });
+  floor.geometry.dispose();
+  return src;
+}
+
 window.AB3D = {
+  // Bild eines Modells ({path, ring, height_m} oder {library: id}); nacheinander, damit nichts ruckelt
+  thumb(body, version = "") {
+    const key = JSON.stringify([body, version]);
+    if (!T.cache.has(key)) {
+      if (T.cache.size > 150) T.cache.delete(T.cache.keys().next().value);
+      const job = T.queue.then(() => drawThumb(body));
+      T.queue = job.catch(() => null);
+      T.cache.set(key, T.queue);
+    }
+    return T.cache.get(key);
+  },
+  // Dateien der eigenen Bibliothek haben sich geändert
+  refresh(project) {
+    V.meshCache.clear(); T.cache.clear();
+    if (V.ctx && !$("#viewer").classList.contains("hidden")) { V.ctx.project = project; V.ctx.focus = null; load(V.ctx, true); }
+  },
   open(ctx) {
     if (!V.renderer) init();
     const top = document.querySelector(".topbar");

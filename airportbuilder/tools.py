@@ -57,7 +57,13 @@ def _user_tools() -> Path:
 
 def folders() -> list[Path]:
     """Ordner, in denen die Werkzeuge liegen dürfen: neben dem Programm, sonst in den Benutzerdaten."""
-    return [_program_tools(), _user_tools()]
+    from .settings import load_settings
+    out = [_program_tools(), _user_tools()]
+    chosen = str(load_settings().get("dsftool") or "").strip()      # in den Einstellungen gewählter Ordner
+    if chosen:
+        p = Path(chosen)
+        out.append(p if p.is_dir() else p.parent)
+    return out
 
 
 def target_folder() -> Path:

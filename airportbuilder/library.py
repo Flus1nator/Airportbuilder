@@ -44,7 +44,8 @@ SIZED_FACADES: dict[str, str] = {
 }
 # Objekte (OBJ) für Kategorien, die besser als Einzelobjekt dargestellt werden; Zahl = Höhe in m.
 SIZED_OBJECTS: dict[str, list[str]] = {
-    "tower": [r"lib/airport/European_Airports/towers/Germany_(\d+)m\.obj$",
+    "tower": [r"lib/airport/control_towers/small/(\d+)m_Germany\.obj$",
+              r"lib/airport/European_Airports/towers/Germany_(\d+)m\.obj$",
               r"lib/airport/European_Airports/towers/(\d+)m\.obj$"],
 }
 
@@ -78,7 +79,17 @@ class FacadeLibrary:
     preferences: dict[str, list[str]] = field(default_factory=lambda: dict(DEFAULT_PREFERENCES))
     overrides: dict[str, list[str]] = field(default_factory=dict)
     deprecated: set[str] = field(default_factory=set)   # nur noch für alte Szenerien vorhanden
+    agps: list[str] = field(default_factory=list)       # zusammengesetzte Modelle (Tower, Feuerwachen …)
+    root: Path | None = None
+    assets: object = field(default=None, repr=False)
+    model_cache: dict = field(default_factory=dict, repr=False)
     _buildings: tuple[int, list[str]] | None = field(default=None, repr=False)     # Zwischenspeicher
+    _models: list[str] | None = field(default=None, repr=False)
+
+    def all_models(self) -> list[str]:
+        if self._models is None:
+            self._models = sorted({*self.facades, *self.objects, *self.agps})
+        return self._models
 
     def current_objects(self) -> list[str]:
         """Objekte, die X-Plane 12 aktuell öffentlich anbietet (ohne veraltete Pfade)."""
@@ -93,8 +104,9 @@ class FacadeLibrary:
             return None
         if virt not in self.deprecated:
             return virt
-        pool = self.current_objects() if virt.lower().endswith(".obj") else self.building_facades()
-        return closest_path(virt, pool)
+        if virt.lower().endswith(".fac"):
+            return closest_path(virt, self.building_facades())
+        return closest_path(virt, self.current_objects() + [a for a in self.agps if a not in self.deprecated])
 
     def building_facades(self) -> list[str]:
         if self._buildings is None or self._buildings[0] != len(self.facades):
@@ -194,9 +206,11 @@ def scan_xplane_library(xplane_root: os.PathLike | str, ext: str = ".fac") -> li
 def load_library(xplane_root: os.PathLike | str, mapping_file: os.PathLike | str | None = None) -> FacadeLibrary:
     dep: set[str] = set()
     facs, objs = _scan(xplane_root, ".fac", dep), _scan(xplane_root, ".obj", dep)
-    agps = _scan(xplane_root, ".agp")      # nur für die Vorschau der Standard-Szenerie
+    agps = _scan(xplane_root, ".agp", dep)
     lib = FacadeLibrary(facades=sorted(facs), objects=sorted(objs), real_paths={**facs, **objs, **agps},
-                        deprecated=dep)
+                        deprecated=dep, agps=sorted(agps), root=Path(xplane_root))
+    from .userlib import register
+    register(lib)
     if mapping_file and Path(mapping_file).is_file():
         data = json.loads(Path(mapping_file).read_text(encoding="utf-8"))
         lib.overrides = {k: (v if isinstance(v, list) else [v]) for k, v in data.items()}

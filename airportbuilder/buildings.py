@@ -46,6 +46,10 @@ class Building:
     model_height_m: float | None = None  # Höhe, die X-Plane mit der Facade tatsächlich zeigt
     placement: str = ""          # "grundriss" oder "linie"
     dsf_height: int | None = None  # Höhenparameter in der DSF (an die Facade angeglichen)
+    subtype: str = ""            # Unterkategorie (subtypes.py)
+    parts: list[str] = field(default_factory=list)     # weitere Objekte an derselben Stelle (mehrteilige Modelle)
+    agl: float | None = None     # Höhe für OBJECT_AGL (Tower mit einstellbarer Höhe)
+    direction: float | None = None      # vom Nutzer festgelegte Ausrichtung
     pos: LonLat | None = None    # exakte Objektposition (importierte Modelle), sonst Mittelpunkt
 
     @property

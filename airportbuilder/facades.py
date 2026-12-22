@@ -139,6 +139,8 @@ def chain_geometry(b: "Building", info: FacadeInfo | None) -> list[list[LonLat]]
     w = max(info.width, 0.5)
     length = max(length, info.min_length, 2.0)
     rows = max(1, round(width / w)) if width > 1.5 * w else 1
+    if b.direction is not None and math.cos(math.radians(b.direction - heading)) < 0:
+        heading += 180                         # Vorderseite zeigt auf Wunsch zur anderen Seite
     h = math.radians(heading)
     ux, uy = math.sin(h), math.cos(h)          # entlang der Längsachse
     rx, ry = math.cos(h), -math.sin(h)         # rechts davon
@@ -203,8 +205,21 @@ def choose_facade(b: "Building", lib: "FacadeLibrary") -> str | None:
 
 
 def place(b: "Building", lib: "FacadeLibrary | None") -> None:
-    """Geometrie und tatsächliche Höhe für die gewählte Facade setzen."""
-    if not b.facade:
+    """Geometrie und tatsächliche Höhe für das gewählte Modell setzen."""
+    if b.obj and lib is not None:
+        from .models import model_info, place_ring
+        m = model_info(lib, b.obj)
+        if m is not None:
+            b.agl = m.agl_for(b.height_m)
+            b.model_height_m = round(m.shown(b.agl), 1)
+            if b.direction is None and m.x1 - m.x0 > m.y1 - m.y0:
+                b.heading_deg = round((b.heading_deg + 90) % 360, 1)       # lange Seite des Modells entlang der Längsachse
+            b.direction = b.heading_deg
+            if b.pos is None:                                              # Modellmitte auf die Mitte des Grundrisses
+                cx, cy = (m.x0 + m.x1) / 2, (m.y0 + m.y1) / 2
+                if math.hypot(cx, cy) > 0.05:
+                    b.pos = place_ring([(-cx, -cy)], b.center, b.heading_deg)[0]
+    if b.obj or not b.facade:
         return
     info = facade_info(lib, b.facade)
     b.polys = chain_geometry(b, info)
@@ -249,6 +264,23 @@ def describe(b: "Building", info: FacadeInfo | None) -> str:
     return f"In X-Plane: Grundriss wird exakt übernommen, Höhe {hs} (fest im Modell)."
 
 
+def object_outline(b: "Building", lib: "FacadeLibrary") -> list[list[LonLat]]:
+    from .models import model_info, place_ring
+    m = model_info(lib, b.obj)
+    return [place_ring(m.corners(), b.pos or b.center, b.heading_deg)] if m else []
+
+
+def object_note(b: "Building", lib: "FacadeLibrary") -> str:
+    from .models import model_info
+    m = model_info(lib, b.obj)
+    if m is None:
+        return f"In X-Plane: Modell {b.obj.rsplit('/', 1)[-1]} (Datei nicht gefunden)."
+    text = f"In X-Plane: fertiges Modell, {m.size[0]:.0f} × {m.size[1]:.0f} m, {m.shown(b.agl):.0f} m hoch"
+    if m.lift:
+        return text + f" (Höhe einstellbar von {m.height:.0f} bis {m.height + m.lift[1] - m.lift[0]:.0f} m)."
+    return text + " (feste Größe)."
+
+
 def placement_preview(buildings: "list[Building]", lib: "FacadeLibrary") -> dict[str, dict]:
     res = {}
     for b in buildings:
@@ -256,7 +288,7 @@ def placement_preview(buildings: "list[Building]", lib: "FacadeLibrary") -> dict
         res[b.osm_id] = {
             "facade": b.facade, "object": b.obj, "placement": b.placement,
             "shown_height_m": b.model_height_m,
-            "outlines": [] if b.obj else outlines(b, info),
-            "note": ("In X-Plane: Tower-Objekt " + b.obj.split("/")[-1]) if b.obj else describe(b, info),
+            "outlines": object_outline(b, lib) if b.obj else outlines(b, info),
+            "heading": b.heading_deg, "note": object_note(b, lib) if b.obj else describe(b, info),
         }
     return res

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import __version__
-from . import custompack
+from . import custompack, userlib
 from .base import BaseScenery, Resolution, custom_packs, load_base, resolve
 from .aptdat import Airport, extract_airport, global_apt_dat, write_apt_dat
 from .buildings import Building
@@ -19,6 +19,7 @@ from .geo import expand_bbox
 from .imports import apply_imports, copy_imports, import_rings
 from .layout import apply_edits
 from .library import FacadeLibrary, load_library
+from .models import choose_model, is_object
 from .project import Project, collect_buildings
 
 Log = Callable[[str], None]
@@ -105,6 +106,12 @@ def assign_facades(buildings: list[Building], lib: FacadeLibrary) -> None:
     for b in buildings:
         if b.facade or b.obj:
             continue
+        if b.subtype and (m := choose_model(b, lib)):
+            if is_object(m):
+                b.obj = m
+            else:
+                b.facade = m
+            continue
         if b.category == "tower" and b.area_m2 < 150:
             b.obj = lib.choose_object("tower", b.height_m if b.height_source != "schaetzung" else 8, b.osm_id)
         if not b.obj:
@@ -123,6 +130,7 @@ class Prepared:
     base: BaseScenery | None
     resolution: Resolution
     upgraded: list[str] = field(default_factory=list)
+    lost: list[str] = field(default_factory=list)    # Gebäude, deren Modell in der eigenen Bibliothek fehlt
 
 
 def prepare(project: Project, root: Path, lib: FacadeLibrary, airport: Airport, log: Log = lambda m: None) -> Prepared:
@@ -135,8 +143,9 @@ def prepare(project: Project, root: Path, lib: FacadeLibrary, airport: Airport, 
                   import_rings(project.imports, default_cache_dir()) if base else None)
     buildings = res.generated
     upgraded = upgrade_references(buildings, lib)
+    lost = userlib.drop_missing(buildings, lib)
     assign_facades(buildings, lib)
-    return Prepared(buildings, imported, replaced, dirs, base, res, upgraded)
+    return Prepared(buildings, imported, replaced, dirs, base, res, upgraded, lost)
 
 
 def build_project(project: Project, xplane_root: Path, output_dir: Path | None = None,
@@ -166,6 +175,9 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
         log(f"{len(upgraded)} veraltete X-Plane-Pfade auf XP12 umgestellt: " + ", ".join(upgraded[:5]))
     if not lib.facades:
         warnings.append("Keine Laminar-Facades gefunden (Resources/default scenery/*/library.txt).")
+    if prep.lost:
+        warnings.append(f"{len(prep.lost)} Modelle fehlen in der eigenen Bibliothek und wurden automatisch ersetzt: "
+                        + ", ".join(prep.lost[:5]))
     missing = [b for b in buildings if not (b.facade or b.obj)]
     if missing:
         warnings.append(f"{len(missing)} Gebäude ohne passende Facade übersprungen.")
@@ -183,6 +195,9 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
     log(f"apt.dat geschrieben: {out / 'Earth nav data' / 'apt.dat'}")
 
     copy_imports(prep.import_dirs, out)
+    own = userlib.copy_used(buildings, out)
+    if own:
+        log(f"{own} Modelle aus der eigenen Bibliothek übernommen")
     result = BuildResult(output_dir=out, airport=edited, buildings=buildings, warnings=warnings)
     result.imported = imported
     custompack.switch_own_package(out, True)
@@ -253,6 +268,7 @@ def _build_into_pack(prep: Prepared, own: Path, airport: Airport, project: Proje
     keys = set(prep.resolution.dropped)
     drop = [b for b in prep.base.items if b.key in keys]
     copy_imports(prep.import_dirs, folder, custompack.IMPORTS)
+    userlib.copy_used(prep.buildings, folder)
     files = custompack.apply(folder, tool, airport.icao, drop, add)
     if custompack.switch_own_package(own, False):
         warnings.append(f"Das eigene Paket „{own.name}“ wurde abgeschaltet, damit nichts doppelt steht. "
@@ -312,6 +328,9 @@ def _write_report(result: BuildResult, lib: FacadeLibrary, sources: list[str],
         f"Erzeugt mit Airportbuilder {__version__}.\n\n"
         "Layout (Runways, Taxiways, Parkpositionen, Beleuchtung): X-Plane Global Airports (Laminar Research / Gateway).\n"
         f"Gebäudedaten:\n{src_lines}\n"
-        "Gebäude werden mit X-Plane-Library-Facades dargestellt; es sind keine fremden Texturen enthalten.\n",
+        + ("Der Ordner airportbuilder_library enthält Modelle und bearbeitete Texturen aus der eigenen Bibliothek. "
+           "Vor einer Weitergabe prüfen, ob die Urheber der Originale das erlauben.\n"
+           if (out / userlib.PREFIX).is_dir() else
+           "Gebäude werden mit X-Plane-Library-Facades dargestellt; es sind keine fremden Texturen enthalten.\n"),
         encoding="utf-8",
     )

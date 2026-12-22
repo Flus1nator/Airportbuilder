@@ -10,11 +10,12 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from .base import BaseItem, BaseScenery, Resolution, dims_text, flat_winding
+from .base import Assets, BaseItem, BaseScenery, Resolution, dims_text, flat_winding
 from .buildings import Building
 from .geo import to_local
 from .imports import imports_base
 from .library import FacadeLibrary
+from .models import assets_of
 from .mesh3d import Facade, Mesh, facade_meshes, parse_facade, parse_obj8
 
 COLORS = {"hangar": "#8fa7c4", "terminal": "#b9a6d6", "office": "#a8c6c8", "commercial": "#b8c9a8",
@@ -45,6 +46,17 @@ class TextureStore:
             self.paths[k] = p
         return k
 
+    def full(self, k: str) -> bytes | None:
+        """Textur in voller Größe ohne Transparenz für den Textur-Editor."""
+        p = self.paths.get(k)
+        if p is None or not p.is_file():
+            return None
+        from PIL import Image
+        with Image.open(p) as im:
+            buf = io.BytesIO()
+            im.convert("RGBA").convert("RGB").save(buf, "PNG", compress_level=1)
+        return buf.getvalue()
+
     def png(self, k: str, max_px: int = 2048) -> bytes | None:
         p = self.paths.get(k)
         if p is None or not p.is_file():
@@ -70,7 +82,7 @@ class MeshStore:
     def __init__(self, cache_dir: Path, textures: TextureStore) -> None:
         self.cache_dir = cache_dir
         self.textures = textures
-        self.facades: dict[Path, Facade | None] = {}
+        self.facades: dict[tuple[Path, int], Facade | None] = {}
         self.objs: dict[str, dict] = {}
         self.base_files: dict[str, Path] = {}      # Modelle der Ausgangsszenerie
 
@@ -81,12 +93,13 @@ class MeshStore:
         return ref
 
     def facade(self, p: Path) -> Facade | None:
-        if p not in self.facades:
+        k = (p, p.stat().st_mtime_ns if p.is_file() else 0)      # eigene Bibliothek: Datei kann sich ändern
+        if k not in self.facades:
             try:
-                self.facades[p] = parse_facade(p)
+                self.facades[k] = parse_facade(p)
             except (OSError, ValueError, IndexError):
-                self.facades[p] = None
-        return self.facades[p]
+                self.facades[k] = None
+        return self.facades[k]
 
     def resolve_ref(self, ref: str, lib: FacadeLibrary | None) -> Path | None:
         m = re.fullmatch(r"imports/([A-Za-z0-9_]+)/objects/([A-Za-z0-9_.-]+\.obj)", ref)
@@ -145,9 +158,26 @@ def building_scene(buildings: list[Building], imported: list[Building], lib: Fac
         sel = b.osm_id
         if b.obj:
             x, y = to_local([b.pos or b.center], origin)[0]
-            objs.append({"id": sel, "kind": "generated", "ref": b.obj, "x": round(x, 2), "z": round(-y, 2),
-                         "heading": b.heading_deg, "name": b.name, "category": b.category,
-                         "dims": dims_text(b.ring, b.height_m)})
+            dims = dims_text(b.ring, b.model_height_m or b.height_m)
+            if b.obj.lower().endswith(".agp"):
+                assets = assets_of(lib)
+                real = assets.resolve(b.obj)
+                try:
+                    meshes, parts = agp_geometry(real, assets, store, x, y, b.heading_deg, b.agl) if real else ([], [])
+                except Exception as ex:  # noqa: BLE001 – dann eben ein Ersatzkörper
+                    report(b.obj, ex)
+                    meshes, parts = [], []
+                fallback = not meshes and not parts
+                if fallback:
+                    meshes = [box_mesh(_local(b.ring, origin), b.height_m)]
+                blds.append({"id": sel, "name": b.name, "category": b.category, "facade": b.obj,
+                             "color": COLORS.get(b.category, COLORS["generic"]), "fallback": fallback,
+                             "height": b.model_height_m or b.height_m, "dims": dims, "parts": parts,
+                             "meshes": [m.to_json(store.textures.key) for m in meshes]})
+                continue
+            for o in (b.obj, *b.parts):
+                objs.append({"id": sel, "kind": "generated", "ref": o, "x": round(x, 2), "z": round(-y, 2),
+                             "heading": b.heading_deg, "name": b.name, "category": b.category, "dims": dims})
             continue
         if not b.facade:
             continue
@@ -208,6 +238,11 @@ def base_scene(base: BaseScenery, res: Resolution, store: MeshStore, origin: tup
     return out
 
 
+def _part(store: MeshStore, p: Path, x: float, y: float, up: float, heading: float) -> dict:
+    return {"ref": store.register(p), "x": round(x, 2), "y": round(up, 2), "z": round(-y, 2),
+            "heading": round(heading % 360, 2)}
+
+
 def _base_geometry(b: BaseItem, base: BaseScenery, store: MeshStore,
                    origin: tuple[float, float]) -> tuple[list[Mesh], list[dict]]:
     assets, it = base.assets, b.item
@@ -227,27 +262,28 @@ def _base_geometry(b: BaseItem, base: BaseScenery, store: MeshStore,
         if not -5 < ground < 300:       # unplausibel (Gelände liegt anders als die Platzhöhe)
             ground = 0.0
 
-    def part(p: Path, x: float, y: float, up: float, heading: float) -> dict:
-        return {"ref": store.register(p), "x": round(x, 2), "y": round(up, 2), "z": round(-y, 2),
-                "heading": round(heading % 360, 2)}
-
     if not it.path.lower().endswith(".agp"):
-        return [], [part(real, x0, y0, ground, it.heading)]
+        return [], [_part(store, real, x0, y0, ground, it.heading)]
+    return agp_geometry(real, assets, store, x0, y0, it.heading, it.elevation if it.agl else None)
+
+
+def agp_geometry(real: Path, assets: "Assets", store: MeshStore, x0: float, y0: float, heading: float,
+                 agl: float | None) -> tuple[list[Mesh], list[dict]]:
+    """Zusammengesetztes Modell (.agp) an einer Stelle: (Netze, Verweise auf Objekte)."""
     agp = assets.agp(real)
     if agp is None:
         return [], []
-    h = math.radians(it.heading)
+    h = math.radians(heading)
     c, s = math.cos(h), math.sin(h)
 
     def world(x: float, y: float) -> tuple[float, float]:
         return x0 + x * c + y * s, y0 - x * s + y * c
 
-    agl = it.elevation if it.agl else None
     parts, meshes = [], []
     for o in agp.objects:
         p = assets.resolve(o.path, real.parent)
         if p is not None:
-            parts.append(part(p, *world(o.x, o.y), o.lift(agl), it.heading + o.heading))
+            parts.append(_part(store, p, *world(o.x, o.y), o.lift(agl), heading + o.heading))
     for path, height, pts, kinds in agp.facades:
         p = assets.resolve(path, real.parent)
         fac = store.facade(p) if p else None

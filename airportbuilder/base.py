@@ -539,11 +539,15 @@ def resolve(base: BaseScenery | None, cfg: dict, generated: list[Building], orig
     for key, gids in r.links.items():
         for g in gids:
             places.setdefault(g, []).append(key)
+    # Ein ausdrücklich gesetztes Gebäude (Kopie, eigenes Modell) nimmt auch dem erzeugten den Platz
+    forced = [gen[g] for g in shown if origins.get(g) in FORCED]
+    taken = {g for g, a in gen.items() if g not in shown and any(
+        a.near(f) and (a.share_in(f) >= OVERLAP or f.share_in(a) >= OVERLAP) for f in forced)}
     changed = True
     while changed:
         changed = False
         for g, keys in places.items():
-            if g not in shown and all(removed.get(k) == "alternative" for k in keys):
+            if g not in shown and g not in taken and all(removed.get(k) == "alternative" for k in keys):
                 shown.add(g)
                 changed = True
         for key, gid in displaces:
@@ -553,7 +557,7 @@ def resolve(base: BaseScenery | None, cfg: dict, generated: list[Building], orig
     # Ohne Original an ihrem Platz füllen erzeugte Gebäude Lücken (wenn gewünscht)
     occupied = {g for key, gids in r.links.items() if removed.get(key) != "import" for g in gids}
     for g in generated:
-        if g.osm_id in shown or (fill and g.osm_id not in occupied):
+        if g.osm_id in shown or (fill and g.osm_id not in occupied and g.osm_id not in taken):
             r.generated.append(g)
         else:
             r.hidden.add(g.osm_id)

@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Iterable
 
+from . import userlib
 from .base import BaseItem
 from .buildings import Building
 from .dsf import Tile, building_lines, compile_dsf, decompile_dsf, dsf_text, tile_relpath
@@ -111,11 +112,11 @@ def edit_text(text: str, drop: Iterable[BaseItem], add: list[Building], icao: st
     index = {"obj": {p: i for i, p in enumerate(defs["obj"])}, "poly": {p: i for i, p in enumerate(defs["poly"])}}
     new_defs = []
     for b in add:
-        kind, path = ("obj", b.obj) if b.obj else ("poly", b.facade)
-        if path and path not in index[kind]:
-            index[kind][path] = len(defs[kind])
-            defs[kind].append(path)
-            new_defs.append(f"{'OBJECT' if kind == 'obj' else 'POLYGON'}_DEF {path}")
+        for kind, path in [("obj", o) for o in (b.obj, *b.parts)] if b.obj else [("poly", b.facade)]:
+            if path and path not in index[kind]:
+                index[kind][path] = len(defs[kind])
+                defs[kind].append(path)
+                new_defs.append(f"{'OBJECT' if kind == 'obj' else 'POLYGON'}_DEF {path}")
     out[last_def:last_def] = new_defs
     if add:
         if has_filter:
@@ -196,6 +197,7 @@ def restore(folder: Path) -> bool:
         _save_state(folder, state)
     shutil.rmtree(folder / BACKUP, ignore_errors=True)
     shutil.rmtree(folder / IMPORTS, ignore_errors=True)
+    shutil.rmtree(folder / userlib.PREFIX, ignore_errors=True)
     return True
 
 

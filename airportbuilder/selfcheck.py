@@ -31,7 +31,7 @@ def self_check(icao: str, report: str) -> int:
 
     try:
         page = call("/").decode("utf-8")
-        files = ["/static/" + p for p in ("app.js", "viewer.js", "style.css")]
+        files = ["/static/" + p for p in ("app.js", "airports.js", "library.js", "texedit.js", "viewer.js", "style.css")]
         out["page"] = "<html" in page and all(len(call(f)) > 1000 for f in files)
         out["tools"] = json.loads(call("/api/tools_check", {}))
         project = {"icao": icao, "buildings": [], "base": {"kind": "default", "choices": {}}}

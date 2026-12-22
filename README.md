@@ -12,6 +12,10 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
   - In NRW das amtliche **3D-Gebäudemodell LoD2** von Geobasis NRW: exakte Grundrisse, gemessene Höhe, Dachform und Nutzungsart (Datenlizenz Deutschland – Zero 2.0).
   - Sonst **OpenStreetMap**. OSM-Namen und -Typen (Hangar, Terminal, Tower) werden auch auf LoD2-Gebäude übertragen.
 - **Gebäude-Editor:** Gebäude auswählen, Form ändern, verschieben, löschen oder neu einzeichnen. Typ (Hangar, Terminal, Büro, Zweckbau, Lager, Haus, Garage, Tower), Höhe und X-Plane-Facade sind wählbar, mit Texturvorschau aus der X-Plane-Library.
+- **Flughäfen auf der Karte:** Alle Flughäfen deiner X-Plane-Installation sind markiert. Ein Klick zeigt einen Steckbrief, von dort lässt sich der Airport direkt öffnen. Dazu gibt es eine Luftfahrtkarte als alternative Grundkarte.
+- **Unterkategorien und Modellwahl:** Zu jedem Gebäudetyp gibt es Arten mit passenden Modellen, z. B. Garage, Kaserne, Tank oder Wasserturm und neun Arten von Towern.
+- **Kopieren und eigene Bibliothek:** Gebäude kopieren, drehen und an jedem Airport wiederverwenden.
+- **Textur-Editor:** Werbung, Flugzeuge und andere Störungen aus Gebäudetexturen entfernen, ohne die Originaldateien zu ändern.
 - **Beleuchtung:** Runway-Randbefeuerung, Mittellinie, Anflugbefeuerung, TDZ und REIL je Runway. PAPI, Windsack und Beacon lassen sich setzen und verschieben. „Beleuchtung vorschlagen“ ergänzt Fehlendes.
 - **Austausch einzelner Gebäude:** Der X-Plane-Standard bzw. ein vorhandenes Custom-Scenery-Paket wird geladen und in 3D gezeigt; je Gebäude entscheidest du, ob das Original bleibt oder das erzeugte Gebäude eingesetzt wird.
 - **Update-Funktion:** Neue Versionen werden beim Start erkannt und auf Wunsch installiert.
@@ -89,6 +93,30 @@ oder eine ZIP-Datei angeben und auf *Importieren* klicken.
 - Verschlüsselte Marketplace-Pakete lassen sich nicht lesen. Bitte nur Szenerien verwenden, die du nutzen darfst;
   die umgewandelten Dateien sind für den eigenen Gebrauch.
 
+## Flughäfen auf der Karte
+
+- Die Markierungen kommen aus der `apt.dat` deiner Installation. Beim ersten Start wird sie einmal durchsucht. Große Flughäfen erscheinen zuerst, kleine beim Hineinzoomen. Die Farbe steht für die Klasse (Legende unten rechts auf der Karte), ein grüner Ring für installierte Custom Scenery.
+- Der Steckbrief zeigt Kennung, Name, Nutzung (zivil, Militär oder beides), Runways, Parkplätze, Höhe, Tower-Frequenz, installierte Pakete und wo es Szenerien gibt.
+- *Geeignet für* ist aus Runwaylänge, Belag und Parkpositionen in den X-Plane-Daten abgeleitet. Das ist keine amtliche Zulassung.
+- **Luftfahrtkarte:** oben rechts auf der Karte umschalten. Die Karte von [open flightmaps](https://www.openflightmaps.org) deckt vor allem Europa ab und erscheint ab Zoomstufe 7. Für die weltweite Karte von [openAIP](https://www.openaip.net) trägst du in den Einstellungen einen kostenlosen Schlüssel ein. Beide sind nicht für die echte Navigation gedacht.
+
+## Gebäude kopieren und eigene Bibliothek
+
+- **Kopieren:** Gebäude auswählen, *Kopieren* oder Strg+C, dann mit einem Klick auf die Karte setzen (Strg+V für weitere Kopien). R dreht vor dem Setzen um 15°, Umschalt+Klick setzt mehrere. Das geht auch, nachdem ein anderer Airport geöffnet wurde.
+- **Modell einsetzen:** Typ und Art wählen und auf die Karte klicken.
+- **In Bibliothek speichern:** im Gebäude-Editor oder in der 3D-Vorschau, dort auch für Originale der Ausgangsszenerie und importierte Modelle. Der Reiter *Bibliothek* zeigt alle Einträge mit Bild.
+- Modelle aus der X-Plane-Library speichert die Bibliothek nur als Verweis. Modelle aus Paketen und Importen werden mit allen Texturen kopiert.
+- Den Ordner der Bibliothek wählst du in den Einstellungen (Standard: `%APPDATA%\Airportbuilder\library`). Beim Wechsel lassen sich vorhandene Einträge mitnehmen.
+- Beim Bauen landen verwendete eigene Modelle im Ordner `airportbuilder_library` des Pakets.
+
+## Texturen bearbeiten
+
+1. *Textur bearbeiten* im Gebäude-Editor, in der Bibliothek oder in der 3D-Vorschau. Aus der 3D-Vorschau öffnet sich die Textur genau an der angeklickten Stelle.
+2. Störende Stelle mit Rechteck oder Lasso markieren und *Entfernen und Umgebung ergänzen* wählen. Passt das Ergebnis nicht, *Andere Variante* probieren. Außerdem möglich: mit Farbe füllen, ein eigenes Bild einsetzen oder mit dem Stempel nachbessern.
+3. Speichern. Es entsteht ein eigenes Modell mit eigener Texturdatei in der Bibliothek, das Gebäude verwendet es sofort. Auf Wunsch gilt es für alle gleichen Gebäude des Airports.
+
+Die Originaldateien werden nur gelesen. An geänderten Stellen werden auch Relief und Nachtlicht angepasst (abschaltbar), damit ein entferntes Schild nicht als Prägung oder Leuchtfleck sichtbar bleibt. Bearbeitete Fremdtexturen sind für den eigenen Gebrauch; vor einer Weitergabe die Lizenz des Originals prüfen.
+
 ## Vorhandene Gebäude austauschen
 
 1. Airport öffnen. Im Reiter *Gebäude* steht unter *Ausgangsszenerie*, was geladen wurde: ein aktives Custom-Scenery-Paket mit diesem Airport, sonst der X-Plane-Standard. *Keine, nur erzeugte Gebäude* ignoriert beides.
@@ -121,6 +149,7 @@ Beim Start fragt der Airportbuilder auf GitHub nach der neuesten Version. *Jetzt
 - Gebäude NRW: © Geobasis NRW, [Datenlizenz Deutschland – Zero 2.0](https://www.govdata.de/dl-de/zero-2-0).
 - Gebäude sonst: © OpenStreetMap-Mitwirkende, [ODbL 1.0](https://www.openstreetmap.org/copyright).
 - Luftbilder: nur deine lokalen Ortho4XP-Kacheln, sie werden nicht weitergegeben. Online-Grundkarte: © OpenStreetMap.
+- Luftfahrtkarten: © open flightmaps, © openAIP (CC BY-NC 4.0).
 - Google-Maps-Bilder werden bewusst nicht verwendet (Nutzungsbedingungen).
 - Mitgeliefert: [Leaflet](https://leafletjs.com) (BSD-2), [Leaflet-Geoman](https://geoman.io) (MIT), [three.js](https://threejs.org) (MIT).
 

@@ -78,9 +78,10 @@ def dsf_text(tile: Tile, buildings: list[Building],
             names.append(it.path)
     for b in buildings:
         if b.obj:
-            if b.obj not in obj_index:
-                obj_index[b.obj] = len(obj_defs)
-                obj_defs.append(b.obj)
+            for o in (b.obj, *b.parts):
+                if o not in obj_index:
+                    obj_index[o] = len(obj_defs)
+                    obj_defs.append(o)
         elif b.facade and b.facade not in index:
             index[b.facade] = len(defs)
             defs.append(b.facade)
@@ -90,7 +91,7 @@ def dsf_text(tile: Tile, buildings: list[Building],
     out.append("PROPERTY sim/overlay 1")
     out.append("PROPERTY sim/require_object 1/0")
     out.append("PROPERTY sim/require_facade 6/0")
-    if any(it.path.lower().endswith(".agp") for it in items):
+    if any(p.lower().endswith(".agp") for p in obj_defs):
         out.append("PROPERTY sim/require_agpoint 1/0")
     out.append("PROPERTY sim/creation_agent Airportbuilder")
     if exclusion_bbox:
@@ -138,7 +139,11 @@ def building_lines(buildings: list[Building], obj_index: dict[str, int], index: 
         if b.obj:
             cx, cy = b.pos or centroid(b.ring)
             out.append(f"# OSM {b.osm_id} {b.category} {b.name}".rstrip())
-            out.append(f"OBJECT {obj_index[b.obj]} {cx:.9f} {cy:.9f} {b.heading_deg:.1f}")
+            for o in (b.obj, *b.parts):
+                if b.agl is not None:
+                    out.append(f"OBJECT_AGL {obj_index[o]} {cx:.9f} {cy:.9f} {b.agl:.3f} {b.heading_deg:.1f}")
+                else:
+                    out.append(f"OBJECT {obj_index[o]} {cx:.9f} {cy:.9f} {b.heading_deg:.1f}")
     for b in buildings:
         if b.obj or not b.facade:
             continue

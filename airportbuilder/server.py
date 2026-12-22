@@ -17,16 +17,19 @@ from typing import Any
 
 from . import __version__
 from .aptdat import Airport
-from . import custompack
+from . import custompack, userlib
 from .base import auto_base, connected, dims_text, pack_folder
 from .base import sources as list_sources
-from .builder import Prepared, build_project, default_cache_dir, default_output_dir, load_airport, prepare
+from .builder import Prepared, assign_facades, build_project, default_cache_dir, default_output_dir, load_airport, prepare
 from .dsf import find_dsftool
-from .facades import choose_facade, placement_preview
-from .geo import expand_bbox, oriented_dims
+from .facades import placement_preview
+from .geo import expand_bbox
 from .geo import centroid, point_in_ring
 from .imports import load_import_data, new_import, object_edit, replacement_category
-from . import objmap
+from . import airports, objmap
+from .library_api import ROUTES as LIBRARY_ROUTES
+from .models import subtype_models
+from .subtypes import SUBTYPES, for_ui
 from .scene import MeshStore, TextureStore, base_scene, building_scene
 from .imagery import dds_to_jpeg, find_textures, texture_preview
 from .layout import parse_layout, suggest_lighting
@@ -42,6 +45,7 @@ class AppState:
     def __init__(self) -> None:
         self.token = secrets.token_urlsafe(16)
         self.browser_mode = False            # Oberfläche läuft im Standardbrowser (kein eigenes Fenster)
+        self.pick_folder = None              # Ordnerauswahl des eigenen Fensters (app.py)
         self.quit_event = threading.Event()  # "Beenden" im Browser-Modus
         self.settings = load_settings()
         if not self.settings.get("xplane_root"):
@@ -81,7 +85,7 @@ class AppState:
     def airport(self, icao: str) -> Airport:
         icao = icao.upper()
         if icao not in self.airports:
-            self.airports[icao] = load_airport(self.root, icao)
+            self.airports[icao] = airports.cached_airport(self.root, icao) or load_airport(self.root, icao)
         return self.airports[icao]
 
 
@@ -131,12 +135,13 @@ def api_state(st: AppState, _: dict) -> dict:
     from .update import leftovers
     return {"version": __version__, "update_result": leftovers(), "settings": st.settings, "browser_mode": st.browser_mode,
             "detected_roots": [str(p) for p in detect_xplane_roots()],
-            "categories": CATEGORY_LABELS, "default_heights": DEFAULT_HEIGHTS}
+            "categories": CATEGORY_LABELS, "default_heights": DEFAULT_HEIGHTS, "subtypes": for_ui(),
+            "library_default": str(userlib.default_dir()), "can_pick_folder": st.pick_folder is not None}
 
 
 def api_settings(st: AppState, body: dict) -> dict:
     for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
-              "check_updates"):
+              "check_updates", "openaip_key"):
         if k in body:
             st.settings[k] = body[k]
     save_settings(st.settings)
@@ -182,6 +187,21 @@ def api_open(st: AppState, body: dict) -> dict:
     return {"layout": layout, "project": project.to_json(), "ortho": ortho, "base_sources": base_sources}
 
 
+def api_airports(st: AppState, body: dict) -> dict:
+    """Alle Flughäfen für die Karte (beim ersten Mal wird die apt.dat durchsucht)."""
+    return airports.markers(st.root, st.cache_dir, st.log)
+
+
+def api_airport_info(st: AppState, body: dict) -> dict:
+    return airports.profile(st.root, st.cache_dir, str(body["icao"]))
+
+
+def api_pick_folder(st: AppState, body: dict) -> dict:
+    if st.pick_folder is None:
+        raise ValueError("Die Ordnerauswahl gibt es nur im eigenen Fenster. Bitte den Pfad eintippen.")
+    return {"path": st.pick_folder(str(body.get("start") or ""))}
+
+
 def api_save(st: AppState, body: dict) -> dict:
     p = Project.from_json(body["project"])
     path = save_project(p)
@@ -189,22 +209,25 @@ def api_save(st: AppState, body: dict) -> dict:
 
 
 def api_facades(st: AppState, body: dict) -> dict:
+    """Modelle zur Auswahl (Facades und fertige Objekte) und die automatische Wahl."""
     lib = st.library()
-    cat = body.get("category", "generic")
-    width = body.get("width")
-    if body.get("ring") and len(body["ring"]) >= 3:
-        width = oriented_dims([tuple(p) for p in body["ring"]])[1]
+    cat, sub = body.get("category", "generic"), body.get("subtype") or ""
     auto = None
-    if cat == "tower":
-        auto = lib.choose_object("tower", 8, body.get("id", "x"))
-    if not auto and body.get("ring") and len(body["ring"]) >= 3:
-        b = ProjectBuilding(id=str(body.get("id", "x")), ring=body["ring"], category=cat,
+    if body.get("ring") and len(body["ring"]) >= 3:
+        b = ProjectBuilding(id=str(body.get("id", "x")), ring=body["ring"], category=cat, subtype=sub,
+                            height_source=str(body.get("height_source") or "manual"),
                             height_m=float(body.get("height_m") or DEFAULT_HEIGHTS.get(cat, 6.0))).to_building()
         if b:
-            auto = choose_facade(b, lib)
-    auto = auto or lib.choose(cat, body.get("id", "x"), width or None)
-    return {"suggested": lib.candidates(cat)[:200], "auto": auto,
-            "all": lib.building_facades() if body.get("include_all") else []}
+            assign_facades([b], lib)
+            auto = b.obj or b.facade
+    models = subtype_models(lib, cat, sub) if sub else []
+    if not models:
+        models = lib.candidates(cat)
+        if cat == "tower":                  # ohne Unterkategorie alle Tower anbieten, keine Bürohäuser
+            models = sorted({m for k in SUBTYPES["tower"] for m in subtype_models(lib, "tower", k)}) or models
+    return {"suggested": models[:300], "auto": auto,
+            "all": sorted(set(lib.building_facades()) | {m for m in lib.current_objects() + lib.agps
+                                                         if m not in lib.deprecated}) if body.get("include_all") else []}
 
 
 def api_placement(st: AppState, body: dict) -> dict:
@@ -559,6 +582,8 @@ POST_ROUTES = {
     "/api/import_replace": api_import_replace, "/api/libmap": api_libmap, "/api/libobjects": api_libobjects,
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
+    **LIBRARY_ROUTES, "/api/airports": api_airports, "/api/airport_info": api_airport_info,
+    "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
     "/api/tools_check": api_tools_check, "/api/tools_download": api_tools_download,
     "/api/update_check": api_update_check, "/api/update_install": api_update_install, "/api/open_url": api_open_url,
@@ -628,6 +653,11 @@ def make_handler(st: AppState):
                     if png is None:
                         return self._send(404, b"keine Textur", "text/plain")
                     return self._send(200, png, "image/png", cache=True)
+                if path == "/api/tex_full":
+                    png = st.textures.full((q.get("k") or [""])[0])
+                    if png is None:
+                        return self._send(404, b"keine Textur", "text/plain")
+                    return self._send(200, png, "image/png")
                 if path == "/api/preview":
                     virt = (q.get("path") or [""])[0]
                     reals = st.library().real_paths.get(virt) or []
