@@ -9,10 +9,13 @@ import sys
 import subprocess
 from collections import defaultdict
 from pathlib import Path
-from typing import Iterable
+from typing import TYPE_CHECKING, Iterable
 
 from .buildings import Building
 from .geo import centroid
+
+if TYPE_CHECKING:
+    from .dsfread import DsfItem
 
 Tile = tuple[int, int]  # (lat, lon) der Südwestecke
 
@@ -60,12 +63,19 @@ def _clip_bbox(bbox: tuple[float, float, float, float], tile: Tile) -> tuple[flo
 
 def dsf_text(tile: Tile, buildings: list[Building],
              exclusion_bbox: tuple[float, float, float, float] | None = None,
-             exclude: Iterable[str] = ("obj", "fac", "for")) -> str:
+             exclude: Iterable[str] = ("obj", "fac", "for"), items: "Iterable[DsfItem]" = ()) -> str:
+    """items: unverändert übernommene Elemente der Ausgangsszenerie (kommen vor den Gebäuden)."""
     lat, lon = tile
     defs: list[str] = []
     index: dict[str, int] = {}
     obj_defs: list[str] = []
     obj_index: dict[str, int] = {}
+    items = list(items)
+    for it in items:
+        table, names = (obj_index, obj_defs) if it.kind == "obj" else (index, defs)
+        if it.path not in table:
+            table[it.path] = len(names)
+            names.append(it.path)
     for b in buildings:
         if b.obj:
             if b.obj not in obj_index:
@@ -80,6 +90,8 @@ def dsf_text(tile: Tile, buildings: list[Building],
     out.append("PROPERTY sim/overlay 1")
     out.append("PROPERTY sim/require_object 1/0")
     out.append("PROPERTY sim/require_facade 6/0")
+    if any(it.path.lower().endswith(".agp") for it in items):
+        out.append("PROPERTY sim/require_agpoint 1/0")
     out.append("PROPERTY sim/creation_agent Airportbuilder")
     if exclusion_bbox:
         clipped = _clip_bbox(exclusion_bbox, tile)
@@ -97,6 +109,31 @@ def dsf_text(tile: Tile, buildings: list[Building],
     for d in defs:
         out.append(f"POLYGON_DEF {d}")
     out.append("")
+    for it in items:
+        out += item_lines(it, (obj_index if it.kind == "obj" else index)[it.path])
+    out += building_lines(buildings, obj_index, index)
+    return "\n".join(out) + "\n"
+
+
+def item_lines(it: "DsfItem", idx: int) -> list[str]:
+    """Element der Ausgangsszenerie als DSFTool-Text."""
+    if it.kind == "obj":
+        if it.elevation is None:
+            return [f"OBJECT {idx} {it.lon:.9f} {it.lat:.9f} {it.heading:.6f}"]
+        # DSFTool erwartet die Höhe vor dem Kurs
+        cmd = "OBJECT_AGL" if it.agl else "OBJECT_MSL"
+        return [f"{cmd} {idx} {it.lon:.9f} {it.lat:.9f} {it.elevation:.5f} {it.heading:.6f}"]
+    out = [f"BEGIN_POLYGON {idx} {it.param} {len(it.windings[0][0])}"]
+    for w in it.windings:
+        out.append("BEGIN_WINDING")
+        out += ["POLYGON_POINT " + " ".join(f"{v:.9f}" for v in p) for p in w]
+        out.append("END_WINDING")
+    out.append("END_POLYGON")
+    return out
+
+
+def building_lines(buildings: list[Building], obj_index: dict[str, int], index: dict[str, int]) -> list[str]:
+    out: list[str] = []
     for b in buildings:
         if b.obj:
             cx, cy = b.pos or centroid(b.ring)
@@ -116,7 +153,7 @@ def dsf_text(tile: Tile, buildings: list[Building],
                 out.append(f"POLYGON_POINT {x:.9f} {y:.9f}")
             out.append("END_WINDING")
             out.append("END_POLYGON")
-    return "\n".join(out) + "\n"
+    return out
 
 
 def find_dsftool(explicit: os.PathLike | str | None = None, xplane_root: os.PathLike | str | None = None) -> Path | None:
@@ -147,13 +184,24 @@ def find_dsftool(explicit: os.PathLike | str | None = None, xplane_root: os.Path
     return None
 
 
-def compile_dsf(dsftool: os.PathLike | str, text_path: os.PathLike | str, dsf_path: os.PathLike | str) -> str:
-    Path(dsf_path).parent.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(
-        [str(dsftool), "--text2dsf", str(text_path), str(dsf_path)],
-        capture_output=True, text=True, timeout=300,
-    )
+def _run(cmd: list[str], cwd: os.PathLike | str | None = None) -> str:
+    # Windows: kein Konsolenfenster aufblitzen lassen
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=300, cwd=cwd,
+                          creationflags=flags)
     log = (proc.stdout or "") + (proc.stderr or "")
-    if proc.returncode != 0 or not Path(dsf_path).is_file():
+    if proc.returncode != 0 or not Path(cmd[-1]).is_file():
         raise RuntimeError(f"DSFTool-Fehler (Code {proc.returncode}):\n{log}")
     return log
+
+
+def compile_dsf(dsftool: os.PathLike | str, text_path: os.PathLike | str, dsf_path: os.PathLike | str,
+                cwd: os.PathLike | str | None = None) -> str:
+    Path(dsf_path).parent.mkdir(parents=True, exist_ok=True)
+    return _run([str(Path(dsftool).resolve()), "--text2dsf", str(text_path), str(dsf_path)], cwd)
+
+
+def decompile_dsf(dsftool: os.PathLike | str, dsf_path: Path, text_path: Path) -> str:
+    """DSF -> Text. Rasterdaten legt DSFTool neben der Textdatei ab, daher Arbeitsordner = Zielordner."""
+    _run([str(Path(dsftool).resolve()), "--dsf2text", str(dsf_path), str(text_path)], text_path.parent)
+    return text_path.read_text(encoding="utf-8", errors="surrogateescape")

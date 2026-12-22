@@ -126,6 +126,20 @@ def replaced_by_imports(buildings: list[Building], rings: list[list]) -> set[str
     return hit
 
 
+def import_rings(imports: list[dict], cache_dir: Path) -> list[list]:
+    """Grundflächen der aktiven importierten Gebäude, die anderes an dieser Stelle ersetzen."""
+    rings = []
+    for entry in imports or []:
+        if not entry.get("enabled", True) or not entry.get("replace_generated", True):
+            continue
+        data = load_import_data(entry, cache_dir)
+        for k, o in enumerate((data or {}).get("objects") or []):
+            ed = object_edit(entry, f"o:{k}")
+            if o.get("building") and ed.get("state") not in ("excluded", "replaced"):
+                rings.append(_moved(o, ed)[3])
+    return rings
+
+
 def apply_imports(buildings: list[Building], imports: list[dict], cache_dir: Path, log=print,
                   user_map: dict | None = None, names: dict | None = None, objects: list[str] | None = None,
                   xp12=None) -> tuple[list[Building], list[Building], set[str], list[tuple[dict, Path]]]:
@@ -133,7 +147,6 @@ def apply_imports(buildings: list[Building], imports: list[dict], cache_dir: Pat
 
     Mit objects (X-Plane-Library-Objekte) werden auch zugeordnete MSFS-Bibliotheksobjekte gesetzt."""
     extra: list[Building] = []
-    replace_rings: list[list] = []
     dirs = []
     for entry in imports or []:
         if not entry.get("enabled", True):
@@ -150,11 +163,7 @@ def apply_imports(buildings: list[Building], imports: list[dict], cache_dir: Pat
                 log(f"{entry.get('title')}: {len(lib_b)} MSFS-Bibliotheksobjekte als X-Plane-Objekte gesetzt, "
                     f"{open_} ohne Zuordnung.")
         dirs.append((entry, Path(entry["dir"])))
-        if entry.get("replace_generated", True):
-            for k, o in enumerate(data["objects"]):
-                ed = object_edit(entry, f"o:{k}")
-                if o.get("building") and ed.get("state") not in ("excluded", "replaced"):
-                    replace_rings.append(_moved(o, ed)[3])
+    replace_rings = import_rings(imports, cache_dir)
     replaced = replaced_by_imports(buildings, replace_rings) if replace_rings else set()
     return [b for b in buildings if b.osm_id not in replaced], extra, replaced, dirs
 
@@ -172,8 +181,8 @@ def replacement_category(o: dict) -> tuple[str, float]:
     return "commercial", h
 
 
-def copy_imports(dirs: list[tuple[dict, Path]], out: Path) -> None:
-    target_base = out / "imports"
+def copy_imports(dirs: list[tuple[dict, Path]], out: Path, folder: str = "imports") -> None:
+    target_base = out / folder
     if target_base.is_dir():
         shutil.rmtree(target_base)
     for entry, d in dirs:

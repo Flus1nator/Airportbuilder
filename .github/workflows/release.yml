@@ -65,6 +65,28 @@ jobs:
           mkdir -p dist/Airportbuilder/tools
           cp tools/README.txt dist/Airportbuilder/tools/
           cp README.md dist/Airportbuilder/
+      - name: Selbst-Update mit der fertigen exe prüfen
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse dist/Airportbuilder alt
+          Remove-Item alt/README.md
+          Set-Content alt/tools/DSFTool.exe "bleibt"
+          $app = (Resolve-Path alt).Path
+          $old = Start-Process "$app\Airportbuilder.exe" -PassThru
+          Start-Sleep 8
+          if ($old.HasExited) { throw "Programm startet nicht" }
+          $up = Start-Process (Resolve-Path dist/Airportbuilder/Airportbuilder.exe).Path -ArgumentList "--finish-update", "`"$app`"", $old.Id -PassThru
+          $null = $up.Handle
+          Start-Sleep 3
+          if (Test-Path alt/README.md) { throw "Update hat nicht auf das Programmende gewartet" }
+          Stop-Process -Id $old.Id
+          if (-not $up.WaitForExit(120000)) { throw "Update hängt" }
+          if ($up.ExitCode -ne 0) { throw "Update fehlgeschlagen ($($up.ExitCode))" }
+          if (-not (Test-Path alt/README.md)) { throw "Dateien wurden nicht ausgetauscht" }
+          if ((Get-Content alt/tools/DSFTool.exe) -ne "bleibt") { throw "DSFTool ging verloren" }
+          Start-Sleep 5
+          if (-not (Get-Process Airportbuilder -ErrorAction SilentlyContinue)) { throw "Kein Neustart nach dem Update" }
+          Get-Process Airportbuilder | Stop-Process -Force
       - name: ZIP packen
         shell: pwsh
         run: Compress-Archive -Path dist/Airportbuilder -DestinationPath "Airportbuilder-${{ needs.prepare.outputs.version }}-windows.zip"

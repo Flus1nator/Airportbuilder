@@ -9,12 +9,14 @@ from pathlib import Path
 from typing import Callable
 
 from . import __version__
+from . import custompack
+from .base import BaseScenery, Resolution, custom_packs, load_base, resolve
 from .aptdat import Airport, extract_airport, global_apt_dat, write_apt_dat
 from .buildings import Building
 from .dsf import compile_dsf, dsf_text, find_dsftool, group_by_tile, tile_relpath
 from .facades import choose_facade, place
 from .geo import expand_bbox
-from .imports import apply_imports, copy_imports
+from .imports import apply_imports, copy_imports, import_rings
 from .layout import apply_edits
 from .library import FacadeLibrary, load_library
 from .project import Project, collect_buildings
@@ -111,6 +113,32 @@ def assign_facades(buildings: list[Building], lib: FacadeLibrary) -> None:
         place(b, lib)
 
 
+@dataclass
+class Prepared:
+    """Alles, was gebaut bzw. in der Vorschau gezeigt wird."""
+    buildings: list[Building]                       # erzeugte Gebäude
+    imported: list[Building]
+    replaced: set[str]                              # erzeugte Gebäude unter importierten Modellen
+    import_dirs: list[tuple[dict, Path]]
+    base: BaseScenery | None
+    resolution: Resolution
+    upgraded: list[str] = field(default_factory=list)
+
+
+def prepare(project: Project, root: Path, lib: FacadeLibrary, airport: Airport, log: Log = lambda m: None) -> Prepared:
+    """Gebäude, Importe und Ausgangsszenerie zusammenführen (gleich für Vorschau und Bauen)."""
+    buildings = [b for b in (pb.to_building() for pb in project.buildings if not pb.excluded) if b]
+    buildings, imported, replaced, dirs = apply_imports(buildings, project.imports, default_cache_dir(), log,
+                                                        **library_mapping_args(lib))
+    base = load_base(root, airport, project.base, lib, log)
+    res = resolve(base, project.base, buildings, {pb.id: pb.source for pb in project.buildings},
+                  import_rings(project.imports, default_cache_dir()) if base else None)
+    buildings = res.generated
+    upgraded = upgrade_references(buildings, lib)
+    assign_facades(buildings, lib)
+    return Prepared(buildings, imported, replaced, dirs, base, res, upgraded)
+
+
 def build_project(project: Project, xplane_root: Path, output_dir: Path | None = None,
                   dsftool: Path | None = None, exclude_autogen: bool = True,
                   mapping_file: Path | None = None, airport: Airport | None = None,
@@ -119,39 +147,62 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
     airport = airport or load_airport(root, project.icao)
     edited = apply_edits(airport, project.layout_edits)
 
-    buildings = [b for b in (pb.to_building() for pb in project.buildings if not pb.excluded) if b]
     lib = load_library(root, mapping_file)
-    buildings, imported, replaced, import_dirs = apply_imports(
-        buildings, project.imports, default_cache_dir(), log, **library_mapping_args(lib))
+    prep = prepare(project, root, lib, airport, log)
+    buildings, imported, base = prep.buildings, prep.imported, prep.base
     if imported:
-        log(f"{len(imported)} importierte Objekte, {len(replaced)} erzeugte Gebäude dadurch ersetzt.")
+        log(f"{len(imported)} importierte Objekte, {len(prep.replaced)} erzeugte Gebäude dadurch ersetzt.")
     warnings: list[str] = []
-    upgraded = upgrade_references(buildings, lib)
+    upgraded = prep.upgraded
+    if base and base.problems:
+        # Lieber nicht bauen, als dem Airport unbemerkt Gebäude zu nehmen
+        raise ValueError("Ausgangsszenerie nicht lesbar: " + "; ".join(base.problems))
+    if base:
+        n = sum(1 for k, why in prep.resolution.dropped.items() if why in ("alternative", "entfernt")
+                and k in prep.resolution.links)
+        log(f"{base.title}: {n} Gebäude ausgetauscht oder entfernt, "
+            f"{sum(b.building for b in prep.resolution.kept)} bleiben.")
     if upgraded:
         log(f"{len(upgraded)} veraltete X-Plane-Pfade auf XP12 umgestellt: " + ", ".join(upgraded[:5]))
     if not lib.facades:
         warnings.append("Keine Laminar-Facades gefunden (Resources/default scenery/*/library.txt).")
-    assign_facades(buildings, lib)
     missing = [b for b in buildings if not (b.facade or b.obj)]
     if missing:
         warnings.append(f"{len(missing)} Gebäude ohne passende Facade übersprungen.")
 
     out = Path(output_dir) if output_dir else default_output_dir(root, project.icao)
+    if base and base.kind == "custom":
+        return _build_into_pack(prep, out, edited, project, dsftool, root, warnings, log)
+    active = [p["name"] for p in custom_packs(root, project.icao) if p["enabled"]]
+    if active and project.base:
+        warnings.append(f"In Custom Scenery ist noch „{active[0]}“ für {project.icao} aktiv. Beide Pakete "
+                        "zusammen zeigen Gebäude doppelt: eines in X-Plane deaktivieren oder das Paket als "
+                        "Ausgangsszenerie wählen.")
     out.mkdir(parents=True, exist_ok=True)
     write_apt_dat(edited, out / "Earth nav data" / "apt.dat")
     log(f"apt.dat geschrieben: {out / 'Earth nav data' / 'apt.dat'}")
 
-    copy_imports(import_dirs, out)
+    copy_imports(prep.import_dirs, out)
     result = BuildResult(output_dir=out, airport=edited, buildings=buildings, warnings=warnings)
     result.imported = imported
+    custompack.switch_own_package(out, True)
     tiles, crossing = group_by_tile(b for b in buildings + imported if b.facade or b.obj)
     if crossing:
         warnings.append(f"{len(crossing)} Gebäude liegen auf einer Kachelgrenze und wurden übersprungen.")
 
+    # Standard-Szenerie: eine eigene apt.dat schaltet deren 3D-Gebäude in X-Plane ab. Alles, was
+    # bleiben soll, wird deshalb unverändert mit in die eigene DSF geschrieben.
+    kept: dict = {}
+    for item in prep.resolution.kept:
+        kept.setdefault(item.tile, []).append(item)
+    for tile in kept:
+        tiles.setdefault(tile, [])
+
     excl_bbox = None
-    if exclude_autogen and (buildings or imported):
-        lats = [p[1] for b in buildings + imported for p in b.ring]
-        lons = [p[0] for b in buildings + imported for p in b.ring]
+    rings = [b.ring for b in buildings + imported] + [b.ring for b in prep.resolution.kept if b.building]
+    if exclude_autogen and rings:
+        lats = [p[1] for r in rings for p in r]
+        lons = [p[0] for r in rings for p in r]
         excl_bbox = expand_bbox(lats, lons, 30.0)
 
     tool = find_dsftool(dsftool, root)
@@ -169,7 +220,7 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
     for tile, blist in sorted(tiles.items()):
         txt = text_dir / f"{tile_relpath(tile).stem}.txt"
         txt.parent.mkdir(parents=True, exist_ok=True)
-        txt.write_text(dsf_text(tile, blist, excl_bbox), encoding="utf-8", newline="\n")
+        txt.write_text(dsf_text(tile, blist, excl_bbox, items=[k.item for k in kept.get(tile, [])]), encoding="utf-8", newline="\n")
         result.dsf_text_files.append(txt)
         if tool:
             dsf_path = out / tile_relpath(tile)
@@ -177,11 +228,45 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
             result.dsf_files.append(dsf_path)
             log(f"DSF kompiliert: {dsf_path}")
     result.compiled = bool(tool) and len(result.dsf_files) == len(tiles)
-    _write_report(result, lib, project.sources)
+    _write_report(result, lib, project.sources, base, len(prep.resolution.kept))
     for wmsg in warnings:
         log("WARNUNG: " + wmsg)
     log(f"Fertig: {out}  ({len(buildings)} Gebäude, {len(imported)} importierte Objekte)")
     return result
+
+
+def _build_into_pack(prep: Prepared, own: Path, airport: Airport, project: Project, dsftool: Path | None,
+                     root: Path, warnings: list[str], log: Log) -> BuildResult:
+    """Ausgewählte Gebäude direkt im vorhandenen Custom-Scenery-Paket austauschen."""
+    folder = prep.base.folder
+    tool = find_dsftool(dsftool, root)
+    if tool is None:
+        raise ValueError("Zum Austauschen von Gebäuden in einem Custom-Scenery-Paket wird DSFTool gebraucht "
+                         "(kostenlos bei Laminar: developer.x-plane.com/tools/xptools). Das Paket wurde nicht "
+                         "verändert.")
+    for b in prep.imported:                         # eigener Ordnername, um nichts im Paket zu überschreiben
+        if b.obj and b.obj.startswith("imports/"):
+            b.obj = custompack.IMPORTS + b.obj[len("imports"):]
+    add, crossing = group_by_tile(b for b in prep.buildings + prep.imported if b.facade or b.obj)
+    if crossing:
+        warnings.append(f"{len(crossing)} Gebäude liegen auf einer Kachelgrenze und wurden übersprungen.")
+    keys = set(prep.resolution.dropped)
+    drop = [b for b in prep.base.items if b.key in keys]
+    copy_imports(prep.import_dirs, folder, custompack.IMPORTS)
+    files = custompack.apply(folder, tool, airport.icao, drop, add)
+    if custompack.switch_own_package(own, False):
+        warnings.append(f"Das eigene Paket „{own.name}“ wurde abgeschaltet, damit nichts doppelt steht. "
+                        "Beim Bauen mit einer anderen Ausgangsszenerie wird es wieder aktiv.")
+    e = project.layout_edits
+    if e.get("runways") or e.get("points") or e.get("added"):
+        warnings.append(f"Änderungen an der Beleuchtung werden hier nicht übernommen: es gilt die apt.dat von "
+                        f"„{folder.name}“.")
+    for w in warnings:
+        log("WARNUNG: " + w)
+    log(f"Fertig: {folder}  ({len(drop)} Elemente entfernt, {len(prep.buildings)} Gebäude eingesetzt). "
+        f"Das Original liegt in {custompack.BACKUP}.")
+    return BuildResult(output_dir=folder, airport=airport, buildings=prep.buildings, dsf_files=files,
+                       compiled=True, warnings=warnings, imported=prep.imported)
 
 
 def build(opts: BuildOptions, log: Log = print) -> BuildResult:
@@ -198,7 +283,8 @@ def build(opts: BuildOptions, log: Log = print) -> BuildResult:
                          opts.mapping_file, airport, log)
 
 
-def _write_report(result: BuildResult, lib: FacadeLibrary, sources: list[str]) -> None:
+def _write_report(result: BuildResult, lib: FacadeLibrary, sources: list[str],
+                  base: BaseScenery | None = None, kept: int = 0) -> None:
     out = result.output_dir
     report = {
         "generator": f"Airportbuilder {__version__}",
@@ -208,6 +294,8 @@ def _write_report(result: BuildResult, lib: FacadeLibrary, sources: list[str]) -
         "sources": sources,
         "facades_available": len(lib.facades),
         "imported_objects": len(result.imported),
+        "base_scenery": base.title if base else "",
+        "base_kept": kept,
         "warnings": result.warnings,
         "buildings": [
             {"id": b.osm_id, "name": b.name, "category": b.category, "height_m": b.height_m,

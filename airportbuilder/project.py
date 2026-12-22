@@ -64,6 +64,9 @@ class Project:
     sources: list[str] = field(default_factory=list)
     version: int = 1
     imports: list[dict[str, Any]] = field(default_factory=list)   # umgewandelte Fremd-Szenerien
+    # Ausgangsszenerie (siehe base.py): {"kind": "none"|"default"|"custom", "pack": Ordnername,
+    # "fill_gaps": bool, "choices": {Schlüssel: "alt"|"removed"}}; leer = noch nicht gewählt
+    base: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -75,7 +78,7 @@ class Project:
         return cls(icao=data["icao"], buildings=blds,
                    layout_edits=data.get("layout_edits") or {"runways": {}, "points": [], "added": []},
                    sources=data.get("sources", []), version=data.get("version", 1),
-                   imports=dedupe_imports(data.get("imports") or []))
+                   imports=dedupe_imports(data.get("imports") or []), base=data.get("base") or {})
 
 
 def _import_keys(e: dict) -> set:

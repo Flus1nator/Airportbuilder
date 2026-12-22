@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import io
+import math
 import re
 import threading
 from pathlib import Path
 
+from .base import BaseItem, BaseScenery, Resolution, dims_text, flat_winding
 from .buildings import Building
 from .geo import to_local
 from .imports import imports_base
@@ -62,6 +64,13 @@ class MeshStore:
         self.textures = textures
         self.facades: dict[Path, Facade | None] = {}
         self.objs: dict[str, dict] = {}
+        self.base_files: dict[str, Path] = {}      # Modelle der Ausgangsszenerie
+
+    def register(self, p: Path) -> str:
+        """Verweis auf eine Modelldatei der Ausgangsszenerie (nur diese liefert /api/mesh aus)."""
+        ref = "base/" + hashlib.sha1(str(p).encode()).hexdigest()[:16]
+        self.base_files[ref] = p
+        return ref
 
     def facade(self, p: Path) -> Facade | None:
         if p not in self.facades:
@@ -79,6 +88,8 @@ class MeshStore:
                 if f.is_file():
                     return f
             return None
+        if ref in self.base_files:
+            return self.base_files[ref]
         if lib is not None:
             for p in lib.real_paths.get(ref) or []:
                 if Path(p).is_file():
@@ -127,7 +138,8 @@ def building_scene(buildings: list[Building], imported: list[Building], lib: Fac
         if b.obj:
             x, y = to_local([b.pos or b.center], origin)[0]
             objs.append({"id": sel, "kind": "generated", "ref": b.obj, "x": round(x, 2), "z": round(-y, 2),
-                         "heading": b.heading_deg, "name": b.name})
+                         "heading": b.heading_deg, "name": b.name, "category": b.category,
+                         "dims": dims_text(b.ring, b.height_m)})
             continue
         if not b.facade:
             continue
@@ -143,6 +155,7 @@ def building_scene(buildings: list[Building], imported: list[Building], lib: Fac
         blds.append({"id": sel, "name": b.name, "category": b.category, "facade": b.facade,
                      "color": COLORS.get(b.category, COLORS["generic"]), "fallback": fallback,
                      "height": b.model_height_m or b.height_m,
+                     "dims": dims_text(b.ring, b.model_height_m or b.height_m),
                      "meshes": [m.to_json(store.textures.key) for m in meshes]})
     for b in imported:
         x, y = to_local([b.pos or b.center], origin)[0]
@@ -152,3 +165,85 @@ def building_scene(buildings: list[Building], imported: list[Building], lib: Fac
         objs.append({"id": sel, "kind": "library" if m and m.group(2) else "import", "ref": b.obj,
                      "x": round(x, 2), "z": round(-y, 2), "heading": b.heading_deg, "name": b.name})
     return {"buildings": blds, "objects": objs}
+
+
+def base_scene(base: BaseScenery, res: Resolution, store: MeshStore, origin: tuple[float, float],
+               describe: dict[str, str]) -> list[dict]:
+    """Stehen bleibende Gebäude und Objekte der Ausgangsszenerie für die 3D-Vorschau.
+
+    describe: Kurzbeschreibung je erzeugtem Gebäude (für den Vergleich)."""
+    out = []
+    for b in res.kept:
+        if not b.visible:
+            continue
+        meshes, parts = _base_geometry(b, base, store, origin)
+        if not meshes and not parts:
+            if len(b.ring) < 3 or not b.building:
+                continue
+            meshes = [box_mesh(_local(b.ring, origin), b.height)]
+            fallback = True
+        else:
+            fallback = False
+        alts = [g for g in res.links.get(b.key) or []]
+        out.append({"id": "base:" + b.key, "key": b.key, "building": b.building, "name": b.name,
+                    "path": b.item.path, "fallback": fallback,
+                    "dims": dims_text(b.ring, b.height) if len(b.ring) >= 3 else "",
+                    "alternatives": [{"id": g, "text": describe.get(g, "")} for g in alts],
+                    "parts": parts, "meshes": [m.to_json(store.textures.key) for m in meshes]})
+    return out
+
+
+def _base_geometry(b: BaseItem, base: BaseScenery, store: MeshStore,
+                   origin: tuple[float, float]) -> tuple[list[Mesh], list[dict]]:
+    assets, it = base.assets, b.item
+    real = assets.resolve(it.path)
+    if real is None:
+        return [], []
+    if it.path.lower().endswith(".fac"):
+        fac = store.facade(real)
+        if fac is None:
+            return [], []
+        pts, kinds = flat_winding(it.windings[0], fac.ring)
+        return facade_meshes(fac, [_local(pts, origin)], it.param or b.height, [kinds]), []
+    x0, y0 = to_local([(it.lon, it.lat)], origin)[0]
+    ground = 0.0
+    if it.elevation is not None and not it.path.lower().endswith(".agp"):
+        ground = it.elevation if it.agl else it.elevation - base.elevation_m
+        if not -5 < ground < 300:       # unplausibel (Gelände liegt anders als die Platzhöhe)
+            ground = 0.0
+
+    def part(p: Path, x: float, y: float, up: float, heading: float) -> dict:
+        return {"ref": store.register(p), "x": round(x, 2), "y": round(up, 2), "z": round(-y, 2),
+                "heading": round(heading % 360, 2)}
+
+    if not it.path.lower().endswith(".agp"):
+        return [], [part(real, x0, y0, ground, it.heading)]
+    agp = assets.agp(real)
+    if agp is None:
+        return [], []
+    h = math.radians(it.heading)
+    c, s = math.cos(h), math.sin(h)
+
+    def world(x: float, y: float) -> tuple[float, float]:
+        return x0 + x * c + y * s, y0 - x * s + y * c
+
+    agl = it.elevation if it.agl else None
+    parts, meshes = [], []
+    for o in agp.objects:
+        p = assets.resolve(o.path, real.parent)
+        if p is not None:
+            parts.append(part(p, *world(o.x, o.y), o.lift(agl), it.heading + o.heading))
+    for path, height, pts, kinds in agp.facades:
+        p = assets.resolve(path, real.parent)
+        fac = store.facade(p) if p else None
+        if fac is not None:
+            meshes += facade_meshes(fac, [[world(*q) for q in pts]], height, [kinds])
+    if len(agp.tile) >= 3:
+        m = Mesh(texture=agp.texture)
+        for x, y, u, v in agp.tile:
+            e, n = world(x, y)
+            m.add_vertex(e, 0.04, -n, u, v)
+        for i in range(1, len(agp.tile) - 1):
+            m.idx += [0, i, i + 1]
+        meshes.append(m)
+    return meshes, parts

@@ -15,14 +15,16 @@ from typing import Any
 
 from . import __version__
 from .aptdat import Airport
-from .builder import (assign_facades, build_project, default_cache_dir, default_output_dir, library_mapping_args,
-                      load_airport, upgrade_references)
+from . import custompack
+from .base import auto_base, connected, dims_text, pack_folder
+from .base import sources as list_sources
+from .builder import Prepared, build_project, default_cache_dir, default_output_dir, load_airport, prepare
 from .facades import choose_facade, placement_preview
 from .geo import expand_bbox, oriented_dims
 from .geo import centroid, point_in_ring
-from .imports import apply_imports, load_import_data, new_import, object_edit, replacement_category
+from .imports import load_import_data, new_import, object_edit, replacement_category
 from . import objmap
-from .scene import MeshStore, TextureStore, building_scene
+from .scene import MeshStore, TextureStore, base_scene, building_scene
 from .imagery import dds_to_jpeg, find_textures, texture_preview
 from .layout import parse_layout, suggest_lighting
 from .library import FacadeLibrary, load_library
@@ -83,13 +85,15 @@ class AppState:
 # ------------------------------------------------------------------ API-Funktionen
 
 def api_state(st: AppState, _: dict) -> dict:
-    return {"version": __version__, "settings": st.settings, "browser_mode": st.browser_mode,
+    from .update import leftovers
+    return {"version": __version__, "update_result": leftovers(), "settings": st.settings, "browser_mode": st.browser_mode,
             "detected_roots": [str(p) for p in detect_xplane_roots()],
             "categories": CATEGORY_LABELS, "default_heights": DEFAULT_HEIGHTS}
 
 
 def api_settings(st: AppState, body: dict) -> dict:
-    for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome"):
+    for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
+              "check_updates"):
         if k in body:
             st.settings[k] = body[k]
     save_settings(st.settings)
@@ -112,8 +116,14 @@ def api_open(st: AppState, body: dict) -> dict:
             log=st.log)
         old = load_project(icao)
         project = Project(icao=icao, buildings=blds, sources=sources,
-                          layout_edits=old.layout_edits if old else {"runways": {}, "points": [], "added": []})
+                          layout_edits=old.layout_edits if old else {"runways": {}, "points": [], "added": []},
+                          base=old.base if old else {})
         save_project(project)
+    base_sources = list_sources(st.root, icao)
+    known = {(s["kind"], s["pack"]) for s in base_sources}
+    if (project.base.get("kind"), project.base.get("pack") or "") not in known:
+        # neu, aus einer älteren Version oder das Paket gibt es nicht mehr
+        project.base = {**auto_base(st.root, icao), "choices": project.base.get("choices") or {}}
     layout = parse_layout(ap)
     pts = ap.coordinates()
     bbox = expand_bbox([p[0] for p in pts], [p[1] for p in pts], 1500)
@@ -126,7 +136,7 @@ def api_open(st: AppState, body: dict) -> dict:
     except OSError as ex:
         st.log(f"Luftbilder nicht lesbar: {ex}")
     st.log(f"{len(project.buildings)} Gebäude, {len(ortho)} Luftbild-Kacheln")
-    return {"layout": layout, "project": project.to_json(), "ortho": ortho}
+    return {"layout": layout, "project": project.to_json(), "ortho": ortho, "base_sources": base_sources}
 
 
 def api_save(st: AppState, body: dict) -> dict:
@@ -157,19 +167,30 @@ def api_facades(st: AppState, body: dict) -> dict:
 def api_placement(st: AppState, body: dict) -> dict:
     """Was X-Plane aus den Gebäuden des Projekts tatsächlich baut (Facade, Form, Höhe)."""
     project = Project.from_json(body["project"])
-    buildings, _, replaced, _ = _prepared(st, project)
-    return {"items": placement_preview(buildings, st.library()), "replaced": sorted(replaced)}
+    p = _prepared(st, project)
+    res = p.resolution
+    return {"items": placement_preview(p.buildings, st.library()), "replaced": sorted(p.replaced),
+            "base": _base_info(st, project, p),
+            # erzeugte Gebäude, an deren Stelle das Original stehen bleibt bzw. die es ersetzen
+            "base_hidden": sorted(res.hidden), "base_replaces": res.replaces}
 
 
-def _prepared(st: AppState, project: Project):
-    """Gebäude und Importe genau so vorbereiten wie beim Bauen."""
-    lib = st.library()
-    buildings = [b for b in (pb.to_building() for pb in project.buildings if not pb.excluded) if b]
-    buildings, imported, replaced, dirs = apply_imports(buildings, project.imports, default_cache_dir(),
-                                                        lambda m: None, **library_mapping_args(lib))
-    upgrade_references(buildings, lib)
-    assign_facades(buildings, lib)
-    return buildings, imported, replaced, dirs
+def _prepared(st: AppState, project: Project) -> Prepared:
+    """Gebäude, Importe und Ausgangsszenerie genau so vorbereiten wie beim Bauen."""
+    return prepare(project, st.root, st.library(), st.airport(project.icao))
+
+
+def _base_info(st: AppState, project: Project, p: Prepared) -> dict:
+    """Kurzfassung der Ausgangsszenerie für Seitenleiste und 3D-Vorschau."""
+    if p.base is None:
+        return {"kind": "none"}
+    ids = {b.key for b in p.base.items if b.building}
+    dropped = [k for k in ids if p.resolution.dropped.get(k) in ("alternative", "entfernt")]
+    return {"kind": p.base.kind, "title": p.base.title, "buildings": len(ids),
+            "others": sum(b.visible for b in p.base.items) - len(ids),
+            "matched": sum(1 for v in p.resolution.links.values() if v), "exchanged": len(dropped),
+            "problems": p.base.problems,
+            "modified": p.base.kind == "custom" and custompack.is_modified(p.base.folder)}
 
 
 def api_scene(st: AppState, body: dict) -> dict:
@@ -177,10 +198,96 @@ def api_scene(st: AppState, body: dict) -> dict:
     project = Project.from_json(body["project"])
     ap = st.airport(project.icao)
     lat0, lon0 = ap.reference_point()
-    buildings, imported, _, _ = _prepared(st, project)
-    sc = building_scene(buildings, imported, st.library(), st.meshes, (lon0, lat0))
+    p = _prepared(st, project)
+    sc = building_scene(p.buildings, p.imported, st.library(), st.meshes, (lon0, lat0))
     sc["origin"] = [lon0, lat0]
+    sc["base"], sc["base_info"] = [], _base_info(st, project, p)
+    sc["base_replaces"], sc["removed"] = p.resolution.replaces, []
+    if p.base is not None:
+        text = {pb.id: f"{pb.name or CATEGORY_LABELS.get(pb.category, pb.category)}, "
+                       + dims_text([tuple(q) for q in pb.ring], pb.height_m) for pb in project.buildings}
+        sc["base"] = base_scene(p.base, p.resolution, st.meshes, (lon0, lat0), text)
+        names = {b.key: b.name for b in p.base.items}
+        sc["removed"] = [{"key": k, "name": names[k]} for k, c in (project.base.get("choices") or {}).items()
+                         if c == "removed" and k in names]
     return sc
+
+
+def api_base_choice(st: AppState, body: dict) -> dict:
+    """Ein Gebäude der Ausgangsszenerie austauschen, entfernen oder zurückholen.
+
+    action: "alt" (erzeugtes Gebäude statt des Originals), "original", "removed", oder für alle
+    Gebäude "all_alt" / "all_original" / "restore_removed". Statt key geht auch building_id (erzeugtes Gebäude).
+    Antwort: neue choices, ggf. ein neu angelegtes Gebäude und IDs, die wieder gebaut werden sollen."""
+    project = Project.from_json(body["project"])
+    action = body.get("action")
+    choices = dict(project.base.get("choices") or {})
+    p = _prepared(st, project)
+    if p.base is None:
+        raise ValueError("Es ist keine Ausgangsszenerie gewählt.")
+    links = p.resolution.links
+    if action == "all_original":
+        return {"choices": {}, "building": None, "include": [], "select": None}
+    if action == "all_alt":
+        for key, gids in links.items():
+            if gids and choices.get(key) != "removed":
+                choices[key] = "alt"
+        return {"choices": choices, "building": None, "include": [], "select": None}
+    if action == "restore_removed":
+        return {"choices": {k: c for k, c in choices.items() if c != "removed"}, "building": None, "include": [],
+                "select": None}
+    gid = body.get("building_id")
+    if gid:
+        keys = [k for k, gids in links.items() if gid in gids]
+    else:
+        keys = [body.get("key")]
+    items = [b for b in p.base.items if b.key in keys]
+    if not items:
+        raise ValueError("Das Gebäude gibt es in der Ausgangsszenerie nicht (mehr).")
+    if action == "original":
+        for k in keys:
+            choices.pop(k, None)
+        trial = Project.from_json({**body["project"], "base": {**project.base, "choices": choices}})
+        if gid and gid not in _prepared(st, trial).resolution.hidden:
+            # steht nur da, weil Nachbarn getauscht wurden: diese mit zurücknehmen
+            for k in connected(p.resolution, keys):
+                if choices.get(k) == "alt":
+                    del choices[k]
+        return {"choices": choices, "building": None, "include": [], "select": "base:" + items[0].key}
+    if action == "removed":
+        for b in items:
+            choices[b.key] = "removed"
+        return {"choices": choices, "building": None, "include": [], "select": None}
+    if action != "alt":
+        raise ValueError("Unbekannte Aktion.")
+    if not any(b.building for b in items):
+        raise ValueError("Für dieses Objekt gibt es kein erzeugtes Gebäude.")
+    for b in items:
+        choices[b.key] = "alt"
+    found = [g for b in items for g in links.get(b.key) or []]
+    if gid or found:
+        return {"choices": choices, "building": None, "include": [], "select": gid or found[0]}
+    # Vom Nutzer weggelassenes Gebäude an dieser Stelle wieder aufnehmen
+    ring = items[0].ring
+    include = [pb.id for pb in project.buildings if pb.excluded and len(pb.ring) >= 3
+               and point_in_ring(centroid([tuple(q) for q in pb.ring]), ring)]
+    if include:
+        return {"choices": choices, "building": None, "include": include, "select": include[0]}
+    # Weder amtliche Daten noch OSM kennen das Gebäude: aus dem Grundriss des Originals anlegen
+    cat, h = replacement_category({"name": items[0].item.path, "ring": ring,
+                                   "height_m": items[0].height})
+    pb = ProjectBuilding(id="base:" + items[0].key, ring=[list(q) for q in ring], category=cat, height_m=round(h, 1),
+                         source="base", name=items[0].name, height_source="base")
+    return {"choices": choices, "building": pb.__dict__, "include": [], "select": pb.id}
+
+
+def api_base_restore(st: AppState, body: dict) -> dict:
+    """Von uns geändertes Custom-Scenery-Paket in den Originalzustand zurückversetzen."""
+    folder = pack_folder(st.root, body["icao"], body["pack"])
+    done = custompack.restore(folder)
+    if done:
+        st.log(f"„{folder.name}“ ist wieder im Originalzustand.")
+    return {"restored": done}
 
 
 def _import_objects(data: dict) -> list[dict]:
@@ -344,6 +451,30 @@ def api_open_url(st: AppState, body: dict) -> dict:
     return {"opened": url}
 
 
+def api_update_check(st: AppState, body: dict) -> dict:
+    """Gibt es auf GitHub eine neuere Version?"""
+    from . import update
+    return update.check()
+
+
+def api_update_install(st: AppState, body: dict) -> dict:
+    """Neue Version laden, einspielen und neu starten."""
+    from . import update
+    st.log_lines.clear()
+    last = [-1]
+
+    def progress(done: int, size: int) -> None:
+        pct = done * 100 // size if size else 0
+        if pct // 10 != last[0]:
+            last[0] = pct // 10
+            st.log(f"  {pct} % von {size / 1e6:.0f} MB")
+
+    res = update.install(progress, st.log)
+    # Antwort noch ausliefern, dann beenden: das neue Programm wartet darauf
+    threading.Timer(1.0, st.quit_event.set).start()
+    return res
+
+
 def api_quit(st: AppState, body: dict) -> dict:
     """Programm beenden (nur im Browser-Modus nötig; das eigene Fenster schließt man einfach)."""
     st.quit_event.set()
@@ -357,7 +488,9 @@ POST_ROUTES = {
     "/api/import": api_import, "/api/import_data": api_import_data,
     "/api/import_replace": api_import_replace, "/api/libmap": api_libmap, "/api/libobjects": api_libobjects,
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
-    "/api/scenery_search": api_scenery_search, "/api/quit": api_quit, "/api/open_url": api_open_url,
+    "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
+    "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
+    "/api/update_check": api_update_check, "/api/update_install": api_update_install, "/api/open_url": api_open_url,
 }
 
 

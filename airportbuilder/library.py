@@ -191,7 +191,9 @@ def scan_xplane_library(xplane_root: os.PathLike | str, ext: str = ".fac") -> li
 def load_library(xplane_root: os.PathLike | str, mapping_file: os.PathLike | str | None = None) -> FacadeLibrary:
     dep: set[str] = set()
     facs, objs = _scan(xplane_root, ".fac", dep), _scan(xplane_root, ".obj", dep)
-    lib = FacadeLibrary(facades=sorted(facs), objects=sorted(objs), real_paths={**facs, **objs}, deprecated=dep)
+    agps = _scan(xplane_root, ".agp")      # nur für die Vorschau der Standard-Szenerie
+    lib = FacadeLibrary(facades=sorted(facs), objects=sorted(objs), real_paths={**facs, **objs, **agps},
+                        deprecated=dep)
     if mapping_file and Path(mapping_file).is_file():
         data = json.loads(Path(mapping_file).read_text(encoding="utf-8"))
         lib.overrides = {k: (v if isinstance(v, list) else [v]) for k, v in data.items()}

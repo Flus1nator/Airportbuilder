@@ -176,10 +176,12 @@ async function refreshXpPreview() {
     const d = await api("/api/placement", { project: S.project });
     S.xp = d.items || {};
     S.replaced = new Set(d.replaced || []);
+    S.baseHidden = new Set(d.base_hidden || []); S.baseReplaces = d.base_replaces || {};
+    renderBase(d.base);
     xpGroup.clearLayers();
     for (const b of S.project.buildings) {
       const lyr = S.bLayers.get(b.id);
-      if (lyr && S.replaced.has(b.id)) lyr.setStyle({ dashArray: "2 4", fillOpacity: 0.05 });
+      if (lyr && (S.replaced.has(b.id) || S.baseHidden.has(b.id))) lyr.setStyle({ dashArray: "2 4", fillOpacity: 0.05 });
       else if (lyr) lyr.setStyle(bStyle(b, b.id === S.selected));
     }
     for (const [id, it] of Object.entries(S.xp)) {
@@ -196,10 +198,73 @@ function showXpNote() {
   if (!el) return;
   const b = findB(S.selected);
   const it = b && S.xp ? S.xp[b.id] : null;
+  const hidden = b && !b.excluded && S.baseHidden && S.baseHidden.has(b.id);
+  const swapped = b && S.baseReplaces && S.baseReplaces[b.id];
+  $("#be-base").classList.toggle("hidden", !(hidden || swapped));
+  $("#be-base").textContent = hidden ? "Als Alternative verwenden" : "Original wieder verwenden";
   el.textContent = b && b.excluded ? "Wird nicht gebaut."
+    : hidden ? "Wird nicht gebaut: hier bleibt die Ausgangsszenerie stehen."
     : (b && S.replaced && S.replaced.has(b.id)) ? "Wird durch ein importiertes Modell ersetzt."
     : (it ? it.note : "");
 }
+
+// ------------------------------------------------------------------ Ausgangsszenerie
+// S.project.base = {kind, pack, fill_gaps, choices}; choices[Schlüssel] = "alt" | "removed"
+function drawBaseSources() {
+  const cur = `${S.project.base.kind}|${S.project.base.pack || ""}`;
+  $("#base-source").innerHTML = S.baseSources.map((s) => {
+    const v = `${s.kind}|${s.pack}`;
+    return `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(s.title)}</option>`;
+  }).join("");
+  $("#base-fill").checked = S.project.base.fill_gaps ?? S.project.base.kind !== "custom";
+  $("#base-card").classList.remove("hidden");
+}
+function baseSummary(i) {
+  if (!i || i.kind === "none") return "";
+  if ((i.problems || []).length) return `Nicht lesbar: ${i.problems.join("; ")}`;
+  if (!i.buildings) return "Für diesen Airport stehen dort keine Gebäude.";
+  return `${i.buildings} Gebäude, für ${i.matched} gibt es ein erzeugtes Gegenstück. ${i.exchanged} ausgetauscht oder entfernt.`;
+}
+function renderBase(info) {
+  const none = !info || info.kind === "none";
+  $("#base-info").textContent = none ? "Es werden nur die erzeugten Gebäude gebaut."
+    : baseSummary(info) + (info.kind === "custom" ? " Beim Bauen wird das Paket selbst geändert, das Original wird gesichert." : "");
+  $("#base-fill").closest("label").classList.toggle("hidden", none);
+  $("#base-3d").classList.toggle("hidden", none);
+  $("#base-restore").classList.toggle("hidden", !(info && info.modified));
+}
+$("#base-source").addEventListener("change", (e) => {
+  const i = e.target.value.indexOf("|");
+  const kind = e.target.value.slice(0, i), pack = e.target.value.slice(i + 1);
+  S.project.base = { ...S.project.base, kind, pack, fill_gaps: kind !== "custom" };
+  drawBaseSources(); setDirty();
+});
+$("#base-fill").addEventListener("change", (e) => { S.project.base.fill_gaps = e.target.checked; setDirty(); });
+$("#base-3d").addEventListener("click", () => open3D(null));
+$("#base-restore").addEventListener("click", async () => {
+  const pack = S.project.base.pack;
+  if (!confirm(`„${pack}“ in den Originalzustand zurücksetzen? Deine Auswahl im Projekt bleibt erhalten.`)) return;
+  await withBusy("Paket wird zurückgesetzt …", () => api("/api/base_restore", { icao: S.project.icao, pack }));
+  refreshXpPreview();
+});
+// Austausch eines Gebäudes; auch aus der 3D-Vorschau aufgerufen
+async function baseChoice(args) {
+  const d = await api("/api/base_choice", { project: S.project, ...args });
+  S.project.base.choices = d.choices;
+  if (d.building && !findB(d.building.id)) { S.project.buildings.push(d.building); addBuildingLayer(d.building); }
+  for (const id of d.include) { const b = findB(id); if (b) b.excluded = false; }
+  renderBuildingList(); setDirty();
+  return d;
+}
+window.AB_baseChoice = baseChoice;
+$("#be-base").addEventListener("click", async () => {
+  const id = S.selected;
+  if (!id) return;
+  try {
+    await baseChoice({ action: S.baseHidden.has(id) ? "alt" : "original", building_id: id });
+    await refreshXpPreview();
+  } catch (err) { alert(err.message); }
+});
 
 // ------------------------------------------------------------------ Import (MSFS)
 // S.importData[id] = {objects, library, types, old_format}; Bearbeitungen in entry.edits:
@@ -589,13 +654,13 @@ function selectBuilding(id, pan = false) {
   lyr.setStyle(bStyle(b, true)); lyr.bringToFront();
   if (pan) map.fitBounds(lyr.getBounds(), { maxZoom: 18, padding: [80, 80] });
   $("#be-title").textContent = b.name || "Gebäude";
-  $("#be-source").textContent = { nrw: "NRW LoD2", osm: "OSM", manual: "eigenes" }[b.source] || b.source;
+  $("#be-source").textContent = { nrw: "NRW LoD2", osm: "OSM", manual: "eigenes", base: "nach Original" }[b.source] || b.source;
   $("#be-name").value = b.name || "";
   $("#be-category").value = b.category;
   $("#be-height").value = b.height_m;
   $("#be-excluded").checked = !!b.excluded;
   const hs = { "nrw-gemessen": "gemessen (NRW)", "nrw-traufe": "Traufhöhe (NRW)", "osm-height": "OSM-Höhe",
-    "osm-levels": "aus Stockwerken (OSM)", schaetzung: "geschätzt", manual: "eigene Angabe" }[b.height_source] || b.height_source;
+    "osm-levels": "aus Stockwerken (OSM)", schaetzung: "geschätzt", manual: "eigene Angabe", base: "vom Original" }[b.height_source] || b.height_source;
   $("#be-info").textContent = `Höhe: ${hs}${b.roof ? " · Dach: " + b.roof : ""}`;
   refreshFacadeChoices(b);
   showXpNote();
@@ -928,7 +993,8 @@ async function openAirport(reload) {
   if (reload && !confirm("Gebäude neu laden? Eigene Gebäude-Änderungen an diesem Airport gehen verloren.")) return;
   const d = await withBusy(`${icao} wird geladen …`, () => api("/api/open", { icao, reload_buildings: !!reload }));
   if (!d) return;
-  S.layout = d.layout; S.project = d.project; S.ortho = d.ortho;
+  S.layout = d.layout; S.project = d.project; S.ortho = d.ortho; S.baseSources = d.base_sources;
+  drawBaseSources();
   selectBuilding(null);
   S.importData = {}; S.impSel = null; S.libType = null; showImportEditor();
   drawOrtho(); drawLayout(); drawBuildings(); renderLighting(); refreshXpPreview(); loadImports();
@@ -1039,12 +1105,14 @@ function fillSettings() {
   $("#set-nrw").checked = s.use_nrw ?? true;
   $("#set-inside").checked = s.only_inside_aerodrome ?? true;
   $("#set-excl").checked = s.exclude_autogen ?? true;
+  $("#set-updates").checked = s.check_updates ?? true;
 }
 $("#btn-settings").addEventListener("click", async () => {
   const d = await api("/api/settings", {
     xplane_root: $("#set-root").value.trim(), dsftool: $("#set-dsftool").value.trim(),
     margin_m: Number($("#set-margin").value) || 400, use_nrw: $("#set-nrw").checked,
     only_inside_aerodrome: $("#set-inside").checked, exclude_autogen: $("#set-excl").checked,
+    check_updates: $("#set-updates").checked,
   });
   S.settings = d.settings;
   $("#set-status").textContent = d.xplane_ok ? "✓ X-Plane-Ordner gefunden, gespeichert." : "✗ Im angegebenen Ordner wurde kein X-Plane 12 gefunden.";
@@ -1054,6 +1122,32 @@ $("#btn-quit").addEventListener("click", async () => {
   if (S.dirty && !confirm("Ungespeicherte Änderungen verwerfen und beenden?")) return;
   await api("/api/quit", {}).catch(() => {});
   document.body.insertAdjacentHTML("beforeend", '<div style="position:fixed;inset:0;z-index:99999;background:#0f1115;color:#ccc;padding:40px;font:16px sans-serif">Airportbuilder wurde beendet. Dieser Tab kann geschlossen werden.</div>');
+});
+
+// ------------------------------------------------------------------ Programm-Update
+async function checkUpdate(manual) {
+  let u;
+  try { u = await api("/api/update_check", {}); }
+  catch (e) { if (manual) alert("Die Suche nach Updates ist fehlgeschlagen: " + e.message); return; }
+  S.update = u;
+  if (!u.newer) { if (manual) alert(`Version ${u.current} ist die neueste.`); return; }
+  $("#update-text").textContent = `Airportbuilder ${u.latest} ist da (installiert: ${u.current}).`;
+  $("#update-install").textContent = u.can_install ? "Jetzt aktualisieren" : "Zum Download ↗";
+  $("#update-bar").classList.remove("hidden");
+}
+$("#btn-update-check").addEventListener("click", () => checkUpdate(true));
+$("#update-later").addEventListener("click", () => $("#update-bar").classList.add("hidden"));
+$("#update-notes").addEventListener("click", () => alert(`Neu in ${S.update.latest}\n\n${S.update.notes || "Keine Angaben."}`));
+$("#update-install").addEventListener("click", async () => {
+  const u = S.update;
+  if (!u.can_install) return openExternal(u.page);
+  if (!confirm(`Version ${u.latest} laden und installieren? Airportbuilder startet danach neu.`
+    + (S.dirty ? " Das offene Projekt wird vorher gespeichert." : ""))) return;
+  const r = await withBusy(`Version ${u.latest} wird geladen …`, async () => {
+    if (S.project && S.dirty) { await api("/api/save", { project: S.project }); setDirty(false); }
+    return api("/api/update_install", {});
+  });
+  if (r) document.body.insertAdjacentHTML("beforeend", `<div class="farewell">Version ${esc(r.version)} wird eingespielt. Airportbuilder startet gleich neu, dieses Fenster kann geschlossen werden.</div>`);
 });
 
 (async function init() {
@@ -1071,6 +1165,8 @@ $("#btn-quit").addEventListener("click", async () => {
     $$(".tabs button").find((x) => x.dataset.tab === "settings").click();
     logLine("Bitte X-Plane-12-Ordner in den Einstellungen angeben.");
   }
+  if (st.update_result) logLine("Update: " + st.update_result);
+  if (st.settings.check_updates ?? true) checkUpdate(false);
   if (st.settings.last_icao) $("#icao").value = st.settings.last_icao;
   // Liste aller X-Plane-Objekte für die Zuordnung (einmalig)
   api("/api/libobjects", {}).then((d) => {

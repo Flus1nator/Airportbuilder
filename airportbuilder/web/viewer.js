@@ -7,7 +7,7 @@ import { OrbitControls } from "./vendor/three/OrbitControls.js";
 const $ = (s) => document.querySelector(s);
 const V = {
   renderer: null, scene: null, camera: null, controls: null, groups: {}, ctx: null,
-  texCache: new Map(), meshCache: new Map(), pickables: [], selected: null, raf: 0, origin: null,
+  loadNo: 0, texCache: new Map(), meshCache: new Map(), pickables: [], selected: null, raf: 0, origin: null,
 };
 
 function status(t) { $("#v-status").textContent = t || ""; $("#v-status").classList.toggle("hidden", !t); }
@@ -38,7 +38,7 @@ function init() {
   Object.assign(sun.shadow.camera, { left: -800, right: 800, top: 800, bottom: -800, near: 10, far: 3000 });
   sun.shadow.bias = -0.0004;
   V.scene.add(sun); V.sun = sun;
-  for (const k of ["ground", "generated", "imports", "library"]) {
+  for (const k of ["ground", "base", "generated", "imports", "library"]) {
     V.groups[k] = new THREE.Group(); V.scene.add(V.groups[k]);
   }
   window.addEventListener("resize", resize);
@@ -49,16 +49,42 @@ function init() {
     down = null;
   });
   const vis = (id, g) => $(id).addEventListener("change", (e) => { V.groups[g].visible = e.target.checked; });
-  vis("#v-ortho", "ground"); vis("#v-generated", "generated"); vis("#v-imports", "imports"); vis("#v-library", "library");
+  vis("#v-ortho", "ground"); vis("#v-base", "base"); vis("#v-generated", "generated"); vis("#v-imports", "imports"); vis("#v-library", "library");
   $("#v-close").addEventListener("click", close);
   $("#v-reload").addEventListener("click", () => V.ctx && load(V.ctx, true));
   $("#v-info-edit").addEventListener("click", () => {
     if (!V.selected) return;
-    const id = V.selected.userData.id;
+    const d = V.selected.userData;
+    if (d.base) return swap({ action: "alt", key: d.base.key }, true);   // das Original selbst ist nicht bearbeitbar
     close();
-    window.AB_select && window.AB_select(id);
+    window.AB_select && window.AB_select(d.id);
   });
+  $("#v-info-swap").addEventListener("click", () => {
+    if (!V.selected) return;
+    const d = V.selected.userData;
+    swap(d.base ? { action: "alt", key: d.base.key } : { action: "original", building_id: d.id });
+  });
+  $("#v-info-remove").addEventListener("click", () => {
+    if (V.selected?.userData.base) swap({ action: "removed", key: V.selected.userData.base.key });
+  });
+  $("#v-all-alt").addEventListener("click", () => swap({ action: "all_alt" }));
+  $("#v-all-orig").addEventListener("click", () => swap({ action: "all_original" }));
+  $("#v-restore").addEventListener("click", () => swap({ action: "restore_removed" }));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#viewer").classList.contains("hidden")) close(); });
+}
+
+// Gebäude austauschen und die Szene an Ort und Stelle neu aufbauen
+async function swap(args, thenEdit = false) {
+  if (V.busy) return;
+  V.busy = true;
+  status("Wird ausgetauscht …");
+  try {
+    const d = await window.AB_baseChoice(args);
+    if (thenEdit) { close(); window.AB_select(d.select); return; }
+    V.ctx.focus = null; V.ctx.selected = d.select;
+    await load(V.ctx, true);
+  } catch (err) { status("Fehler: " + err.message); }
+  finally { V.busy = false; }
 }
 
 function resize() {
@@ -173,12 +199,13 @@ function drawGround(ctx) {
 }
 
 async function drawScene(sc) {
-  clear(V.groups.generated); clear(V.groups.imports); clear(V.groups.library);
+  for (const k of ["base", "generated", "imports", "library"]) clear(V.groups[k]);
   V.pickables = [];
   for (const b of sc.buildings) {
     const grp = new THREE.Group();
     grp.userData = { id: b.id, label: `${b.name || b.category} · ${b.facade ? b.facade.split("/").slice(-2).join("/") : ""}`
-      + (b.fallback ? " (Ersatzkörper, Facade nicht lesbar)" : "") + ` · ${Number(b.height).toFixed(1)} m` };
+      + (b.fallback ? " (Ersatzkörper, Facade nicht lesbar)" : ""),
+      dims: b.dims, replaces: (sc.base_replaces || {})[b.id] };
     for (const m of b.meshes) {
       const mesh = new THREE.Mesh(geometry(m), material(m.tex, b.color));
       mesh.castShadow = true; mesh.receiveShadow = true;
@@ -187,6 +214,26 @@ async function drawScene(sc) {
     V.groups.generated.add(grp); V.pickables.push(grp);
   }
   let missing = 0;
+  const baseJobs = (sc.base || []).map(async (b) => {
+    const grp = new THREE.Group();
+    grp.userData = { id: b.id, base: b, label: b.name + (b.fallback ? " (Ersatzkörper, Modell nicht lesbar)" : "") };
+    for (const m of b.meshes) {
+      const mesh = new THREE.Mesh(geometry(m), material(m.tex, "#b8bcc4"));
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      grp.add(mesh);
+    }
+    V.groups.base.add(grp); V.pickables.push(grp);
+    await Promise.all(b.parts.map(async (p) => {
+      const res = await objMesh(p.ref);
+      if (!res) { missing++; return; }
+      const mesh = new THREE.Mesh(res.geo, res.mat);
+      mesh.userData.shared = true;
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.position.set(p.x, p.y, p.z);
+      mesh.rotation.y = -p.heading * Math.PI / 180;
+      grp.add(mesh);
+    }));
+  });
   const jobs = sc.objects.map(async (o) => {
     const res = await objMesh(o.ref);
     if (!res) { missing++; return; }
@@ -197,11 +244,12 @@ async function drawScene(sc) {
     grp.add(mesh);
     grp.position.set(o.x, 0, o.z);
     grp.rotation.y = -o.heading * Math.PI / 180;
-    grp.userData = { id: o.id, label: `${o.name || ""} · ${o.ref.split("/").slice(-2).join("/")}` };
+    grp.userData = { id: o.id, label: `${o.name || ""} · ${o.ref.split("/").slice(-2).join("/")}`,
+      dims: o.dims, replaces: (sc.base_replaces || {})[o.id] };
     const target = o.kind === "library" ? V.groups.library : o.kind === "import" ? V.groups.imports : V.groups.generated;
     target.add(grp); V.pickables.push(grp);
   });
-  await Promise.all(jobs);
+  await Promise.all([...jobs, ...baseJobs]);
   return missing;
 }
 
@@ -228,7 +276,17 @@ function select(obj) {
     o.material = o.material.clone();
     o.material.emissive = new THREE.Color("#2a4a80");
   });
-  $("#v-info-text").textContent = obj.userData.label;
+  const d = obj.userData, b = d.base, alt = b && b.alternatives.length ? b.alternatives : null;
+  $("#v-info-text").textContent = d.label + (b ? "" : d.dims ? ` · ${d.dims}` : "");
+  $("#v-info-alt").textContent = b
+    ? [b.dims && `Original: ${b.dims}`, b.building && (alt ? `Alternative: ${alt.map((a) => a.text).join(" + ")}`
+      : "Alternative: wird aus dem Grundriss des Originals erzeugt")].filter(Boolean).join("\n")
+    : d.replaces ? "Ersetzt das Original an dieser Stelle." : "";
+  $("#v-info-swap").textContent = b ? "Alternative" : "Original";
+  $("#v-info-swap").classList.toggle("hidden", !(b ? b.building : d.replaces));
+  $("#v-info-edit").classList.toggle("hidden", !!b && !b.building);
+  $("#v-info-edit").title = b ? "Tauscht das Original gegen das erzeugte Gebäude und öffnet es im Gebäude-Editor" : "";
+  $("#v-info-remove").classList.toggle("hidden", !b);
 }
 
 function pick(e) {
@@ -243,19 +301,37 @@ function pick(e) {
   select(o || null);
 }
 
+function showBaseBar(sc) {
+  const i = sc.base_info || {};
+  $("#v-basebar").classList.toggle("hidden", !i.kind || i.kind === "none");
+  const problems = (i.problems || []).length ? ` Nicht lesbar: ${i.problems.join("; ")}` : "";
+  $("#v-base-text").textContent = `${i.title}: ${i.buildings} Gebäude, ${i.exchanged} ausgetauscht oder entfernt.${problems} `
+    + (i.buildings ? "Gebäude anklicken und „Alternative“ wählen, um es auszutauschen." : "");
+  const n = (sc.removed || []).length;
+  $("#v-restore").classList.toggle("hidden", !n);
+  resize();
+  $("#v-restore").textContent = `Entfernte zurückholen (${n})`;
+}
+
 async function load(ctx, keepCamera = false) {
+  const no = ++V.loadNo;
   status("Szene wird berechnet …");
   try {
     const sc = await window.AB_api("/api/scene", { project: ctx.project });
+    if (no !== V.loadNo) return;
+    select(null);
+    showBaseBar(sc);
     V.origin = sc.origin;
-    drawGround(ctx);
+    if (!keepCamera) drawGround(ctx);
     const missing = await drawScene(sc);
     if (!keepCamera) {
       V.controls.target.set(0, 0, 0);
       V.camera.position.set(-350, 300, 450);
     }
-    if (ctx.focus || ctx.selected) focusOn(ctx.focus || ctx.selected);
-    const nB = sc.buildings.length, nO = sc.objects.length;
+    const want = ctx.focus || ctx.selected;
+    if (want && keepCamera) select(V.pickables.find((g) => g.userData.id === want) || null);
+    else if (want) focusOn(want);
+    const nB = sc.buildings.length, nO = sc.objects.length + (sc.base || []).length;
     status(`${nB} Facade-Gebäude, ${nO} Objekte${missing ? `, ${missing} Modelle nicht gefunden` : ""}.`);
     setTimeout(() => status(""), 6000);
   } catch (err) {

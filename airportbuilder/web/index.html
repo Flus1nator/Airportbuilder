@@ -27,6 +27,13 @@
   </div>
 </header>
 
+<div id="update-bar" class="update-bar hidden">
+  <span id="update-text" class="grow"></span>
+  <button id="update-notes" class="btn tiny">Was ist neu?</button>
+  <button id="update-install" class="btn tiny primary">Jetzt aktualisieren</button>
+  <button id="update-later" class="btn tiny">Später</button>
+</div>
+
 <main class="main">
   <div id="map"></div>
   <div id="map-hint" class="map-hint hidden"></div>
@@ -42,6 +49,16 @@
     </nav>
 
     <section id="tab-buildings" class="tab active">
+      <div id="base-card" class="card hidden">
+        <label class="base-label">Ausgangsszenerie
+          <select id="base-source" title="Was in X-Plane für diesen Airport schon steht. Davon bleibt alles stehen, was du nicht austauschst."></select></label>
+        <div id="base-info" class="muted small"></div>
+        <label class="check"><input id="base-fill" type="checkbox"> Erzeugte Gebäude ergänzen, wo die Ausgangsszenerie keine hat</label>
+        <div class="row wrap">
+          <button id="base-3d" class="btn primary">In 3D vergleichen und austauschen</button>
+          <button id="base-restore" class="btn hidden" title="Die vom Airportbuilder geänderten Dateien des Pakets durch die gesicherten Originale ersetzen">Paket zurücksetzen</button>
+        </div>
+      </div>
       <div class="row">
         <button id="btn-draw" class="btn primary">＋ Gebäude einzeichnen</button>
         <select id="draw-category" title="Typ für neue Gebäude"></select>
@@ -55,6 +72,7 @@
         </div>
         <div class="muted small" id="be-info"></div>
         <div class="small xp-note" id="be-xp"></div>
+        <button id="be-base" class="btn hidden"></button>
         <label>Facade / Objekt
           <select id="be-facade"></select>
         </label>
@@ -178,7 +196,9 @@
         <label class="check"><input id="set-nrw" type="checkbox"> Amtliche Gebäudedaten NRW (LoD2) nutzen</label>
         <label class="check"><input id="set-inside" type="checkbox"> Nur Gebäude innerhalb der Flughafengrenze</label>
         <label class="check"><input id="set-excl" type="checkbox"> Autogen und Bäume unter den Gebäuden ausblenden</label>
+        <label class="check"><input id="set-updates" type="checkbox"> Beim Start nach einer neuen Version suchen</label>
         <button id="btn-settings" class="btn primary">Übernehmen</button>
+        <button id="btn-update-check" class="btn">Jetzt nach Updates suchen</button>
         <div id="set-status" class="muted small"></div>
       </div>
       <div class="card muted small">
@@ -199,6 +219,7 @@
   <div class="viewer-bar">
     <strong>3D-Vorschau</strong>
     <label class="check"><input id="v-ortho" type="checkbox" checked> Luftbild</label>
+    <label class="check"><input id="v-base" type="checkbox" checked> Ausgangsszenerie</label>
     <label class="check"><input id="v-generated" type="checkbox" checked> Erzeugte Gebäude</label>
     <label class="check"><input id="v-imports" type="checkbox" checked> Importierte Modelle</label>
     <label class="check"><input id="v-library" type="checkbox" checked> Bibliotheksobjekte</label>
@@ -206,12 +227,24 @@
     <button id="v-reload" class="btn tiny">Neu laden</button>
     <button id="v-close" class="btn tiny">Schließen</button>
   </div>
-  <div id="v-canvas" class="viewer-canvas"></div>
+  <div id="v-basebar" class="viewer-bar v-basebar hidden">
+    <span id="v-base-text" class="small grow"></span>
+    <button id="v-all-alt" class="btn tiny" title="Überall, wo es ein erzeugtes Gebäude gibt, dieses verwenden">Alle durch Alternativen ersetzen</button>
+    <button id="v-all-orig" class="btn tiny" title="Alle Austausche und Entfernungen zurücknehmen">Alle Originale</button>
+    <button id="v-restore" class="btn tiny hidden">Entfernte zurückholen</button>
+  </div>
+  <div id="v-canvas" class="viewer-canvas">
   <div id="v-info" class="viewer-info hidden">
     <div id="v-info-text"></div>
-    <button id="v-info-edit" class="btn tiny primary">Im Editor öffnen</button>
+    <div id="v-info-alt" class="muted small"></div>
+    <div class="row wrap">
+      <button id="v-info-swap" class="btn tiny primary hidden"></button>
+      <button id="v-info-edit" class="btn tiny">Im Editor bearbeiten</button>
+      <button id="v-info-remove" class="btn tiny danger hidden">Entfernen</button>
+    </div>
   </div>
   <div id="v-status" class="viewer-status muted small"></div>
+  </div>
 </div>
 
 <div id="busy" class="busy hidden"><div class="spinner"></div><div id="busy-text">Bitte warten …</div></div>

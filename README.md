@@ -13,10 +13,12 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
   - Sonst **OpenStreetMap**. OSM-Namen und -Typen (Hangar, Terminal, Tower) werden auch auf LoD2-Gebäude übertragen.
 - **Gebäude-Editor:** Gebäude auswählen, Form ändern, verschieben, löschen oder neu einzeichnen. Typ (Hangar, Terminal, Büro, Zweckbau, Lager, Haus, Garage, Tower), Höhe und X-Plane-Facade sind wählbar, mit Texturvorschau aus der X-Plane-Library.
 - **Beleuchtung:** Runway-Randbefeuerung, Mittellinie, Anflugbefeuerung, TDZ und REIL je Runway. PAPI, Windsack und Beacon lassen sich setzen und verschieben. „Beleuchtung vorschlagen“ ergänzt Fehlendes.
+- **Austausch einzelner Gebäude:** Der X-Plane-Standard bzw. ein vorhandenes Custom-Scenery-Paket wird geladen und in 3D gezeigt; je Gebäude entscheidest du, ob das Original bleibt oder das erzeugte Gebäude eingesetzt wird.
+- **Update-Funktion:** Neue Versionen werden beim Start erkannt und auf Wunsch installiert.
 - **Szenerie-Suche:** Beim Öffnen eines Airports sucht der Airportbuilder nach fertigen X-Plane-Szenerien (Reiter „Szenerien“): X-Plane Scenery Gateway und X-Plane.to (kostenlos) sowie simMarket (Payware). Jeder Fund wird mit dem verglichen, was schon installiert ist (Standard-Airport, Pakete in Custom Scenery); nur echte Verbesserungen erscheinen, kostenlose zuerst. X-Plane.org, flightsim.to und Aerosoft blockieren automatische Abfragen und sind als Suchlinks dabei.
 - **Ausgabe:** Ordner in `Custom Scenery` mit `apt.dat`, DSF-Overlay (Gebäude als Laminar-Facades, Tower als Library-Objekt, Ausschlusszonen für Autogen) und Bericht. Ein bereits umbenannter Ordner (z. B. `a_Airportbuilder_EDLB`) wird weiterverwendet.
 
-> Ein eigenes Airport-Paket ersetzt den Standard-Airport mit derselben ID, inklusive dessen Gateway-3D-Gebäuden.
+> Ein eigenes Airport-Paket ersetzt den Standard-Airport mit derselben ID, inklusive dessen Gateway-3D-Gebäuden. Der Airportbuilder schreibt deshalb alle Standard-Gebäude und -Objekte, die du behältst, mit in das Paket.
 
 ## Download und Voraussetzungen
 
@@ -87,6 +89,21 @@ oder eine ZIP-Datei angeben und auf *Importieren* klicken.
 - Verschlüsselte Marketplace-Pakete lassen sich nicht lesen. Bitte nur Szenerien verwenden, die du nutzen darfst;
   die umgewandelten Dateien sind für den eigenen Gebrauch.
 
+## Vorhandene Gebäude austauschen
+
+1. Airport öffnen. Im Reiter *Gebäude* steht unter *Ausgangsszenerie*, was geladen wurde: ein aktives Custom-Scenery-Paket mit diesem Airport, sonst der X-Plane-Standard. *Keine, nur erzeugte Gebäude* ignoriert beides.
+2. *In 3D vergleichen und austauschen* öffnen und ein Gebäude anklicken. *Alternative* setzt das erzeugte Gebäude ein, *Original* nimmt den Tausch zurück, *Entfernen* lässt den Platz leer. *Im Editor bearbeiten* öffnet das erzeugte Gebäude mit Typ, Höhe und Facade.
+3. *Szenerie bauen*.
+
+- Gibt es zu einem Original kein amtliches oder OSM-Gebäude, entsteht die Alternative aus dem Grundriss des Originals.
+- Teile wie Tore und Dachaufbauten verschwinden mit ihrem Gebäude.
+- **Custom Scenery:** Das vorhandene Paket wird direkt geändert (nur die DSF mit den Platzierungen, Modelle und apt.dat bleiben unberührt). Die Originaldatei liegt in `airportbuilder_backup` im Paket; *Paket zurücksetzen* stellt sie wieder her. Ein eigenes `Airportbuilder_<ICAO>`-Paket wird dabei abgeschaltet, damit nichts doppelt steht. DSFTool ist dafür nötig.
+- Stecken in einem Paket mehrere Gebäude in einem einzigen Modell, lassen sie sich nur gemeinsam austauschen.
+
+## Updates
+
+Beim Start fragt der Airportbuilder auf GitHub nach der neuesten Version. *Jetzt aktualisieren* lädt sie, vergleicht die Prüfsumme, tauscht die Programmdateien aus und startet neu; `tools` (DSFTool), Projekte und Einstellungen bleiben. Beim Start aus dem Quellcode oder ohne Schreibrechte im Programmordner führt der Knopf zur Release-Seite. In den Einstellungen abschaltbar.
+
 ## 3D-Vorschau
 
 *3D-Vorschau* oben zeigt das Projekt so, wie X-Plane es bauen würde, ohne X-Plane zu starten:
@@ -96,7 +113,7 @@ oder eine ZIP-Datei angeben und auf *Importieren* klicken.
 - Darunter deine Ortho4XP-Luftbilder.
 - Linke Maustaste dreht, rechte verschiebt, Mausrad zoomt. Ein Klick wählt ein Gebäude aus, *Im Editor öffnen*
   springt zur Bearbeitung. „In 3D zeigen“ im Editor fliegt direkt hin.
-- Nicht dargestellt: X-Plane-Beleuchtung, Zusatzobjekte an Facades (Türgriffe, Lüfter), Gelände-Höhen.
+- Nicht dargestellt: Wälder, Linien und Bodenflächen der Ausgangsszenerie, X-Plane-Beleuchtung, Zusatzobjekte an Facades (Türgriffe, Lüfter), Gelände-Höhen.
 
 ## Datenquellen und Lizenzen
 

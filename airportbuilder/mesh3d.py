@@ -3,6 +3,7 @@
 Koordinaten der Ausgabe wie in X-Plane-OBJ: x = Osten, y = oben, z = Süden (Meter).
 Facades werden so zusammengesetzt wie in X-Plane: pro Wand die SPELLING-Folge, deren Länge
 am besten passt, gestreckt auf die Wandlänge; Stockwerk (FLOOR) nach gewünschter Höhe.
+Facades im älteren Format (Typ 1, X-Plane 8/9) werden aus ihren Texturkacheln gebaut.
 Angehängte Zusatzobjekte, gekrümmte Segmente und Animationen werden weggelassen.
 """
 
@@ -48,11 +49,12 @@ def _resolve_tex(base: Path, name: str) -> Path | None:
 
 
 def parse_obj8(path: Path, max_tris: int = 400_000) -> Mesh:
-    """Erste LOD eines OBJ8, ohne Animationen; nur benutzte Eckpunkte."""
+    """Nahansicht (LODs ab 0 m) eines OBJ8, ohne Animationen; nur benutzte Eckpunkte."""
     mesh = Mesh()
     vts: list[tuple] = []
     idx: list[int] = []
-    lod = 0
+    near = True           # LODs, die ab 0 m gelten, zeigt X-Plane gemeinsam
+    draped = own_drape = False
     text = path.read_text(encoding="utf-8", errors="replace")
     used: dict[int, int] = {}
     for line in text.splitlines():
@@ -68,9 +70,15 @@ def parse_obj8(path: Path, max_tris: int = 400_000) -> Mesh:
             mesh.texture = _resolve_tex(path.parent, " ".join(t[1:]))
         elif k == "TEXTURE_LIT" and len(t) > 1:
             mesh.lit = _resolve_tex(path.parent, " ".join(t[1:]))
-        elif k == "ATTR_LOD":
-            lod += 1
-        elif k == "TRIS" and len(t) >= 3 and lod <= 1:
+        elif k == "TEXTURE_DRAPED":
+            own_drape = True
+        elif k == "ATTR_draped":
+            draped = True
+        elif k == "ATTR_no_draped":
+            draped = False
+        elif k == "ATTR_LOD" and len(t) > 1:
+            near = float(t[1]) <= 0
+        elif k == "TRIS" and len(t) >= 3 and near and not (draped and own_drape):
             off, cnt = int(t[1]), int(t[2])
             for i in idx[off:off + cnt]:
                 if i >= len(vts):
@@ -112,6 +120,20 @@ class Wall:
 
 
 @dataclass
+class TileWall:
+    """Wand einer Typ-1-Facade: Texturkacheln (von, bis) in Texturanteilen."""
+    min_len: float
+    max_len: float
+    scale: tuple[float, float] = (10.0, 10.0)           # Meter je ganzer Textur
+    left: list[tuple[float, float]] = field(default_factory=list)
+    center: list[tuple[float, float]] = field(default_factory=list)
+    right: list[tuple[float, float]] = field(default_factory=list)
+    bottom: list[tuple[float, float]] = field(default_factory=list)
+    middle: list[tuple[float, float]] = field(default_factory=list)
+    top: list[tuple[float, float]] = field(default_factory=list)
+
+
+@dataclass
 class Floor:
     roof_height: float = 0.0
     segments: dict[int, Segment] = field(default_factory=dict)
@@ -126,6 +148,8 @@ class Facade:
     roof_scale: tuple[float, float] = (10.0, 10.0)
     roof_mesh: bool = True
     floors: list[Floor] = field(default_factory=list)
+    tile_walls: list[TileWall] = field(default_factory=list)      # nur Typ 1
+    roof_uv: list[tuple[float, float]] = field(default_factory=list)
 
     def floor_for(self, height: float) -> Floor | None:
         good = [f for f in self.floors if f.segments and f.walls]
@@ -142,6 +166,9 @@ def parse_facade(path: Path) -> Facade:
     floor: Floor | None = None
     seg: Segment | None = None
     wall: Wall | None = None
+    tile: TileWall | None = None
+    tex_size = (1.0, 1.0)
+    lods = 0
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         t = line.split()
         if not t:
@@ -191,6 +218,22 @@ def parse_facade(path: Path) -> Facade:
             except ValueError:
                 wall = Wall(0, 1e9)
             floor.walls.append(wall)
+        elif floor is None and k == "LOD":
+            lods += 1
+            tile = None
+        elif floor is None and k == "TEX_SIZE" and len(t) >= 3:
+            tex_size = (float(t[1]) or 1.0, float(t[2]) or 1.0)
+        elif floor is None and k == "ROOF" and len(t) >= 3 and lods <= 1:
+            fac.roof_uv.append((float(t[1]) / tex_size[0], float(t[2]) / tex_size[1]))
+        elif floor is None and k == "WALL" and len(t) >= 3 and lods <= 1:
+            tile = TileWall(float(t[1]), float(t[2]))
+            fac.tile_walls.append(tile)
+        elif tile is not None and k == "SCALE" and len(t) >= 3:
+            tile.scale = (float(t[1]) or 10.0, float(t[2]) or 10.0)
+        elif tile is not None and k in ("LEFT", "CENTER", "RIGHT") and len(t) >= 3:
+            getattr(tile, k.lower()).append((float(t[1]) / tex_size[0], float(t[2]) / tex_size[0]))
+        elif tile is not None and k in ("BOTTOM", "MIDDLE", "TOP") and len(t) >= 3:
+            getattr(tile, k.lower()).append((float(t[1]) / tex_size[1], float(t[2]) / tex_size[1]))
         elif k == "SPELLING" and wall is not None:
             try:
                 wall.spellings.append([int(x) for x in t[1:]])
@@ -199,8 +242,10 @@ def parse_facade(path: Path) -> Facade:
     return fac
 
 
-def _spelling_for(floor: Floor, length: float) -> list[int]:
-    walls = [w for w in floor.walls if w.min_len <= length <= w.max_len and w.spellings] or \
+def _spelling_for(floor: Floor, length: float, wall: int | None = None) -> list[int]:
+    # In der DSF kann je Wand eine bestimmte Wandart vorgegeben sein
+    chosen = floor.walls[wall] if wall is not None and 0 <= wall < len(floor.walls) else None
+    walls = [chosen] if chosen is not None and chosen.spellings else [w for w in floor.walls if w.min_len <= length <= w.max_len and w.spellings] or \
         [w for w in floor.walls if w.spellings]
     if not walls:
         return []
@@ -215,12 +260,13 @@ def _spelling_for(floor: Floor, length: float) -> list[int]:
     return best
 
 
-def build_wall(mesh: Mesh, floor: Floor, a: tuple[float, float], b: tuple[float, float]) -> None:
+def build_wall(mesh: Mesh, floor: Floor, a: tuple[float, float], b: tuple[float, float],
+               wall: int | None = None) -> None:
     """Eine Wand von a nach b (Osten/Norden in Metern); außen liegt rechts in Laufrichtung."""
     ln = math.hypot(b[0] - a[0], b[1] - a[1])
     if ln < 0.3:
         return
-    sp = _spelling_for(floor, ln)
+    sp = _spelling_for(floor, ln, wall)
     total = sum(floor.segments[i].length for i in sp if i in floor.segments)
     if total <= 0:
         return
@@ -282,24 +328,219 @@ def build_roof(mesh: Mesh, pts: list[tuple[float, float]], height: float, scale:
     mesh.idx += [base + i for tri in _triangulate(pts) for i in tri]
 
 
-def facade_meshes(fac: Facade, local_lines: list[list[tuple[float, float]]], height: float) -> list[Mesh]:
-    """Netze einer Facade für die geschriebenen Linien/Ringe (lokale Meter)."""
-    floor = fac.floor_for(height)
+def _tiles(length: float, scale: float, first: list, repeat: list, last: list) -> list[tuple[float, float, float]]:
+    """Kacheln (Breite m, Textur von, bis) für eine Strecke: abwechselnd von beiden Enden,
+    die mittleren werden wiederholt, bis die Länge erreicht ist."""
+    def size(t):
+        return max(abs(t[1] - t[0]) * scale, 0.05)
+
+    head, tail, used = [], [], 0.0
+    a, z = list(first), list(reversed(last))
+    while a or z:
+        for src, dst in ((a, head), (z, tail)):
+            if src:
+                t = src.pop(0)
+                if dst or head or tail:
+                    if used + size(t) > length * 1.1:
+                        a, z = [], []
+                        break
+                dst.append(t)
+                used += size(t)
+    mid = []
+    span = sum(size(t) for t in repeat)
+    if span > 0 and (length - used > 0.3 * span or not (head or tail)):
+        count = min(200 * len(repeat), max(1, round((length - used) / span * len(repeat))))
+        mid = [repeat[i % len(repeat)] for i in range(count)]
+    return [(size(t), t[0], t[1]) for t in head + mid + tail[::-1]]
+
+
+def build_tile_wall(mesh: Mesh, w: TileWall, a: tuple[float, float], b: tuple[float, float], height: float) -> float:
+    """Wand einer Typ-1-Facade aus Texturkacheln; liefert die gebaute Höhe."""
+    ln = math.hypot(b[0] - a[0], b[1] - a[1])
+    if ln < 0.05:
+        return 0.0
+    cols = _tiles(ln, w.scale[0], w.left, w.center, w.right)
+    rows = _tiles(height, w.scale[1], w.bottom, w.middle, w.top)
+    if not cols or not rows:
+        return 0.0
+    k = ln / sum(c[0] for c in cols)
+    ue, un = (b[0] - a[0]) / ln, (b[1] - a[1]) / ln
+    y = 0.0
+    for rh, t0, t1 in rows:
+        d = 0.0
+        for cw, s0, s1 in cols:
+            base = len(mesh.pos) // 3
+            for dd, yy, u, v in ((d, y, s0, t0), (d + cw * k, y, s1, t0),
+                                 (d + cw * k, y + rh, s1, t1), (d, y + rh, s0, t1)):
+                mesh.add_vertex(a[0] + ue * dd, yy, -(a[1] + un * dd), u, v, un, 0, ue)
+            mesh.idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+            d += cw * k
+        y += rh
+    return y
+
+
+def _tile_roof(mesh: Mesh, ring: list[tuple[float, float]], height: float, uv: list[tuple[float, float]]) -> None:
+    xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+    us, vs = [p[0] for p in uv], [p[1] for p in uv]
+    dx, dy = max(max(xs) - min(xs), 0.1), max(max(ys) - min(ys), 0.1)
+    base = len(mesh.pos) // 3
+    for e, n in ring:
+        mesh.add_vertex(e, height, -n, min(us) + (e - min(xs)) / dx * (max(us) - min(us)),
+                        min(vs) + (n - min(ys)) / dy * (max(vs) - min(vs)))
+    mesh.idx += [base + i for tri in _triangulate(ring) for i in tri]
+
+
+def _edges(pts: list, kinds: list[int] | None, closed: bool) -> tuple[list, list[tuple]]:
+    """(Punkte, Wände als (a, b, Wandart)); geschlossene Umrisse immer gegen den Uhrzeigersinn."""
+    n = len(pts)
+    ks: list = list(kinds) if kinds else [None] * n
+    if not closed:
+        return pts, [(pts[i], pts[i + 1], ks[i]) for i in range(n - 1)]
+    if sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1])) < 0:
+        pts = pts[::-1]
+        ks = [ks[(n - 2 - j) % n] for j in range(n)]
+    return pts, [(pts[i], pts[(i + 1) % n], ks[i]) for i in range(n)]
+
+
+def facade_meshes(fac: Facade, local_lines: list[list[tuple[float, float]]], height: float,
+                  wall_kinds: list[list[int] | None] | None = None) -> list[Mesh]:
+    """Netze einer Facade für die geschriebenen Linien/Ringe (lokale Meter).
+
+    wall_kinds: je Linie die in der DSF vorgegebene Wandart pro Punkt (sonst automatisch)."""
     walls = Mesh(texture=fac.wall_tex)
     roof = Mesh(texture=fac.roof_tex or fac.wall_tex)
+    kinds = wall_kinds or [None] * len(local_lines)
+    floor = fac.floor_for(height)
     if floor is None:
-        return []
-    for pts in local_lines:
-        if fac.ring:
-            ring = list(pts)
-            area = sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]))
-            if area < 0:
-                ring.reverse()
-            for a, b in zip(ring, ring[1:] + ring[:1]):
-                build_wall(walls, floor, a, b)
-            if fac.roof_mesh and floor.roof_height > 0:
-                build_roof(roof, ring, floor.roof_height, fac.roof_scale)
-        else:
-            for a, b in zip(pts, pts[1:]):
-                build_wall(walls, floor, a, b)
+        usable = [w for w in fac.tile_walls if (w.left or w.center or w.right) and (w.bottom or w.middle or w.top)]
+        if not usable:
+            return []
+        for pts, ks in zip(local_lines, kinds):
+            ring, edges = _edges(list(pts), ks, fac.ring)
+            top = 0.0
+            for a, b, k in edges:
+                ln = math.hypot(b[0] - a[0], b[1] - a[1])
+                w = fac.tile_walls[k] if k is not None and 0 <= k < len(fac.tile_walls) else None
+                if w not in usable:
+                    w = next((x for x in usable if x.min_len <= ln <= x.max_len), usable[0])
+                top = max(top, build_tile_wall(walls, w, a, b, height))
+            if fac.ring and fac.roof_uv and top > 0:
+                _tile_roof(roof, ring, top, fac.roof_uv)
+        return [m for m in (walls, roof) if m.idx]
+    for pts, ks in zip(local_lines, kinds):
+        ring, edges = _edges(list(pts), ks, fac.ring)
+        for a, b, k in edges:
+            build_wall(walls, floor, a, b, k)
+        if fac.ring and fac.roof_mesh and floor.roof_height > 0:
+            build_roof(roof, ring, floor.roof_height, fac.roof_scale)
     return [m for m in (walls, roof) if m.idx]
+
+
+# ------------------------------------------------------------------ AGP (Autogen Point)
+
+@dataclass
+class AgpPart:
+    path: str
+    x: float                 # Osten/Norden in Metern bei Kurs 0
+    y: float
+    heading: float = 0.0
+    dz: float = 0.0
+    scraper: tuple[float, float, float] | None = None      # min, max, Stufe: wächst mit der Höhe aus der DSF
+
+    def lift(self, agl: float | None) -> float:
+        if self.scraper is None:
+            return self.dz
+        lo, hi, step = self.scraper
+        if agl is None or agl <= lo or step <= 0:
+            return 0.0
+        return min(hi - lo, math.floor((agl - lo) / step) * step)
+
+
+@dataclass
+class Agp:
+    texture: Path | None = None
+    tile: list[tuple[float, float, float, float]] = field(default_factory=list)   # x, y, u, v
+    objects: list[AgpPart] = field(default_factory=list)
+    facades: list[tuple[str, float, list[tuple[float, float]], list[int] | None]] = field(default_factory=list)
+
+
+def parse_agp(path: Path) -> Agp:
+    """Autogen Point: Bodenkachel mit Objekten und Facades (erste Kachel der Datei)."""
+    agp = Agp()
+    objs: list[str] = []
+    facs: list[str] = []
+    ts = tt = 1.0                 # Texturgröße in Pixeln
+    width: float = 1.0            # Meter je Texturbreite
+    rot, hide, tiles, mesh_shader = 0, False, 0, False
+    anchor: tuple[float, float] | None = None
+    tile_px: list[tuple[float, float]] = []
+    raw_objs: list[tuple] = []
+    raw_facs: list[tuple] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        t = line.split()
+        if not t:
+            continue
+        k, a = t[0], t[1:]
+        try:
+            if k == "TEXTURE" and a and not mesh_shader:
+                agp.texture = _resolve_tex(path.parent, " ".join(a))
+            elif k == "MESH_SHADER":
+                mesh_shader = True
+            elif k == "TEXTURE_SCALE":
+                ts, tt = float(a[0]) or 1.0, float(a[1]) or 1.0
+            elif k == "TEXTURE_WIDTH":
+                width = float(a[0])
+            elif k == "OBJECT" and a:
+                objs.append(" ".join(a))
+            elif k == "FACADE" and a:
+                facs.append(" ".join(a))
+            elif k == "HIDE_TILES":
+                hide = True
+            elif k == "ROTATION":
+                rot = int(a[0]) % 4
+            elif k == "TILE":
+                tiles += 1
+                if tiles == 1:
+                    x1, y1, x2, y2 = map(float, a[:4])
+                    tile_px = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+                    anchor = ((x1 + x2) / 2, (y1 + y2) / 2)
+            elif tiles > 1:
+                continue
+            elif k == "ANCHOR_PT":
+                anchor = (float(a[0]), float(a[1]))
+            elif k == "CROP_POLY":
+                v = list(map(float, a))
+                tile_px = list(zip(v[::2], v[1::2]))
+            elif k in ("OBJ_DRAPED", "OBJ_GRADED"):
+                raw_objs.append((float(a[0]), float(a[1]), float(a[2]), 0.0, int(a[3]), None))
+            elif k == "OBJ_DELTA":
+                raw_objs.append((float(a[0]), float(a[1]), float(a[2]), float(a[3]), int(a[4]), None))
+            elif k == "OBJ_SCRAPER":
+                raw_objs.append((float(a[0]), float(a[1]), float(a[2]), 0.0, int(a[3]),
+                                 (float(a[4]), float(a[5]), float(a[6]))))
+            elif k == "FAC":
+                v = list(map(float, a[2:]))
+                raw_facs.append((int(a[0]), float(a[1]), list(zip(v[::2], v[1::2])), None))
+            elif k == "FAC_WALLS":
+                v = list(map(float, a[2:]))
+                raw_facs.append((int(a[0]), float(a[1]), list(zip(v[::3], v[1::3])), [int(x) for x in v[2::3]]))
+        except (ValueError, IndexError):
+            continue
+    m = width / ts                 # Meter je Pixel (quadratische Pixel)
+    ax, ay = anchor or (0.0, 0.0)
+
+    def loc(px: float, py: float) -> tuple[float, float]:
+        x, y = (px - ax) * m, (py - ay) * m
+        for _ in range(rot):
+            x, y = y, -x
+        return x, y
+
+    if not hide and agp.texture is not None:
+        agp.tile = [(*loc(x, y), x / ts, y / tt) for x, y in tile_px]
+    for x, y, r, dz, i, scraper in raw_objs:
+        if 0 <= i < len(objs):
+            agp.objects.append(AgpPart(objs[i], *loc(x, y), (r + 90 * rot) % 360, dz, scraper))
+    for i, h, pts, ks in raw_facs:
+        if 0 <= i < len(facs):
+            agp.facades.append((facs[i], h, [loc(x, y) for x, y in pts], ks))
+    return agp

@@ -13,6 +13,9 @@ from .settings import detect_xplane_roots, load_settings
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if len(argv) == 3 and argv[0] == "--finish-update":
+        from .update import finish_update
+        return finish_update(argv[1], argv[2])
     if not argv:
         from .app import run_app
         run_app()
