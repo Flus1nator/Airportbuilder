@@ -102,6 +102,16 @@ oder eine ZIP-Datei angeben und auf *Importieren* klicken.
 - *Geeignet für* ist aus Runwaylänge, Belag und Parkpositionen in den X-Plane-Daten abgeleitet. Das ist keine amtliche Zulassung.
 - **Luftfahrtkarte:** oben rechts auf der Karte umschalten. Die Karte von [open flightmaps](https://www.openflightmaps.org) deckt vor allem Europa ab und erscheint ab Zoomstufe 7. Für die weltweite Karte von [openAIP](https://www.openaip.net) trägst du in den Einstellungen einen kostenlosen Schlüssel ein. Beide sind nicht für die echte Navigation gedacht.
 
+## X-Plane-Szenerie importieren
+
+1. Airport öffnen, Reiter *Import*, Ordner oder ZIP einer Custom Scenery angeben und *Importieren*.
+2. In der Liste auswählen, was übernommen werden soll. Eigene Modelle des Pakets sind schon angekreuzt.
+3. *Übernehmen*. Die Modelle liegen mit Texturen in der Bibliothek und stehen an ihrer Stelle im Projekt. Gebäude der
+   Karte an derselben Stelle werden weggelassen. Beim Bauen werden sie Teil deines Airport-Pakets.
+
+Das Originalpaket bleibt unverändert. Liegt es noch in *Custom Scenery*, schalte es ab, sonst stehen die Gebäude doppelt.
+Zäune, Linien, Wälder, Bodenflächen und Gelände werden nicht übernommen. Für eine Weitergabe brauchst du die Erlaubnis des Autors.
+
 ## Gebäude kopieren und eigene Bibliothek
 
 - **Kopieren:** Gebäude auswählen, *Kopieren* oder Strg+C, dann mit einem Klick auf die Karte setzen (Strg+V für weitere Kopien). R dreht vor dem Setzen um 15°, Umschalt+Klick setzt mehrere. Das geht auch, nachdem ein anderer Airport geöffnet wurde.
@@ -113,22 +123,31 @@ oder eine ZIP-Datei angeben und auf *Importieren* klicken.
 
 ## Gebäude aus Fotos
 
-Im Reiter *Bibliothek* mit *＋ Gebäude aus Fotos*, oder bei einem Gebäude der Karte mit *Aus Fotos nachbauen*. Dann sind
-Grundriss, Höhe und Standort schon eingetragen, und angebaute Gebäude lassen sich mit ＋ dazunehmen. Alles läuft offline
-auf deinem Rechner, die Fotos werden nirgends hochgeladen.
+Das Programm erzeugt aus Fotos selbst ein 3D-Gebäude mit Texturen. Alles läuft offline auf deinem Rechner, die Fotos
+werden nirgends hochgeladen.
 
-1. Form aus Baukörpern zusammensetzen: Quader, Rundbau, Tower-Kanzel, Umlauf mit Geländer, Zylinder, Mast, mit fünf Dachformen.
-2. Fotos hinzufügen, in der 3D-Ansicht eine Wand anklicken und *＋ Fotoausschnitt* wählen.
-3. Die vier Punkte im Foto auf die Ecken der Wand ziehen. Der Ausschnitt wird entzerrt und auf die Wand gelegt. Aus der
-   Perspektive wird das Seitenverhältnis geschätzt, damit lässt sich die Höhe oder Breite übernehmen.
-4. *Stellen retuschieren* entfernt Autos oder Personen vor der Wand.
-5. Wo kein gutes Foto da ist: Material, Fenster, Tore, Türen und Schriften aus dem Programm.
-6. *In Bibliothek speichern*. Es entsteht ein X-Plane-12-Modell mit Textur, Normal-Map und Nachtlicht. Der Eintrag lässt
-   sich jederzeit mit *Aus Fotos weiterbauen* ändern.
+1. Gebäude auf der Karte auswählen und *Aus Fotos erzeugen*, oder in der 3D-Vorschau anklicken und *Aus Fotos erzeugen …*.
+   Grundriss, Höhe und Standort kommen dann von der Karte. Ohne Karte geht es im Reiter *Bibliothek* mit
+   *＋ Gebäude aus Fotos*, dort trägst du die ungefähren Maße ein.
+2. Angebaute Gebäude ankreuzen, die auf den Fotos mit zu sehen sind und dazugehören, zum Beispiel ein Tower an der Halle.
+3. Fotos hinzufügen und *Gebäude erzeugen*. Je nach Rechner und Anzahl der Fotos dauert das einige Minuten.
+4. Ergebnis prüfen: Die roten Linien müssen auf dem Gebäude liegen. Falsch erkannte Fotos abwählen oder
+   *Anderer Vorschlag* probieren, die Texturen entstehen dann in Sekunden neu.
+5. *Speichern und Gebäude ersetzen*. Das Gebäude liegt in der eigenen Bibliothek und steht an seiner Stelle.
 
-Das Programm erkennt die Form nicht selbst aus den Fotos. Am besten sind scharfe Fotos, auf denen alle vier Ecken einer
-Wand zu sehen sind. Weitwinkelfotos mit gebogenen Linien passen schlechter. Verwende für veröffentlichte Szenerien nur
-eigene Fotos oder solche mit Erlaubnis.
+Am besten sind 3 bis 8 scharfe Fotos vom Boden aus, die das Gebäude möglichst ganz und mit etwas Himmel zeigen, aus
+verschiedenen Richtungen. Was das Programm kann und was nicht:
+
+- Es passt Höhen, Dachneigung und eine Tower-Kanzel an und findet den Standort jeder Kamera. Der Grundriss bleibt der von der Karte.
+- Autos, Personen, Bäume und Zäune vor der Wand werden entfernt, soweit sie erkannt werden.
+- Wände, die auf keinem Foto zu sehen sind, bekommen nur die passende Farbe.
+- Luftbilder und Ausschnitte ohne Gebäudekanten werden meist nicht erkannt. Antennen und andere Kleinteile fehlen.
+
+*Im Editor nachbearbeiten* oder *Lieber von Hand bauen* öffnet den Editor: Baukörper (Quader, Rundbau, Tower-Kanzel,
+Umlauf mit Geländer, Zylinder, Mast), Fotoausschnitte mit vier Eckpunkten, Fenster, Tore, Türen, Schriften und Materialien.
+Verwende für veröffentlichte Szenerien nur eigene Fotos oder solche mit Erlaubnis.
+
+Die Bilderkennung nutzt ein kleines Netz des MIT CSAIL (ADE20K, BSD-Lizenz, siehe `airportbuilder/data`).
 
 *Als ZIP* legt einen Eintrag in den Download-Ordner, *ZIP aufnehmen* holt ihn auf einem anderen Rechner in die Bibliothek.
 Die ZIP-Datei enthält auch die Originalfotos, damit sich das Gebäude weiter bearbeiten lässt. In gebaute Szenerien kommen

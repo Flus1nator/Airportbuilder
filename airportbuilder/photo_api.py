@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import photomodel, phototex, userlib
-from .geo import centroid, clean_ring, oriented_dims, to_local
-from .library_api import _item, building_from_item, ui_item
+from .geo import centroid, clean_ring, oriented_dims, point_in_ring, to_local
+from .library_api import _item, building_from_item, find_model, ui_item
 from .models import place_ring
 from .project import CATEGORY_LABELS, Project, ProjectBuilding
 from .replace import covered
@@ -79,13 +79,18 @@ def _touching(a: list, b: list) -> bool:
 
 def api_photo_start(st: "AppState", body: dict) -> dict:
     """Neue Vorlage: leer oder aus einem Gebäude der Karte (mit Vorschlägen aus angebauten Gebäuden)."""
-    if not body.get("building"):
+    if not body.get("building") and not body.get("target"):
         b = {"id": "k1", "name": "Hauptgebäude", "shape": "box", "x": 0, "y": 0, "rot": 0, "z": 0, "l": 20, "w": 12, "h": 6,
              "roof": {"type": "flat", "h": 1.5, "dir": 0, "over": .3, "thick": .2}, "faces": {}}
         return {"recipe": {"version": 1, "name": "", "category": "hangar", "photos": [], "bodies": [b], "site": None,
                            "replaces": []}, "neighbors": []}
     project = Project.from_json(body["project"])
-    pb = next((x for x in project.buildings if x.id == body["building"]), None)
+    wanted = body.get("building") or (body.get("target") or {}).get("building")
+    if wanted:
+        pb = next((x for x in project.buildings if x.id == wanted), None)
+    else:                                   # Gebäude der Ausgangsszenerie oder eines Imports
+        m = find_model(st, body)
+        pb = ProjectBuilding(id="", ring=[list(p) for p in m.ring], category=m.category, height_m=m.height or 6.0, name=m.name)
     ring = clean_ring([tuple(p) for p in pb.ring]) if pb else []
     if len(ring) < 3:
         raise ValueError("Das Gebäude hat keinen gültigen Grundriss.")
@@ -95,16 +100,18 @@ def api_photo_start(st: "AppState", body: dict) -> dict:
         heading = (heading + 180) % 360
     at = centroid(ring)
     first = _body_from_building(pb, at, heading, 1)
-    near = []
+    size = math.prod(oriented_dims(ring)[:2])
+    near = []                               # near: vermutlich Teil desselben Bauwerks (nicht viel größer)
     for x in project.buildings:
         r = clean_ring([tuple(p) for p in x.ring])
-        if x.id != pb.id and not x.obj and len(r) >= 3 and _touching(ring, r):
+        if x.id != pb.id and not x.obj and len(r) >= 3 and _touching(ring, r) and not point_in_ring(centroid(r), ring):
             nb = _body_from_building(x, at, heading, len(near) + 2)
             ln, wd, _ = oriented_dims(r)
-            near.append({"id": x.id, "label": f"{nb['name']}, {ln:.0f} × {wd:.0f} m, {x.height_m:.1f} m hoch".replace(".", ","), "body": nb})
+            near.append({"id": x.id, "near": ln * wd <= 1.2 * size, "label": f"{nb['name']}, {ln:.0f} × {wd:.0f} m, {x.height_m:.1f} m hoch".replace(".", ","), "body": nb})
     return {"recipe": {"version": 1, "name": pb.name, "category": pb.category, "photos": [], "bodies": [first],
                        "site": {"icao": project.icao, "lon": at[0], "lat": at[1], "heading": round(heading, 2)},
-                       "replaces": [pb.id]}, "neighbors": near}
+                       "replaces": [pb.id] if pb.id else []}, "neighbors": near,
+            "sure_roof": pb.height_source.startswith("nrw")}
 
 
 def api_photo_add(st: "AppState", body: dict) -> dict:

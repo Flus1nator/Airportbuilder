@@ -462,6 +462,7 @@ $("#btn-import").addEventListener("click", async () => {
   if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
   const source = $("#imp-path").value.trim();
   if (!source) return;
+  if (await window.AB_xpImport(source)) return;            // X-Plane-Paket: Auswahlliste, sonst MSFS
   const d = await withBusy("Szenerie wird umgewandelt, Texturen werden aufbereitet …",
     () => api("/api/import", { icao: S.project.icao, source, enhance: $("#imp-enhance").checked,
                           imports: S.project.imports || [] }));

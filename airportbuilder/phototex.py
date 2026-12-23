@@ -3,7 +3,7 @@
 Jede Fläche (photomodel.Face) bekommt ein eigenes Bild in festem Maßstab (Pixel je Meter). Beim Speichern
 kommen alle Bilder zusammen auf einen Texturbogen mit Normal-Map und Nachtlicht für X-Plane 12.
 
-Nur Pillow, kein numpy, damit das Programm klein bleibt und offline läuft."""
+Alles mit Pillow und offline. Die Erkennung aus Fotos (autofit.py, autobake.py) liefert nur fertige Wandbilder zu."""
 
 from __future__ import annotations
 
@@ -48,6 +48,7 @@ class PhotoStore:
     def add(self, data: bytes) -> dict:
         try:
             with Image.open(io.BytesIO(data)) as im:
+                focal = _focal(im)
                 im = ImageOps.exif_transpose(im).convert("RGB")
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as ex:
             raise ValueError("Dieses Bild lässt sich nicht lesen. Möglich sind JPG, PNG, WebP, BMP und TIFF "
@@ -57,7 +58,10 @@ class PhotoStore:
         im.thumbnail((MAX_PHOTO, MAX_PHOTO), Image.LANCZOS)
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=95, subsampling=0)       # ohne Aufnahmeort und andere Zusatzdaten
-        return self._write(buf.getvalue(), im.size)
+        out = self._write(buf.getvalue(), im.size)
+        if focal:                                             # im Verhältnis zur Bildbreite
+            out["focal"] = round(focal * math.hypot(*im.size) / 43.27 / im.size[0], 3)
+        return out
 
     def _write(self, jpg: bytes, size: tuple[int, int]) -> dict:
         pid = hashlib.sha256(jpg).hexdigest()[:16]
@@ -81,6 +85,15 @@ class PhotoStore:
         if not p.is_file():
             raise ValueError("Ein verwendetes Foto fehlt. Bitte neu laden.")
         return _load(str(p))
+
+
+def _focal(im: Image.Image) -> float | None:
+    """Brennweite umgerechnet auf Kleinbild (mm), wenn die Kamera sie eingetragen hat."""
+    try:
+        v = float(im.getexif().get_ifd(0x8769).get(41989) or 0)
+    except (AttributeError, TypeError, ValueError, ZeroDivisionError, OSError):
+        return None
+    return v if 8 <= v <= 400 else None
 
 
 @functools.lru_cache(maxsize=6)

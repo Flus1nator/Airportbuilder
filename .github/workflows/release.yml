@@ -60,6 +60,7 @@ jobs:
         run: |
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name Airportbuilder --icon assets/airportbuilder.ico \
             --add-data "airportbuilder/web;airportbuilder/web" \
+            --add-data "airportbuilder/data;airportbuilder/data" \
             --collect-all webview \
             run_airportbuilder.py
           mkdir -p dist/Airportbuilder/tools
@@ -112,13 +113,14 @@ jobs:
       - name: Tests
         run: |
           python -m pip install --upgrade pip
-          python -m pip install Pillow certifi pytest pyinstaller
+          python -m pip install Pillow certifi numpy "opencv-python-headless>=5.0,<6" pytest pyinstaller
           python -m pytest -q tests
       - name: Programm bauen
         # Unter Linux öffnet sich die Oberfläche im Standardbrowser (kein pywebview nötig).
         run: |
           python -m PyInstaller --noconfirm --clean --onedir --name Airportbuilder \
             --add-data "airportbuilder/web:airportbuilder/web" \
+            --add-data "airportbuilder/data:airportbuilder/data" \
             --exclude-module webview \
             run_airportbuilder.py
           mkdir -p dist/Airportbuilder/tools

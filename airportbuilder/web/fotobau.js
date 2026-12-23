@@ -685,5 +685,6 @@ window.AB_photo = {
       await open(d, id);
     } catch (e) { alert(e.message); }
   },
+  async adopt(d) { await open(d); P.dirty = true; },              // Vorlage aus der automatischen Erzeugung
   state: P,
 };

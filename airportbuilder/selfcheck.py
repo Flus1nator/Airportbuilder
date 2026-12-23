@@ -31,7 +31,7 @@ def self_check(icao: str, report: str) -> int:
 
     try:
         page = call("/").decode("utf-8")
-        files = ["/static/" + p for p in ("app.js", "airports.js", "library.js", "texedit.js", "viewer.js", "replace.js", "fotobau.js", "style.css")]
+        files = ["/static/" + p for p in ("app.js", "airports.js", "library.js", "texedit.js", "viewer.js", "replace.js", "fotobau.js", "autobau.js", "xpimport.js", "style.css")]
         out["page"] = "<html" in page and all(len(call(f)) > 1000 for f in files)
         out["tools"] = json.loads(call("/api/tools_check", {}))
         project = {"icao": icao, "buildings": [], "base": {"kind": "default", "choices": {}}}
@@ -48,6 +48,7 @@ def self_check(icao: str, report: str) -> int:
                 "w0": {"items": [{"type": "text", "text": "Ü", "rect": [1, 1, 3, 1]}, {"type": "window", "rect": [5, 1, 2, 1]}]},
                 "w1": {"mat": "ziegel"}, "w2": {"mat": "trapez"}, "roof": {"mat": "dachziegel"}}
             out["photo_faces"] = len(json.loads(call("/api/photo_scene", {"recipe": recipe})).get("faces") or [])
+            out["auto_share"] = _auto_check(call, recipe)
     except Exception as ex:  # noqa: BLE001
         out["errors"].append(f"{type(ex).__name__}: {ex}")
     finally:
@@ -57,10 +58,44 @@ def self_check(icao: str, report: str) -> int:
     return 1 if out["errors"] or not out.get("page") else 0
 
 
+def _auto_check(call, recipe: dict) -> float:
+    """Erzeugung aus Fotos anlaufen lassen: Netz, OpenCV und Rechenprozesse müssen im fertigen Programm arbeiten."""
+    import base64
+    import io
+    import time
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (480, 320), (110, 170, 230))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 200, 480, 320), fill=(95, 95, 95))
+    d.rectangle((90, 120, 390, 215), fill=(225, 222, 215), outline=(60, 60, 60), width=3)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    p = json.loads(call("/api/photo_add", {"name": "test.png", "data": base64.b64encode(buf.getvalue()).decode()}))
+    call("/api/auto_start", {"recipe": recipe, "photos": [p], "sure_roof": True})
+    end, s = time.monotonic() + 200, {}
+    while time.monotonic() < end:
+        s = json.loads(call("/api/auto_status", {}))
+        if s.get("done") or s.get("share", 0) > .3:
+            break
+        time.sleep(1)
+    if s.get("error"):
+        raise RuntimeError("Gebäude aus Fotos: " + s["error"])
+    call("/api/auto_cancel", {})
+    while time.monotonic() < end and not json.loads(call("/api/auto_status", {})).get("done"):
+        time.sleep(.5)
+    return s.get("share", 0)
+
+
 def net_check(report: str) -> int:
     """Airportbuilder --net-check <Bericht.json>: Update-Suche und Werkzeug-Download über das Internet."""
     from . import tools, update
     out: dict = {"errors": [], "log": []}
+    try:                                    # OpenCV braucht auf fremden Distributionen alle Bibliotheken im Programm
+        import numpy as np
+        from . import vision
+        out["vision"] = list(vision.classes(np.zeros((240, 320, 3), np.uint8), 320).shape)
+    except Exception as ex:  # noqa: BLE001
+        out["errors"].append(f"Bilderkennung: {ex}")
     try:
         out["update"] = update.check()["latest"]
     except urllib.error.HTTPError as ex:

@@ -153,7 +153,7 @@ function renderLibrary() {
       <div class="muted small">${esc(i.type_text)} · ${esc(i.size_text)}</div>
       ${i.origin ? `<div class="muted small">Aus: ${esc(i.origin)}</div>` : ""}
       <div class="row wrap"><button class="btn tiny primary" data-act="place">Einsetzen</button>
-        ${i.photo ? '<button class="btn tiny" data-act="photo">Aus Fotos weiterbauen</button>' : ""}
+        ${i.photo ? '<button class="btn tiny" data-act="photo">Im Editor bearbeiten</button>' : ""}
         <button class="btn tiny" data-act="texture">Textur bearbeiten</button>
         <button class="btn tiny" data-act="export" title="Als ZIP in den Download-Ordner legen">Als ZIP</button>
         <button class="btn tiny" data-act="rename">Umbenennen</button>
@@ -187,10 +187,10 @@ $("#lib-list").addEventListener("click", async (ev) => {
   } catch (e) { alert(e.message); }
 });
 
-$("#lib-photo").addEventListener("click", () => window.AB_photo?.start(null));
+$("#lib-photo").addEventListener("click", () => window.AB_auto?.start({}));
 $("#be-photo").addEventListener("click", () => {
   const b = findB(S.selected), own = b && LIB.items.find((i) => i.photo && i.id === (b.obj || "").split("/")[1]);
-  if (b) own ? window.AB_photo?.edit(own.id) : window.AB_photo?.start(b.id);
+  if (b) own ? window.AB_photo?.edit(own.id) : window.AB_auto?.start({ building: b.id });
 });
 $("#lib-import").addEventListener("click", () => $("#lib-file").click());
 $("#lib-file").addEventListener("change", (e) => {

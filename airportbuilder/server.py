@@ -29,7 +29,9 @@ from .imports import load_import_data, new_import, object_edit, replacement_cate
 from . import airports, objmap
 from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
+from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
+from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
 from .subtypes import SUBTYPES, for_ui
@@ -65,6 +67,7 @@ class AppState:
         self.textures = TextureStore(self.cache_dir)
         self.meshes = MeshStore(self.cache_dir, self.textures)
         self.photos = PhotoStore(self.cache_dir / "fotos")
+        self.auto = None                     # laufende Erzeugung aus Fotos (auto_api.Job)
 
     def names(self) -> dict[str, str]:
         return objmap.load_name_index(self.cache_dir / "msfs_names.json")
@@ -586,7 +589,7 @@ POST_ROUTES = {
     "/api/import_replace": api_import_replace, "/api/libmap": api_libmap, "/api/libobjects": api_libobjects,
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
-    **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES,
+    **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,

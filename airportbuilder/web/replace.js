@@ -31,6 +31,7 @@ window.AB_onSelect = (sel) => {
   RP.sel = sel;
   const b = rpBuilding();
   $("#v-info-replace").classList.toggle("hidden", !sel?.target);
+  $("#v-info-photo").classList.toggle("hidden", !sel?.target);
   $("#v-info-back").classList.toggle("hidden", !b?.instead?.length);
   $("#v-info-place").classList.toggle("hidden", !b);
   if (!$("#v-pick").classList.contains("hidden")) rpShowTarget();
@@ -95,6 +96,11 @@ function rpOpen() {
   rpList();
 }
 $("#v-info-replace").addEventListener("click", rpOpen);
+$("#v-info-photo").addEventListener("click", () => {
+  const b = rpBuilding(), own = b && LIB.items.find((i) => i.photo && i.id === (b.obj || "").split("/")[1]);
+  if (own && confirm("Dieses Gebäude ist schon aus Fotos entstanden. Im Editor weiterbearbeiten?\nMit „Abbrechen“ wird es neu erzeugt.")) return window.AB_photo.edit(own.id);
+  window.AB_auto.start({ target: RP.sel.target, from3d: true });
+});
 $("#v-pick-close").addEventListener("click", () => $("#v-pick").classList.add("hidden"));
 $("#v-pick-source").addEventListener("change", rpList);
 $("#v-pick-filter").addEventListener("input", () => { clearTimeout(RP.timer); RP.timer = setTimeout(rpList, 250); });
