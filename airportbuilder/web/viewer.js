@@ -159,7 +159,7 @@ function matchWinding(m) {
   }
   return out;
 }
-function geometry(m) {
+export function geometry(m) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(m.pos, 3));
   if (m.uv && m.uv.length) g.setAttribute("uv", new THREE.Float32BufferAttribute(m.uv, 2));
@@ -250,6 +250,9 @@ async function addParts(grp, parts) {
   return missing;
 }
 
+// Wurde das Gebäude an die Stelle eines anderen gesetzt?
+const insteadOf = (id) => !!V.ctx.project.buildings.find((b) => b.id === id)?.instead?.length;
+
 async function drawScene(sc) {
   for (const k of ["base", "generated", "imports", "library"]) clear(V.groups[k]);
   V.pickables = [];
@@ -259,7 +262,7 @@ async function drawScene(sc) {
     const grp = new THREE.Group();
     grp.userData = { id: b.id, label: `${b.name || b.category} · ${b.facade ? b.facade.split("/").slice(-2).join("/") : ""}`
       + (b.fallback ? " (Ersatzkörper, Facade nicht lesbar)" : ""),
-      dims: b.dims, replaces: (sc.base_replaces || {})[b.id] };
+      dims: b.dims, replaces: (sc.base_replaces || {})[b.id], instead: insteadOf(b.id) };
     for (const m of b.meshes) {
       const mesh = new THREE.Mesh(geometry(m), material(m.tex, b.color));
       mesh.castShadow = true; mesh.receiveShadow = true;
@@ -296,7 +299,7 @@ async function drawScene(sc) {
     grp.position.set(o.x, 0, o.z);
     grp.rotation.y = -o.heading * Math.PI / 180;
     grp.userData = { id: o.id, label: `${o.name || ""} · ${o.ref.split("/").slice(-2).join("/")}`,
-      dims: o.dims, replaces: (sc.base_replaces || {})[o.id] };
+      dims: o.dims, replaces: (sc.base_replaces || {})[o.id], instead: insteadOf(o.id) };
     const target = o.kind === "library" ? V.groups.library : o.kind === "import" ? V.groups.imports : V.groups.generated;
     target.add(grp); V.pickables.push(grp);
   });
@@ -319,6 +322,7 @@ function focusOn(id) {
 
 function select(obj) {
   V.hit = null;
+  window.AB_onSelect?.(obj ? { data: obj.userData, target: targetOf(obj.userData) } : null);
   if (V.selected) V.selected.traverse((o) => { if (o.isMesh && o.userData.orig) { o.material = o.userData.orig; delete o.userData.orig; } });
   V.selected = obj;
   $("#v-info").classList.toggle("hidden", !obj);
@@ -334,9 +338,9 @@ function select(obj) {
   $("#v-info-alt").textContent = b
     ? [b.dims && `Original: ${b.dims}`, b.building && (alt ? `Alternative: ${alt.slice(0, 3).map((a) => a.text).join(" + ")}${alt.length > 3 ? ` und ${alt.length - 3} weitere` : ""}`
       : "Alternative: wird aus dem Grundriss des Originals erzeugt")].filter(Boolean).join("\n")
-    : d.replaces ? "Ersetzt das Original an dieser Stelle." : "";
+    : d.replaces || d.instead ? "Ersetzt das Original an dieser Stelle." : "";
   $("#v-info-swap").textContent = b ? "Alternative" : "Original";
-  $("#v-info-swap").classList.toggle("hidden", !(b ? b.building : d.replaces));
+  $("#v-info-swap").classList.toggle("hidden", !(b ? b.building : d.replaces && !d.instead));
   $("#v-info-edit").classList.toggle("hidden", !!b && !b.building);
   $("#v-info-edit").title = b ? "Tauscht das Original gegen das erzeugte Gebäude und öffnet es im Gebäude-Editor" : "";
   $("#v-info-remove").classList.toggle("hidden", !b);
@@ -455,6 +459,12 @@ window.AB3D = {
   refresh(project) {
     V.meshCache.clear(); T.cache.clear();
     if (V.ctx && !$("#viewer").classList.contains("hidden")) { V.ctx.project = project; V.ctx.focus = null; load(V.ctx, true); }
+  },
+  // Szene mit geändertem Projekt neu aufbauen, Kamera bleibt stehen
+  reload(project, selectId) {
+    if (!V.ctx) return null;
+    Object.assign(V.ctx, { project, focus: null, selected: selectId });
+    return load(V.ctx, true);
   },
   open(ctx) {
     if (!V.renderer) init();

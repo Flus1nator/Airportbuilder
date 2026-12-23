@@ -31,7 +31,7 @@ def self_check(icao: str, report: str) -> int:
 
     try:
         page = call("/").decode("utf-8")
-        files = ["/static/" + p for p in ("app.js", "airports.js", "library.js", "texedit.js", "viewer.js", "style.css")]
+        files = ["/static/" + p for p in ("app.js", "airports.js", "library.js", "texedit.js", "viewer.js", "replace.js", "fotobau.js", "style.css")]
         out["page"] = "<html" in page and all(len(call(f)) > 1000 for f in files)
         out["tools"] = json.loads(call("/api/tools_check", {}))
         project = {"icao": icao, "buildings": [], "base": {"kind": "default", "choices": {}}}
@@ -41,6 +41,13 @@ def self_check(icao: str, report: str) -> int:
         out["buildings"] = sum(1 for b in items if b["building"])
         refs = {p["ref"] for b in items for p in b["parts"]} | {o["ref"] for o in scene.get("objects") or []}
         out["meshes"] = sum(1 for r in sorted(refs) if call("/api/mesh?ref=" + urllib.parse.quote(r)) != b"{}")
+        # Gebäude aus Fotos: Schrift, Fenster und alle Materialien brauchen mitgelieferte Dateien
+        recipe = json.loads(call("/api/photo_start", {})).get("recipe") or {}
+        if recipe:
+            recipe["bodies"][0]["faces"] = {
+                "w0": {"items": [{"type": "text", "text": "Ü", "rect": [1, 1, 3, 1]}, {"type": "window", "rect": [5, 1, 2, 1]}]},
+                "w1": {"mat": "ziegel"}, "w2": {"mat": "trapez"}, "roof": {"mat": "dachziegel"}}
+            out["photo_faces"] = len(json.loads(call("/api/photo_scene", {"recipe": recipe})).get("faces") or [])
     except Exception as ex:  # noqa: BLE001
         out["errors"].append(f"{type(ex).__name__}: {ex}")
     finally:

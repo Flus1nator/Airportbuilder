@@ -58,6 +58,7 @@ def main() -> None:
         r = json.loads(report.read_text(encoding="utf-8"))
         assert code == 0 and not r["errors"], "Selbsttest fehlgeschlagen"
         assert r["buildings"] == 3 and r["models"] >= 3 and r["meshes"] >= 2, "3D-Szene unvollständig"
+        assert r["photo_faces"] >= 5, "Gebäude aus Fotos unvollständig"
         assert not r["tools"]["missing"] and copied(app), "Werkzeuge nicht kopiert"
 
         # Update-Suche und Werkzeug-Download über HTTPS (0.7.0 fand auf manchen Systemen keine Zertifikate)

@@ -102,6 +102,7 @@
         <div class="row wrap">
           <button id="be-copy" class="btn" title="Kopie mit einem Klick auf die Karte setzen (Strg+C, Strg+V)">Kopieren</button>
           <button id="be-store" class="btn" title="In der eigenen Bibliothek ablegen und an jedem Airport verwenden">In Bibliothek speichern</button>
+          <button id="be-photo" class="btn" title="Grundriss und Höhe übernehmen und das Gebäude mit eigenen Fotos nachbauen">Aus Fotos nachbauen</button>
           <button id="be-texture" class="btn" title="Texturen dieses Gebäudes in einer eigenen Kopie anpassen">Textur bearbeiten</button>
           <button id="be-edit" class="btn">Form bearbeiten</button>
           <button id="be-delete" class="btn danger">Löschen</button>
@@ -121,6 +122,11 @@
       <div class="list-head">
         <input id="lib-filter" type="search" placeholder="Filtern (Name, Typ) …">
         <span id="lib-count" class="muted small"></span>
+      </div>
+      <div class="row wrap">
+        <button id="lib-photo" class="btn primary grow" title="Gebäude aus Baukörpern und eigenen Fotos nachbauen">＋ Gebäude aus Fotos</button>
+        <button id="lib-import" class="btn" title="Weitergegebenes Gebäude (ZIP) in die Bibliothek aufnehmen">ZIP aufnehmen …</button>
+        <input id="lib-file" type="file" accept=".zip" class="hidden">
       </div>
       <ul id="lib-list" class="lib-cards"></ul>
       <div class="muted small">Ordner: <span id="lib-dir"></span> (änderbar in den Einstellungen)</div>
@@ -267,6 +273,7 @@
     <label class="check"><input id="v-imports" type="checkbox" checked> Importierte Modelle</label>
     <label class="check"><input id="v-library" type="checkbox" checked> Bibliotheksobjekte</label>
     <span class="muted small grow">Linke Maustaste drehen, rechte verschieben, Mausrad zoomen, Klick wählt aus.</span>
+    <button id="v-undo" class="btn tiny hidden" title="Letzten Austausch zurücknehmen">Rückgängig</button>
     <button id="v-reload" class="btn tiny">Neu laden</button>
     <button id="v-close" class="btn tiny">Schließen</button>
   </div>
@@ -281,13 +288,35 @@
     <div id="v-info-text"></div>
     <div id="v-info-alt" class="muted small"></div>
     <div class="row wrap">
-      <button id="v-info-swap" class="btn tiny primary hidden"></button>
+      <button id="v-info-replace" class="btn tiny primary" title="Anderes Gebäude an diese Stelle setzen">Aus Bibliothek ersetzen …</button>
+      <button id="v-info-back" class="btn tiny hidden" title="Das bisherige Gebäude wieder hinstellen">Original zurückholen</button>
+      <button id="v-info-swap" class="btn tiny hidden"></button>
       <button id="v-info-edit" class="btn tiny">Im Editor bearbeiten</button>
       <button id="v-info-remove" class="btn tiny danger hidden">Entfernen</button>
       <button id="v-info-copy" class="btn tiny" title="Kopie auf der Karte einsetzen">Kopieren</button>
       <button id="v-info-store" class="btn tiny" title="In der eigenen Bibliothek ablegen">In Bibliothek speichern</button>
       <button id="v-info-texture" class="btn tiny" title="Öffnet die Textur an der angeklickten Stelle">Textur bearbeiten</button>
     </div>
+    <div id="v-info-place" class="v-place hidden">
+      <span class="muted small">Drehen</span>
+      <button class="btn tiny" data-v-turn="-90">−90°</button><button class="btn tiny" data-v-turn="-1">−1°</button>
+      <button class="btn tiny" data-v-turn="1">+1°</button><button class="btn tiny" data-v-turn="90">+90°</button>
+      <button class="btn tiny" data-v-turn="180">180°</button><span id="v-place-heading" class="muted small"></span>
+      <span class="muted small">Schieben</span>
+      <button class="btn tiny" data-v-move="0,1" title="0,5 m nach Norden, mit Umschalt 5 m">N</button>
+      <button class="btn tiny" data-v-move="1,0" title="0,5 m nach Osten, mit Umschalt 5 m">O</button>
+      <button class="btn tiny" data-v-move="0,-1" title="0,5 m nach Süden, mit Umschalt 5 m">S</button>
+      <button class="btn tiny" data-v-move="-1,0" title="0,5 m nach Westen, mit Umschalt 5 m">W</button>
+    </div>
+  </div>
+  <div id="v-pick" class="v-pick hidden">
+    <div class="row"><strong class="grow">Gebäude ersetzen</strong><button id="v-pick-close" class="btn tiny">Schließen</button></div>
+    <div id="v-pick-target" class="small"></div>
+    <select id="v-pick-source"><option value="own">Eigene Bibliothek</option><option value="xplane">X-Plane-Modelle</option></select>
+    <div id="v-pick-type" class="row"><select id="v-pick-category"></select><select id="v-pick-subtype"></select></div>
+    <div class="list-head"><input id="v-pick-filter" type="search" placeholder="Filtern …"><span id="v-pick-count" class="muted small"></span></div>
+    <label class="check" title="Gilt für Facades. Fertige Modelle behalten immer ihre eigene Größe."><input id="v-pick-fit" type="checkbox" checked> Anpassbare Modelle übernehmen den alten Grundriss</label>
+    <ul id="v-pick-list" class="lib-cards"></ul>
   </div>
   <div id="v-status" class="viewer-status muted small"></div>
   </div>
@@ -325,7 +354,7 @@
       </div>
       <label class="check"><input id="te-uv" type="checkbox"> Genutzte Flächen anzeigen</label>
       <hr>
-      <label>Name in der Bibliothek <input id="te-name" type="text"></label>
+      <label id="te-name-row">Name in der Bibliothek <input id="te-name" type="text"></label>
       <label class="check" id="te-flatten-row"><input id="te-flatten" type="checkbox" checked> Relief an geänderten Stellen glätten</label>
       <label class="check" id="te-unlit-row"><input id="te-unlit" type="checkbox" checked> Nachtlicht an geänderten Stellen entfernen</label>
       <label class="check" id="te-all-row"><input id="te-all" type="checkbox"> <span>Für alle gleichen Gebäude übernehmen</span></label>
@@ -333,6 +362,47 @@
       <button id="te-overwrite" class="btn wide hidden" disabled>Eigenes Modell überschreiben</button>
       <div id="te-status" class="muted small"></div>
     </aside>
+  </div>
+</div>
+
+<div id="pb-root" class="viewer fotobau hidden">
+  <div class="viewer-bar">
+    <strong>Gebäude aus Fotos</strong>
+    <input id="pb-name" type="text" placeholder="Name des Gebäudes" maxlength="80">
+    <select id="pb-category" title="Gebäudetyp"></select>
+    <span class="pb-group"><button class="btn tiny" data-pb-split="3d">3D</button><button class="btn tiny active" data-pb-split="both">Beides</button><button class="btn tiny" data-pb-split="2d">Foto</button></span>
+    <span class="grow"></span>
+    <button id="pb-undo" class="btn tiny" title="Strg+Z">Rückgängig</button>
+    <button id="pb-redo" class="btn tiny" title="Strg+Y">Wiederholen</button>
+    <button id="pb-save" class="btn tiny primary">In Bibliothek speichern</button>
+    <button id="pb-place" class="btn tiny accent">Speichern und einsetzen</button>
+    <button id="pb-close" class="btn tiny">Schließen</button>
+  </div>
+  <div class="pb-main">
+    <aside class="te-side">
+      <div class="pb-head">Baukörper</div>
+      <ul id="pb-bodies" class="pb-list"></ul>
+      <div class="row wrap pb-add">
+        <button class="btn tiny" data-pb-add="box">＋ Quader</button><button class="btn tiny" data-pb-add="round">＋ Rundbau</button>
+        <button class="btn tiny" data-pb-add="cab">＋ Tower-Kanzel</button><button class="btn tiny" data-pb-add="deck">＋ Umlauf</button>
+        <button class="btn tiny" data-pb-add="tube">＋ Zylinder</button><button class="btn tiny" data-pb-add="mast">＋ Mast</button>
+      </div>
+      <div id="pb-near" class="hidden"><div class="pb-head">Angebaute Gebäude der Karte</div><ul id="pb-near-list" class="pb-list"></ul></div>
+      <div id="pb-body"></div>
+      <label title="Größe des Texturbogens. 4096 ist schärfer, 2048 spart Grafikspeicher.">Textur höchstens
+        <select id="pb-quality"><option value="4096">4096 Pixel</option><option value="2048">2048 Pixel</option></select></label>
+    </aside>
+    <div id="pb-mid" class="pb-mid" data-split="both">
+      <div id="pb-3d" class="pb-3d"><div id="pb-status" class="viewer-status muted small"></div></div>
+      <div class="pb-2d">
+        <div class="pb-bar"><span class="pb-group"><button class="btn tiny active" data-pb-pane="photo">Foto</button><button class="btn tiny" data-pb-pane="face">Fläche</button></span>
+          <span id="pb-pane-hint" class="muted small"></span></div>
+        <div class="pb-canvas"><canvas id="pb-canvas"></canvas></div>
+        <div id="pb-photos" class="pb-photos"></div>
+        <input id="pb-file" type="file" accept="image/*" multiple class="hidden">
+      </div>
+    </div>
+    <aside class="te-side pb-right"><div class="pb-head">Gewählte Fläche</div><div id="pb-face"></div></aside>
   </div>
 </div>
 
@@ -344,6 +414,8 @@
 <script src="/static/airports.js"></script>
 <script src="/static/library.js"></script>
 <script src="/static/texedit.js"></script>
+<script src="/static/replace.js"></script>
 <script type="module" src="/static/viewer.js"></script>
+<script type="module" src="/static/fotobau.js"></script>
 </body>
 </html>

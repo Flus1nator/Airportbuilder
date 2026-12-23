@@ -1050,7 +1050,7 @@ async function openAirport(reload) {
   const d = await withBusy(`${icao} wird geladen …`, () => api("/api/open", { icao, reload_buildings: !!reload }));
   if (!d) return;
   stopPlacing(); map.closePopup();
-  S.layout = d.layout; S.project = d.project; S.ortho = d.ortho; S.baseSources = d.base_sources;
+  S.layout = d.layout; S.project = d.project; S.ortho = d.ortho; S.baseSources = d.base_sources; window.AB_forgetUndo();
   drawBaseSources();
   selectBuilding(null);
   S.importData = {}; S.impSel = null; S.libType = null; showImportEditor();

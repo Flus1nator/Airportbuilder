@@ -15,6 +15,8 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
 - **Flughäfen auf der Karte:** Alle Flughäfen deiner X-Plane-Installation sind markiert. Ein Klick zeigt einen Steckbrief, von dort lässt sich der Airport direkt öffnen. Dazu gibt es eine Luftfahrtkarte als alternative Grundkarte.
 - **Unterkategorien und Modellwahl:** Zu jedem Gebäudetyp gibt es Arten mit passenden Modellen, z. B. Garage, Kaserne, Tank oder Wasserturm und neun Arten von Towern.
 - **Kopieren und eigene Bibliothek:** Gebäude kopieren, drehen und an jedem Airport wiederverwenden.
+- **Gebäude aus Fotos:** Eigene Fotos auf Wände legen und Gebäude realitätsnah nachbauen, offline im Programm.
+- **Austausch in 3D:** Gebäude in der 3D-Vorschau anklicken und durch ein Gebäude aus der Bibliothek ersetzen.
 - **Textur-Editor:** Werbung, Flugzeuge und andere Störungen aus Gebäudetexturen entfernen, ohne die Originaldateien zu ändern.
 - **Beleuchtung:** Runway-Randbefeuerung, Mittellinie, Anflugbefeuerung, TDZ und REIL je Runway. PAPI, Windsack und Beacon lassen sich setzen und verschieben. „Beleuchtung vorschlagen“ ergänzt Fehlendes.
 - **Austausch einzelner Gebäude:** Der X-Plane-Standard bzw. ein vorhandenes Custom-Scenery-Paket wird geladen und in 3D gezeigt; je Gebäude entscheidest du, ob das Original bleibt oder das erzeugte Gebäude eingesetzt wird.
@@ -109,6 +111,29 @@ oder eine ZIP-Datei angeben und auf *Importieren* klicken.
 - Den Ordner der Bibliothek wählst du in den Einstellungen (Standard: `%APPDATA%\Airportbuilder\library`). Beim Wechsel lassen sich vorhandene Einträge mitnehmen.
 - Beim Bauen landen verwendete eigene Modelle im Ordner `airportbuilder_library` des Pakets.
 
+## Gebäude aus Fotos
+
+Im Reiter *Bibliothek* mit *＋ Gebäude aus Fotos*, oder bei einem Gebäude der Karte mit *Aus Fotos nachbauen*. Dann sind
+Grundriss, Höhe und Standort schon eingetragen, und angebaute Gebäude lassen sich mit ＋ dazunehmen. Alles läuft offline
+auf deinem Rechner, die Fotos werden nirgends hochgeladen.
+
+1. Form aus Baukörpern zusammensetzen: Quader, Rundbau, Tower-Kanzel, Umlauf mit Geländer, Zylinder, Mast, mit fünf Dachformen.
+2. Fotos hinzufügen, in der 3D-Ansicht eine Wand anklicken und *＋ Fotoausschnitt* wählen.
+3. Die vier Punkte im Foto auf die Ecken der Wand ziehen. Der Ausschnitt wird entzerrt und auf die Wand gelegt. Aus der
+   Perspektive wird das Seitenverhältnis geschätzt, damit lässt sich die Höhe oder Breite übernehmen.
+4. *Stellen retuschieren* entfernt Autos oder Personen vor der Wand.
+5. Wo kein gutes Foto da ist: Material, Fenster, Tore, Türen und Schriften aus dem Programm.
+6. *In Bibliothek speichern*. Es entsteht ein X-Plane-12-Modell mit Textur, Normal-Map und Nachtlicht. Der Eintrag lässt
+   sich jederzeit mit *Aus Fotos weiterbauen* ändern.
+
+Das Programm erkennt die Form nicht selbst aus den Fotos. Am besten sind scharfe Fotos, auf denen alle vier Ecken einer
+Wand zu sehen sind. Weitwinkelfotos mit gebogenen Linien passen schlechter. Verwende für veröffentlichte Szenerien nur
+eigene Fotos oder solche mit Erlaubnis.
+
+*Als ZIP* legt einen Eintrag in den Download-Ordner, *ZIP aufnehmen* holt ihn auf einem anderen Rechner in die Bibliothek.
+Die ZIP-Datei enthält auch die Originalfotos, damit sich das Gebäude weiter bearbeiten lässt. In gebaute Szenerien kommen
+die Originalfotos nicht.
+
 ## Texturen bearbeiten
 
 1. *Textur bearbeiten* im Gebäude-Editor, in der Bibliothek oder in der 3D-Vorschau. Aus der 3D-Vorschau öffnet sich die Textur genau an der angeklickten Stelle.
@@ -134,6 +159,10 @@ Beim Start fragt der Airportbuilder auf GitHub nach der neuesten Version. *Jetzt
 
 ## 3D-Vorschau
 
+Gebäude anklicken und *Aus Bibliothek ersetzen …* wählen: Zur Auswahl stehen die eigene Bibliothek und alle X-Plane-Modelle
+mit Vorschaubild. Das neue Gebäude übernimmt Lage und Ausrichtung und lässt sich dort drehen und schieben. *Original
+zurückholen* und *Rückgängig* machen den Tausch rückgängig. Das geht mit erzeugten Gebäuden, der Ausgangsszenerie und Importen.
+
 *3D-Vorschau* oben zeigt das Projekt so, wie X-Plane es bauen würde, ohne X-Plane zu starten:
 
 - Erzeugte Gebäude mit der echten Geometrie und Textur der gewählten X-Plane-Facade (Länge, Breite, Höhe wie im Sim).
@@ -151,7 +180,7 @@ Beim Start fragt der Airportbuilder auf GitHub nach der neuesten Version. *Jetzt
 - Luftbilder: nur deine lokalen Ortho4XP-Kacheln, sie werden nicht weitergegeben. Online-Grundkarte: © OpenStreetMap.
 - Luftfahrtkarten: © open flightmaps, © openAIP (CC BY-NC 4.0).
 - Google-Maps-Bilder werden bewusst nicht verwendet (Nutzungsbedingungen).
-- Mitgeliefert: [Leaflet](https://leafletjs.com) (BSD-2), [Leaflet-Geoman](https://geoman.io) (MIT), [three.js](https://threejs.org) (MIT).
+- Mitgeliefert: [Leaflet](https://leafletjs.com) (BSD-2), [Leaflet-Geoman](https://geoman.io) (MIT), [three.js](https://threejs.org) (MIT), [Liberation Sans](https://github.com/liberationfonts/liberation-fonts) (SIL OFL 1.1).
 
 ## Entwicklung
 

@@ -47,6 +47,7 @@ class ProjectBuilding:
     parts: list[str] = field(default_factory=list)       # weitere OBJ-Dateien desselben Modells
     heading: float | None = None      # Ausrichtung; None = Längsachse des Grundrisses
     offset: list[float] | None = None # Modellursprung neben dem Grundriss-Mittelpunkt (Meter bei Kurs 0)
+    instead: list[str] = field(default_factory=list)     # was dieses Gebäude ersetzt (siehe replace.py)
 
     def to_building(self) -> Building | None:
         ring = clean_ring([tuple(p) for p in self.ring])

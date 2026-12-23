@@ -173,6 +173,11 @@ def _copy_into(item: dict, m: Model, replace: dict[Path, bytes] | None = None) -
         names = [userlib.ref(item["id"], n) for n in copy_model(m.files, stage, replace)]
         item["facade" if not m.object else "obj"] = names[0]
         item["parts"] = names[1:]
+        source = userlib.item_dir(m.library_id) if m.library_id else None
+        if source and (source / userlib.RECIPE).is_file():         # Gebäude aus Fotos bleibt weiter bearbeitbar
+            for f in (source / userlib.RECIPE, *source.glob("foto_*")):
+                shutil.copyfile(f, stage / f.name)
+            item.update(photo=True, retouched=True, site=userlib.load_item(m.library_id).get("site"))
         return userlib.commit(item, stage)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)

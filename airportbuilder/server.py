@@ -29,6 +29,9 @@ from .imports import load_import_data, new_import, object_edit, replacement_cate
 from . import airports, objmap
 from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
+from .photo_api import ROUTES as PHOTO_ROUTES
+from .phototex import PhotoStore
+from .replace import ROUTES as REPLACE_ROUTES
 from .subtypes import SUBTYPES, for_ui
 from .scene import MeshStore, TextureStore, base_scene, building_scene
 from .imagery import dds_to_jpeg, find_textures, texture_preview
@@ -61,6 +64,7 @@ class AppState:
         self.cache_dir = default_cache_dir()
         self.textures = TextureStore(self.cache_dir)
         self.meshes = MeshStore(self.cache_dir, self.textures)
+        self.photos = PhotoStore(self.cache_dir / "fotos")
 
     def names(self) -> dict[str, str]:
         return objmap.load_name_index(self.cache_dir / "msfs_names.json")
@@ -582,7 +586,8 @@ POST_ROUTES = {
     "/api/import_replace": api_import_replace, "/api/libmap": api_libmap, "/api/libobjects": api_libobjects,
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
-    **LIBRARY_ROUTES, "/api/airports": api_airports, "/api/airport_info": api_airport_info,
+    **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES,
+    "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
     "/api/tools_check": api_tools_check, "/api/tools_download": api_tools_download,
@@ -653,6 +658,11 @@ def make_handler(st: AppState):
                     if png is None:
                         return self._send(404, b"keine Textur", "text/plain")
                     return self._send(200, png, "image/png", cache=True)
+                if path == "/api/photo":
+                    p = st.photos.path((q.get("id") or [""])[0])
+                    if not p.is_file():
+                        return self._send(404, b"kein Foto", "text/plain")
+                    return self._send(200, p.read_bytes(), "image/jpeg", cache=True)
                 if path == "/api/tex_full":
                     png = st.textures.full((q.get("k") or [""])[0])
                     if png is None:

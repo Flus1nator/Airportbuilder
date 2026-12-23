@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from .library import FacadeLibrary
 
 PREFIX = "airportbuilder_library"
+RECIPE = "vorlage.json"         # Vorlage und Fotos eines Gebäudes aus Fotos (gehören nicht ins Szeneriepaket)
 _REF = re.compile(rf"^{PREFIX}/([A-Za-z0-9_-]+)/([^/\\]+)$")
 _ID = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -202,5 +203,5 @@ def copy_used(buildings: Iterable["Building"], out: Path) -> int:
     if target.is_dir():
         shutil.rmtree(target)
     for i in sorted(ids):
-        shutil.copytree(item_dir(i), target / i, ignore=shutil.ignore_patterns("item.json"))
+        shutil.copytree(item_dir(i), target / i, ignore=shutil.ignore_patterns("item.json", RECIPE, "foto_*"))
     return len(ids)

@@ -153,7 +153,9 @@ function renderLibrary() {
       <div class="muted small">${esc(i.type_text)} · ${esc(i.size_text)}</div>
       ${i.origin ? `<div class="muted small">Aus: ${esc(i.origin)}</div>` : ""}
       <div class="row wrap"><button class="btn tiny primary" data-act="place">Einsetzen</button>
+        ${i.photo ? '<button class="btn tiny" data-act="photo">Aus Fotos weiterbauen</button>' : ""}
         <button class="btn tiny" data-act="texture">Textur bearbeiten</button>
+        <button class="btn tiny" data-act="export" title="Als ZIP in den Download-Ordner legen">Als ZIP</button>
         <button class="btn tiny" data-act="rename">Umbenennen</button>
         <button class="btn tiny danger" data-act="delete">Löschen</button></div></div></li>`).join("")
     || `<li class="body muted small" style="padding:10px">${LIB.items.length ? "Kein Treffer." : "Noch nichts gespeichert."}</li>`;
@@ -166,6 +168,8 @@ $("#lib-list").addEventListener("click", async (ev) => {
   try {
     if (act === "place") return startPlacing({ pts: it.ring, heading: 0, body: { library: it.id }, name: it.name });
     if (act === "texture") return window.AB_texture({ library: it.id });
+    if (act === "photo") return window.AB_photo.edit(it.id);
+    if (act === "export") { const d = await api("/api/library_export", { id: it.id }); logLine(`„${it.name}“ gespeichert: ${d.path}`); alert(`Gespeichert unter\n${d.path}`); return; }
     if (act === "rename") {
       const name = prompt("Neuer Name", it.name);
       if (!name?.trim()) return;
@@ -181,6 +185,24 @@ $("#lib-list").addEventListener("click", async (ev) => {
     }
     await loadLibrary();
   } catch (e) { alert(e.message); }
+});
+
+$("#lib-photo").addEventListener("click", () => window.AB_photo?.start(null));
+$("#be-photo").addEventListener("click", () => {
+  const b = findB(S.selected), own = b && LIB.items.find((i) => i.photo && i.id === (b.obj || "").split("/")[1]);
+  if (b) own ? window.AB_photo?.edit(own.id) : window.AB_photo?.start(b.id);
+});
+$("#lib-import").addEventListener("click", () => $("#lib-file").click());
+$("#lib-file").addEventListener("change", (e) => {
+  const f = e.target.files[0], r = new FileReader();
+  e.target.value = "";
+  if (!f) return;
+  r.onerror = () => alert("Die Datei lässt sich nicht lesen.");
+  r.onload = async () => {
+    const d = await withBusy("Gebäude wird aufgenommen …", () => api("/api/library_import", { data: r.result }));
+    if (d) { logLine(`„${d.item.name}“ in die eigene Bibliothek aufgenommen.`); await loadLibrary(); }
+  };
+  r.readAsDataURL(f);
 });
 
 window.AB_store = async (target) => {

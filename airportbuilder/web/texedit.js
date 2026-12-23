@@ -125,7 +125,23 @@ const teCanvas = $("#te-canvas canvas"), teCtx = teCanvas.getContext("2d");
 
 function teStatus(t) { $("#te-status").textContent = t || ""; }
 
+// Einzelnes Bild bearbeiten (Gebäude aus Fotos): done bekommt die fertige Zeichenfläche
+window.AB_retouch = async (image, done) => {
+  TE.no++;
+  Object.assign(TE, { target: null, custom: done, tex: null, sel: null,
+    info: { name: image.name, textures: [{ key: "", name: image.name, label: "", ...image, uv: [], canvas: null, undo: [], redo: [], box: null }] } });
+  $("#te-title").textContent = image.name;
+  $("#te-texture").innerHTML = `<option value="0">${esc(image.name)}</option>`;
+  for (const id of ["te-all-row", "te-overwrite", "te-name-row"]) $("#" + id).classList.add("hidden");
+  $("#te-save").textContent = "Übernehmen";
+  const top = document.querySelector(".topbar"), foot = document.querySelector(".logbar");
+  $("#texedit").style.top = top.offsetHeight + "px"; $("#texedit").style.bottom = foot.offsetHeight + "px";
+  $("#texedit").classList.remove("hidden");
+  await showTexture(0);
+};
+
 window.AB_texture = async (target, hit) => {
+  TE.custom = null; $("#te-name-row").classList.remove("hidden");
   const no = ++TE.no;
   let d;
   busy(true, "Texturen werden geladen …");
@@ -164,7 +180,7 @@ async function showTexture(i) {
   if (!t.canvas) {
     teStatus("Textur wird geladen …");
     const img = new Image();
-    img.src = `/api/tex_full?k=${encodeURIComponent(t.key)}&t=${TOKEN}`;
+    img.src = t.url || `/api/tex_full?k=${encodeURIComponent(t.key)}&t=${TOKEN}`;
     try { await img.decode(); } catch (_) { teStatus("Diese Textur lässt sich nicht lesen."); teDraw(); return; }
     const c = document.createElement("canvas");
     c.width = t.w; c.height = t.h;
@@ -421,6 +437,11 @@ function useModel(b, from) {
   if (from.obj) b.heading = from.heading;
 }
 async function saveTexture(overwrite) {
+  if (TE.custom) {
+    busy(true, "Ausschnitt wird übernommen …");
+    try { await TE.custom(TE.info.textures[0].canvas); closeTexture(); } catch (e) { alert(e.message); } finally { busy(false); }
+    return;
+  }
   const target = TE.target, edits = [];
   for (const t of TE.info.textures.filter((x) => x.box)) {
     const [x, y, x1, y1] = t.box, c = document.createElement("canvas");
