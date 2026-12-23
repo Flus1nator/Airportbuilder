@@ -60,6 +60,15 @@ def main() -> None:
         assert r["buildings"] == 3 and r["models"] >= 3 and r["meshes"] >= 2, "3D-Szene unvollständig"
         assert not r["tools"]["missing"] and copied(app), "Werkzeuge nicht kopiert"
 
+        # Update-Suche und Werkzeug-Download über HTTPS (0.7.0 fand auf manchen Systemen keine Zertifikate)
+        app = tmp / "programm 3"
+        shutil.copytree(exe.parent, app, symlinks=True)
+        report = tmp / "netz.json"
+        code = subprocess.run([str(app / exe.name), "--net-check", str(report)], env=env, timeout=300).returncode
+        print(report.read_text(encoding="utf-8").encode("ascii", "backslashreplace").decode())
+        assert code == 0 and all((app / "tools" / tools.file_name(t)).is_file() for t in tools.TOOLS), "Netzwerktest"
+        assert list(app.glob("_internal/certifi/cacert.pem")), "Zertifikate fehlen im Programm"
+
         if "--window" in sys.argv:
             app = tmp / "programm 2"
             shutil.copytree(exe.parent, app, symlinks=True)

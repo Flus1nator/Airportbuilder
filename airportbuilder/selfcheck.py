@@ -48,3 +48,26 @@ def self_check(icao: str, report: str) -> int:
     out["log"] = st.log_lines
     Path(report).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return 1 if out["errors"] or not out.get("page") else 0
+
+
+def net_check(report: str) -> int:
+    """Airportbuilder --net-check <Bericht.json>: Update-Suche und Werkzeug-Download über das Internet."""
+    from . import tools, update
+    out: dict = {"errors": [], "log": []}
+    try:
+        out["update"] = update.check()["latest"]
+    except urllib.error.HTTPError as ex:
+        # GitHub begrenzt Abfragen je Adresse; eine Antwort heißt trotzdem: Die Verbindung steht
+        out["update"] = f"HTTP {ex.code}"
+        if ex.code not in (403, 429):
+            out["errors"].append(f"Update-Suche: HTTP {ex.code}")
+    except Exception as ex:  # noqa: BLE001
+        out["errors"].append(f"Update-Suche: {ex}")
+    try:
+        out["missing"] = tools.download(out["log"].append)["missing"]
+        if out["missing"]:
+            out["errors"].append("Werkzeuge fehlen nach dem Download")
+    except Exception as ex:  # noqa: BLE001
+        out["errors"].append(f"Werkzeug-Download: {ex}")
+    Path(report).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    return 1 if out["errors"] else 0

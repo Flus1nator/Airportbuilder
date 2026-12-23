@@ -112,7 +112,7 @@ jobs:
       - name: Tests
         run: |
           python -m pip install --upgrade pip
-          python -m pip install Pillow pytest pyinstaller
+          python -m pip install Pillow certifi pytest pyinstaller
           python -m pytest -q tests
       - name: Programm bauen
         # Unter Linux öffnet sich die Oberfläche im Standardbrowser (kein pywebview nötig).
@@ -127,6 +127,12 @@ jobs:
           cp airportbuilder/web/logo.png dist/Airportbuilder/airportbuilder.png
           ./dist/Airportbuilder/Airportbuilder --help > /dev/null
           python -m tests.check_program dist/Airportbuilder/Airportbuilder
+          # Andere Distributionen: Fedora ohne /usr/lib/ssl, Debian-slim ganz ohne Systemzertifikate
+          for image in fedora:latest debian:stable-slim; do
+            echo "== $image"
+            docker run --rm -v "$PWD/dist/Airportbuilder:/quelle:ro" "$image" sh -c \
+              'cp -r /quelle /tmp/app && { /tmp/app/Airportbuilder --net-check /tmp/netz.json; code=$?; cat /tmp/netz.json; exit $code; }'
+          done
           tar -C dist -czf "Airportbuilder-${{ needs.prepare.outputs.version }}-linux-x86_64.tar.gz" Airportbuilder
       - uses: actions/upload-artifact@v4
         with:

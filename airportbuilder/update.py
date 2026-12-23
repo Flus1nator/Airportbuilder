@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import __version__
+from .net import urlopen
 
 REPO = "Flus1nator/Airportbuilder"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -53,7 +54,7 @@ def work_dir() -> Path:
 
 
 def _open(url: str, timeout: float = 20):
-    return urllib.request.urlopen(urllib.request.Request(
+    return urlopen(urllib.request.Request(
         url, headers={"User-Agent": UA, "Accept": "application/vnd.github+json, application/octet-stream"}),
         timeout=timeout)
 

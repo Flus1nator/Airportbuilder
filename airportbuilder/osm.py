@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .geo import LonLat
+from .net import urlopen
 
 OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
@@ -52,7 +53,7 @@ def _fetch(query: str, timeout: float = 180) -> dict:
         for attempt in range(2):
             try:
                 req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                with urlopen(req, timeout=timeout) as resp:
                     return json.loads(resp.read().decode("utf-8"))
             except Exception as e:  # noqa: BLE001 - Netzwerkfehler sammeln, nächsten Server probieren
                 last_err = e

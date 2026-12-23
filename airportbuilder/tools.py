@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import __version__
+from .net import urlopen
 
 Log = Callable[[str], None]
 
@@ -189,7 +190,7 @@ def download(log: Log = print) -> dict:
         if missing:
             log(f"Lade {url} …")
             req = urllib.request.Request(url, headers={"User-Agent": f"Airportbuilder/{__version__}"})
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urlopen(req, timeout=60) as r:
                 data = r.read(50_000_000)
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError("Der Download ist beschädigt oder wurde verändert (Prüfsumme stimmt nicht).")

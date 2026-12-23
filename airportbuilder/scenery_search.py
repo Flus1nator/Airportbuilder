@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
+from .net import urlopen
 
 UA = f"Airportbuilder/{__version__} (X-Plane scenery tool)"
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
@@ -51,7 +52,7 @@ def _get(url: str, data: bytes | None = None, browser: bool = False, timeout: fl
     req = urllib.request.Request(url, data=data, headers={
         "User-Agent": BROWSER_UA if browser else UA,
         "Accept-Language": "de,en;q=0.8"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", errors="replace")
 
 

@@ -19,6 +19,9 @@ def main(argv: list[str] | None = None) -> int:
     if len(argv) == 3 and argv[0] == "--self-check":
         from .selfcheck import self_check
         return self_check(argv[1], argv[2])
+    if len(argv) == 2 and argv[0] == "--net-check":
+        from .selfcheck import net_check
+        return net_check(argv[1])
     if not argv:
         from .app import run_app
         run_app()

@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .net import urlopen
 from .utm import ll_to_utm, utm_to_ll
 
 BASE_URL = "https://www.opengeodata.nrw.de/produkte/geobasis/3dg/lod2_gml/lod2_gml/"
@@ -74,7 +75,7 @@ def fetch_tile(e_km: int, n_km: int, cache_dir: os.PathLike | str, max_age_days:
     path.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(BASE_URL + name, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urlopen(req, timeout=120) as resp:
             data = resp.read()
     except urllib.error.HTTPError as e:
         if e.code == 404:

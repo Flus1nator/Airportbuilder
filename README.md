@@ -159,7 +159,7 @@ Beim Start fragt der Airportbuilder auf GitHub nach der neuesten Version. *Jetzt
 python -m pytest tests
 ```
 
-Aus dem Quellcode starten: `Start.bat` (installiert pywebview und Pillow beim ersten Mal, braucht Python 3.10+).
+Aus dem Quellcode starten: `Start.bat` (installiert pywebview, Pillow und certifi beim ersten Mal, braucht Python 3.10+).
 
 `build_exe.bat` baut lokal `dist\Airportbuilder\Airportbuilder.exe`.
 
