@@ -175,7 +175,7 @@ export function geometry(m) {
 async function objMesh(ref) {
   if (!V.meshCache.has(ref)) {
     V.meshCache.set(ref, (async () => {
-      const r = await fetch(url("/api/mesh", { ref }), { headers: { "X-Token": window.AB_TOKEN } });
+      const r = await serverFetch(url("/api/mesh", { ref }), { headers: { "X-Token": window.AB_TOKEN } });
       if (!r.ok) return null;
       const d = await r.json().catch(() => null);
       if (!d) return null;

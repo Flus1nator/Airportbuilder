@@ -19,10 +19,16 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// Zahl für die Anzeige: deutsches Komma, höchstens eine Nachkommastelle
+const num1 = (v) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 });
+// fetch scheitert nur, wenn der Server nicht antwortet (beendet oder abgestürzt)
+async function serverFetch(path, opt) {
+  try { return await fetch(path, opt); } catch (_) { throw new Error("Der Airportbuilder läuft nicht mehr. Bitte neu starten."); }
+}
 async function api(path, body) {
   const opt = body === undefined ? { headers: { "X-Token": TOKEN } }
     : { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) };
-  const r = await fetch(path, opt);
+  const r = await serverFetch(path, opt);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data;
@@ -37,6 +43,13 @@ function logLine(msg) {
   el.scrollTop = el.scrollHeight;
   $("#log-last").textContent = msg;
 }
+// Unbehandelte Fehler sonst nirgends zu sehen: ins Protokoll schreiben und es aufklappen
+function showUiError(err, text) {
+  logLine(`Fehler in der Oberfläche: ${err?.message || text || err}`);
+  $("#log").classList.remove("hidden");
+}
+window.addEventListener("error", (e) => showUiError(e.error, e.message));
+window.addEventListener("unhandledrejection", (e) => showUiError(e.reason));
 async function pollLog() {
   try {
     const d = await api(`/api/log?since=${S.logNext}`);
@@ -331,7 +344,7 @@ function drawImports() {
       const ed = impEdit(e, `o:${k}`);
       const sel = S.impSel && S.impSel.eid === e.id && S.impSel.kind === "o" && S.impSel.k === k;
       const poly = L.polygon(ringToLatLngs(movedRing(o, ed)), impObjStyle(o, ed, sel))
-        .bindTooltip(`${esc(o.name)} · ${o.height_m} m (importiert${ed.state ? ", " + IMP_STATE[ed.state] : ""})`, { sticky: true });
+        .bindTooltip(`${esc(o.name)} · ${num1(o.height_m)} m (importiert${ed.state ? ", " + IMP_STATE[ed.state] : ""})`, { sticky: true });
       poly.on("click", (ev) => { L.DomEvent.stopPropagation(ev); selectImport(e.id, "o", k); });
       poly.on("pm:dragend", () => {
         const o2 = d.objects[k], ed2 = impEdit(e, `o:${k}`, true);
@@ -396,7 +409,7 @@ function renderImports() {
           return `<li data-obj="${k}" class="${ed.state === "excluded" ? "excluded" : ""}">
             <span class="grow">${esc(o.name)}</span>
             ${ed.state ? `<span class="pill ${ed.state}">${IMP_STATE[ed.state]}</span>` : ""}
-            <span class="muted small">${o.height_m} m</span></li>`;
+            <span class="muted small">${num1(o.height_m)} m</span></li>`;
         }).join("")}</ul></details>
       <details ${types.length ? "open" : ""}><summary>MSFS-Bibliotheksobjekte: ${types.length} Typen, ${mapped} von ${libTotal} zugeordnet</summary>
         ${d.old_format ? `<div class="muted small">Dieser Import stammt aus Version 0.3. Bitte neu importieren, um Bibliotheksobjekte zuzuordnen.</div>` : ""}
@@ -527,7 +540,7 @@ function showImportEditor() {
   if (c.kind === "o") {
     const o = c.item;
     $("#io-title").textContent = o.name;
-    $("#io-info").textContent = `Importiertes Modell aus „${c.e.title}“ · Höhe ${o.height_m} m`
+    $("#io-info").textContent = `Importiertes Modell aus „${c.e.title}“ · Höhe ${num1(o.height_m)} m`
       + (o.building ? " · gilt als Gebäude" : "");
     $("#io-map").textContent = st === "replaced" ? "Wird durch ein Airportbuilder-Gebäude ersetzt (unter „Gebäude“ anpassbar)."
       : st === "excluded" ? "Wird nicht gebaut." : "Wird als umgewandeltes Modell gebaut.";
@@ -630,7 +643,7 @@ function addBuildingLayer(b) {
   const poly = L.polygon(ringToLatLngs(b.ring), bStyle(b, false));
   poly.buildingId = b.id;
   poly.on("click", (e) => { L.DomEvent.stopPropagation(e); selectBuilding(b.id); });
-  poly.bindTooltip(() => `${esc(b.name || typeLabel(b))} · ${b.height_m} m`, { sticky: true });
+  poly.bindTooltip(() => `${esc(b.name || typeLabel(b))} · ${num1(b.height_m)} m`, { sticky: true });
   poly.on("pm:edit pm:dragend", () => {
     b.ring = latLngsToRing(poly.getLatLngs());
     setDirty();
@@ -742,7 +755,7 @@ function renderBuildingList() {
   ul.innerHTML = items.map((b) => `<li data-id="${esc(b.id)}" class="${b.excluded ? "excluded" : ""} ${b.id === S.selected ? "selected" : ""}">
       <span class="sw" style="background:${COLORS[b.category] || COLORS.generic}"></span>
       <span class="grow">${esc(b.name || typeLabel(b))}</span>${window.AB_drafts?.item(b)?.draft ? '<span class="pill noted">gemerkt</span>' : ""}
-      <span class="muted small">${b.height_m} m</span></li>`).join("");
+      <span class="muted small">${num1(b.height_m)} m</span></li>`).join("");
   const n = S.project.buildings.length, own = S.project.buildings.filter((b) => b.source === "manual").length;
   $("#b-count").textContent = `${n} Gebäude`;
   stepInfo("buildings", `${n} Gebäude${own ? `, ${own} selbst gezeichnet` : ""}`, n > 0);
@@ -1286,6 +1299,8 @@ function fillSettings() {
   $("#set-backup-on").checked = s.backup_on ?? true;
   backupNote();
   $("#set-margin").value = s.margin_m ?? 400;
+  $("#set-port").value = s.port ?? "";
+  portNote("");
   $("#set-nrw").checked = s.use_nrw ?? true;
   $("#set-inside").checked = s.only_inside_aerodrome ?? true;
   $("#set-excl").checked = s.exclude_autogen ?? true;
@@ -1323,17 +1338,35 @@ $("#set-extern-clear").addEventListener("click", () => setProviders({ remove: tr
 $("#set-ortho4xp-load").addEventListener("click", () => setProviders({ dir: $("#set-ortho4xp").value.trim() }));
 // Eine bevorzugte Quelle muss auch eingeschaltet sein
 $("#set-source").addEventListener("change", (e) => { const b = $$("#set-sources input, #set-extern input").find((x) => x.dataset.source === e.target.value); if (b) b.checked = true; });
+// Port: leer = Standard (null), sonst eine ganze Zahl von 1024 bis 65535. undefined = ungültig
+function portValue() {
+  const box = $("#set-port"), v = Number(box.value);
+  if (box.value === "" && !box.validity.badInput) return null;
+  return Number.isInteger(v) && v >= 1024 && v <= 65535 ? v : undefined;
+}
+function portNote(text) {
+  $("#set-port-note").textContent = text;
+  $("#set-port-note").classList.toggle("hidden", !text);
+}
+$("#set-port").addEventListener("input", () => portNote(""));
 $("#btn-settings").addEventListener("click", async () => {
+  const port = portValue();
+  if (port === undefined) {
+    portNote("Bitte eine Zahl von 1024 bis 65535 eingeben oder das Feld leer lassen. Nichts gespeichert.");
+    $("#setg-xp").open = true; $("#set-port").focus();
+    $("#set-status").textContent = "✗ Nicht gespeichert: Der Port ist ungültig.";
+    return;
+  }
   let d;
   try { d = await api("/api/settings", {
-    xplane_root: $("#set-root").value.trim(), dsftool: $("#set-dsftool").value.trim(),
+    xplane_root: $("#set-root").value.trim(), dsftool: $("#set-dsftool").value.trim(), port,
     margin_m: Number($("#set-margin").value) || 400, use_nrw: $("#set-nrw").checked,
     only_inside_aerodrome: $("#set-inside").checked, exclude_autogen: $("#set-excl").checked,
     check_updates: $("#set-updates").checked, openaip_key: $("#set-openaip").value.trim(), ortho_dir: $("#set-ortho").value.trim(),
     work_dir: $("#set-work").value.trim(), backup_dir: $("#set-backup").value.trim(), backup_on: $("#set-backup-on").checked,
     ortho_sources: Object.fromEntries($$("#set-sources input, #set-extern input").map((x) => [x.dataset.source, x.checked])), ortho_source: $("#set-source").value,
     photo_sources: { commons: $("#set-photo-commons").checked, openverse: $("#set-photo-openverse").checked },
-  }); } catch (e) { $("#set-status").textContent = "✗ " + e.message; return; }
+  }); } catch (e) { $("#set-status").textContent = "✗ " + e.message; alert(e.message); return; }
   const moved = S.settings.xplane_root !== d.settings.xplane_root;
   S.settings = d.settings; S.orthoSources = d.ortho_sources; fillSources(); settingsInfo();
   if (moved) { checkTools(); loadAirports(); }
@@ -1419,6 +1452,9 @@ $("#update-install").addEventListener("click", async () => {
   setupCharts(); loadLibrary();
   if (st.settings.xplane_root) loadAirports();
   if (st.update_result) logLine("Update: " + st.update_result);
+  // Meldungen vom Programmstart (z. B. beschädigte Einstellungen) zeigen
+  await pollLog();
+  if ($("#log").textContent.includes("beschädigt")) $("#log").classList.remove("hidden");
   checkTools();
   if (st.settings.check_updates ?? true) { checkUpdate(false); setProviders({ auto: true }); }
   if (st.settings.last_icao) $("#icao").value = st.settings.last_icao;
