@@ -270,6 +270,8 @@ zurückholen* und *Rückgängig* machen den Tausch rückgängig. Das geht mit er
 
 ## Entwicklung
 
+Ziel der nächsten Version und offene Prüfungen: [Roadmap](https://github.com/Flus1nator/Airportbuilder/blob/main/docs/ROADMAP.md). Arbeitsregeln und Aufbau des Codes: [CLAUDE.md](https://github.com/Flus1nator/Airportbuilder/blob/main/CLAUDE.md).
+
 ```
 python -m pytest tests
 ```

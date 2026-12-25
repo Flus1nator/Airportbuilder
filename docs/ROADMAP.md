@@ -1,0 +1,57 @@
+# Roadmap
+
+Stand: 25.12.2026, veröffentlicht ist 0.13.0.
+
+## Nächste Version: 0.14.0 „Zuverlässig bedienbar“
+
+**Ziel:** Jede vorhandene Funktion lässt sich ohne Abbruch benutzen, und keine Version erscheint mehr, ohne dass ein Test die ganze Oberfläche bedient hat.
+
+Von 0.4.1 bis 0.13.0 kamen in acht Tagen 16 Versionen heraus, jede mit neuen Funktionen. Geprüft wurde an der Oberfläche jeweils nur das Neue. So ging in 0.13.0 „Region untersuchen“ kaputt, ohne dass ein Test es bemerkte. 0.14.0 holt das nach. Neue Bereiche kommen nicht dazu.
+
+| Inhalt | Aufgabe im Plan |
+|---|---|
+| Testumgebung, die das Programm im echten Browser bedient | 1 |
+| Absturz bei „Region untersuchen“ beheben, Fehler im Browser sichtbar machen | 1b |
+| Fester Port und gleichbleibende Adresse | 2 |
+| Knopf „Neu starten“ | 3 |
+| Jede Kachel auf der Karte wählbar | 4 |
+| Funde einer Region einzeln auswählen | 5 |
+| Liste erzeugter Landmarken leeren | 6 |
+| Claude um Hilfe bitten: Prompt, Claude Desktop oder API-Schlüssel | 7 |
+| Vollständiger Test aller Bereiche | 8 |
+| Sperre vor der Veröffentlichung | 9 |
+
+Der Umsetzungsplan liegt unter `docs/superpowers/plans/` (`2026-12-25-airportbuilder-0.14.0.md`).
+
+### Freigabekriterien
+
+- [ ] Vollständiger Lauf über die Oberfläche grün, unter Windows und Linux. Kein Bedienelement ungeprüft, Ausnahmen begründet.
+- [ ] Jeder Wunsch und jeder gemeldete Fehler hat einen Test.
+- [ ] Kein bekannter Fehler, der eine Funktion abbricht oder Daten verliert.
+- [ ] Update von 0.13.0 auf 0.14.0 mit dem fertigen Programm geprüft.
+- [ ] Screenshots gezeigt, Freigabe erhalten.
+
+Neue Wünsche während der Arbeit kommen in die folgende Version. In 0.14.0 kommen nur noch Fehler dazu, die die Nutzung einschränken.
+
+## Danach
+
+Reihenfolge offen, nichts davon ist zugesagt.
+
+- Funde aus dem Test in X-Plane (siehe unten)
+- Brücken an Meldepunkten als Landmarken
+- Weitere Wahrzeichen: Landschaftspark Duisburg-Nord, Schiffshebewerk Henrichenburg, Externsteine
+- Amtliche Gebäudedaten weiterer Bundesländer
+
+## Noch nie geprüft
+
+Was in keiner Testumgebung geht und deshalb in X-Plane oder am eigenen Rechner geprüft werden muss. Die kurze Testliste für 0.14.0 entsteht daraus in Aufgabe 9.
+
+| Seit | Was |
+|---|---|
+| 0.6.0 | Ausgetauschte Gebäude in X-Plane |
+| 0.7.0 | Textur-Editor mit echten X-Plane-Texturen, Ordnerauswahl unter Windows |
+| 0.9.0 | Gebäude aus Fotos in X-Plane, Rechenzeit, andere Gebäude als EDLM |
+| 0.10.0 | Orthos samt Nähten und Landmarken in X-Plane, Landmarken auf Halden |
+| 0.11.0 | Echter SimBrief-Plan, vorhandene Kachel in anderer Detailstufe neu erzeugen |
+| 0.12.0 | Ordner-Verknüpfungen unter Windows, Luftbilder für NRW, Schleswig-Holstein, Sachsen-Anhalt, Hamburg und Bremen |
+| 0.13.0 | Schleusen in X-Plane (Höhen der Tortürme geschätzt), Fotosuche, Claude mit echtem Schlüssel |
