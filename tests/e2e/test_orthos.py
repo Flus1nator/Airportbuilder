@@ -109,7 +109,7 @@ def test_reason_is_shown_at_once(ui, lat, lon, text):
     ui.area("orthos")
     ui.click_map(lat, lon)
     assert text in ui.text("#ot-list") and ui.page.locator("#or-plan").is_disabled()
-    assert ui.text("#or-note") == BLOCKED
+    assert ui.text("#or-note").endswith(BLOCKED)
     ui.click_map(39.5, 3.5)                                 # eine gute Kachel dazu: die Sperre bleibt
     assert ui.page.locator("#or-plan").is_disabled()
     ui.click_map(lat, lon)
@@ -158,7 +158,7 @@ def test_late_answer_does_not_overwrite_a_newer_choice(ui, monkeypatch):
     finally:
         go.set()
     ui.idle()
-    assert NO_IMAGES in ui.text("#ot-list") and "+39+002" not in ui.text("#ot-list") and ui.text("#or-note") == BLOCKED
+    assert NO_IMAGES in ui.text("#ot-list") and "+39+002" not in ui.text("#ot-list") and ui.text("#or-note").endswith(BLOCKED)
 
 
 def test_grid_from_zoom_five(ui):

@@ -417,6 +417,12 @@ input[type=range] { padding: 0; }
 .ask h2 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; }
 .ask p { margin: 0 0 8px; overflow-wrap: anywhere; } .ask ul { margin: 0 0 8px; padding-left: 20px; }
 .ask .row { justify-content: flex-end; margin: 14px 0 0; }
+.rg-all { float: right; margin: 0; font-weight: 400; }
+.rg-all input { width: auto; }
+#rg-result .lm-list .check { margin: 0; align-items: flex-start; }
+#rg-result .lm-list li.off { opacity: .6; }
+#tab-region { margin-top: 14px; }
+#ot-clear { margin-top: 8px; }
 .rg-tips { list-style: none; padding: 0; margin: 0; }
 .rg-tips li { padding: 8px 0; border-top: 1px solid var(--line); }
 .rg-tips li:first-child { border-top: 0; }

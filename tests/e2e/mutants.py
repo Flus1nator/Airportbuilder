@@ -33,6 +33,12 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "tests/test_instance.py::test_permanent_key_does_not_leak"),
     ("Windows weist gleichzeitige Verbindungen ab", "server.py", "request_queue_size = 128", "request_queue_size = 5",
      "tests/test_instance.py::test_page_may_open_many_connections_at_once"),
+    ("W1 Funde der Region gehen mit der nächsten Untersuchung verloren", "landmarks_api.py", " or st.region_marks.get(ident)", "",
+     "tests/test_region.py::test_finds_of_the_region_survive_another_scan"),
+    ("F5 Landmarken landen in einer eigenen Änderung", "web/landmarks.js", "{ ids, lib, xp, change: LM.change }", "{ ids, lib, xp }",
+     "tests/e2e/test_region_choice.py::test_orthos_and_landmarks_share_one_change"),
+    ("Klick beim Erzeugen verwirft die Frage nach den Landmarken", "web/route.js", "tileLandmarks(r.change, RT.jobTiles)",
+     "tilePlan() && tileLandmarks(r.change, RT.jobTiles)", "tests/e2e/test_region_choice.py::test_landmark_question_survives_a_click_while_building"),
 ]
 
 

@@ -485,9 +485,10 @@ async function followJob() {
     : j.error ? `Fehler: ${j.error}`
     : r ? [`Erzeugt als „${r.title}“. In X-Plane ist noch nichts geändert.`, ...r.warnings].join(" ") : undefined);
   await refreshChanges(); loadTiles();
+  if (r && RT.jobTiles && RT.jobMarks?.length) await rgBuildMarks(RT.jobMarks, r.change);
   if (r && RT.autoImport) await importBuilt();
   RT.autoImport = false;
-  if (r && RT.wantLandmarks && RT.jobTiles) tileLandmarks(r.change);
+  if (r && RT.wantLandmarks && RT.jobTiles) tileLandmarks(r.change, RT.jobTiles);
   else if (r && RT.wantLandmarks && RT.route) routeLandmarks(r.change);
 }
 async function importBuilt() {
@@ -495,7 +496,7 @@ async function importBuilt() {
   if (!c) return;
   if (await importChange(c.id, c.groups.filter((g) => g.state === "erzeugt").map((g) => g.key), c.title)) {
     $("#rt-import").classList.add("hidden");
-    RT.built = "";
+    RT.built = ""; rgImported();
     drawBar(`„${c.title}“ ist importiert und erscheint beim nächsten Start von X-Plane.`);
   }
 }
@@ -510,8 +511,9 @@ async function build(autoImport, tiles = false) {
       [["", "Erst ansehen"], ["go", autoImport ? "Erzeugen + importieren" : "Erzeugen", "accent"]]) !== "go") return;
   }
   try {
+    const ids = tiles ? RT.plan.tiles.map((t) => t.id) : null, marks = tiles ? [...RG.marks] : [];      // die Auswahl darf sich während der Arbeit ändern
     const job = await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, title: RT.plan.single_tiles ? `Kachel ${RT.plan.tiles.map((t) => t.id).join(", ")}` : `Route ${RT.route?.name || ""}` });
-    S.logNext = 0; RT.jobTiles = tiles; RT.built = ""; RT.wantLandmarks = $(tiles ? "#ot-with-lm" : "#rt-landmarks").checked; RT.autoImport = autoImport;
+    S.logNext = 0; RT.jobTiles = ids; RT.jobMarks = marks; RT.built = ""; RT.wantLandmarks = !marks.length && $(tiles ? "#ot-with-lm" : "#rt-landmarks").checked; RT.autoImport = autoImport;
     $("#rt-import").classList.add("hidden");
     showJob(job); followJob();
   }

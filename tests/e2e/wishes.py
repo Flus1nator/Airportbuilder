@@ -11,4 +11,8 @@ WISHES: list[tuple[str, str]] = [
     ("W6 Knopf „Neu starten“", "test_restart.py::test_restart_button_sits_left_of_changes"),
     ("W7 Liste leeren", "test_landmarks_list.py::test_clear_the_list"),
     ("F3 Beenden bricht Arbeit ab", "test_restart.py::test_no_way_out_cuts_off_a_job"),
+    ("W1 Einzelne Kacheln nach der Untersuchung", "test_region_choice.py::test_one_tile_and_three_landmarks"),
+    ("W2 Jede Kachel wählbar", "test_orthos.py::test_select_a_tile_without_orthos"),
+    ("W3 Einzelne Landmarken nach der Untersuchung", "test_region_choice.py::test_landmarks_without_orthos"),
+    ("F5 Orthos und Landmarken in einer Änderung", "test_region_choice.py::test_orthos_and_landmarks_share_one_change"),
 ]

@@ -41,7 +41,7 @@ def _built(st: AppState) -> list[dict]:
 
 
 def _find(st: AppState, ident: str) -> dict:
-    e = st.scan.get(ident) or next((e for e in landmarks.entries() if e["id"] == ident), None)
+    e = st.scan.get(ident) or st.region_marks.get(ident) or next((e for e in landmarks.entries() if e["id"] == ident), None)
     if e is None:
         e = landmarks.load_state()["made"].get(ident)
     if e is None:
@@ -202,9 +202,13 @@ def api_build(st: AppState, body: dict) -> dict:
             raise ValueError(" ".join(skipped) or "Es ist keine Landmarke ausgewählt.")
         change, fresh = None, False
         if body.get("change"):
-            c = changes.load(str(body["change"]))
-            if c["groups"].get("landmarks", {}).get("state", changes.READY) == changes.READY and c["groups"]:
-                change = c
+            try:
+                c = changes.load(str(body["change"]))
+            except ValueError as ex:                # inzwischen gelöscht: die Landmarken bekommen eine eigene Änderung
+                st.log(str(ex))
+            else:
+                if c["groups"] and c["groups"].get("landmarks", {}).get("state", changes.READY) == changes.READY:
+                    change = c
         if change is None:
             change, fresh = changes.new(st.settings, st.root, str(body.get("title") or "") or region(st, items)), True
         try:
@@ -399,7 +403,9 @@ def _to_library(st: AppState, e: dict) -> None:
 
 
 def api_commit(st: AppState, body: dict) -> dict:
-    """Landmarkenset übernehmen: in die Bibliothek und/oder als Paket für X-Plane bereitstellen (change = zum Importieren)."""
+    """Landmarkenset übernehmen: in die Bibliothek und/oder als Paket für X-Plane bereitstellen (change = zum Importieren).
+
+    change im Aufruf: noch nicht importierte Änderung, zu der sie gehören sollen, etwa die der Orthos."""
     made, want = landmarks.load_state()["made"], [str(i) for i in body.get("ids") or []]
     items = [_find(st, i) for i in want if i in made]
     if not items:
@@ -412,7 +418,7 @@ def api_commit(st: AppState, body: dict) -> dict:
             _to_library(st, e)
         userlib.register(st.library())
     if body.get("xp"):
-        out["change"] = api_build(st, {"ids": [e["id"] for e in items]})["change"]
+        out["change"] = api_build(st, {"ids": [e["id"] for e in items], "change": body.get("change")})["change"]
     return {**api_list(st, {}), **out}
 
 

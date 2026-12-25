@@ -1,7 +1,9 @@
 """Region untersuchen: Orthos, Landmarken und Airports im Rahmen."""
+import json
+
 import pytest
 
-from airportbuilder import airports, region
+from airportbuilder import airports, changes, landmarks_api, region
 from airportbuilder.dsf import tile_name
 
 from .test_v06 import _state, xp  # noqa: F401 (Fixture)
@@ -33,7 +35,8 @@ def test_every_tile_gets_the_fitting_suggestion(root, settings, mesh):  # noqa: 
     rows, found = region.look_at_orthos(settings, root, (38.0, 2.0, 41.0, 4.0))
     state = {r["tile"]: (r["state"], r["zl"]) for r in rows}
     assert state["+39+002"] == ("aktiv", 15) and state["+39+003"] == ("inaktiv", 17) and state["+40+002"][0] == "fehlt"
-    assert "+38+002" not in state                                                   # kein Gelände installiert
+    assert (rows[-1]["tile"], rows[-1]["why"]) == ("+38+002", region.NO_TERRAIN)     # kein Gelände: hinten, mit Grund
+    assert [r["tile"] for r in rows if r["why"]] == ["+38+002"]
     assert tips(found, "tiles") == [["+39+003"], ["+39+002"]]                       # einschalten, Detailstufe erhöhen
     assert tips(found, "plan") == [["+38+003", "+40+002", "+40+003"]]
     assert tips(found, "overlays") == [["+39+002"]]
@@ -66,3 +69,56 @@ def test_region_still_answers_when_the_landmark_search_fails(xp, monkeypatch):  
     assert "antwortet nicht" in d["notes"][0] and d["landmarks"]["items"] == []
     with pytest.raises(ValueError):
         region.api_region(xp_state, {"bbox": [52.0, 6.0, 51.0, 7.0]})
+
+
+# ------------------------------------------------------------------ Funde der Region erzeugen
+
+@pytest.fixture
+def scanned(xp, monkeypatch):  # noqa: F811
+    st = _state(xp)
+    marks = {f"osm_node_{n}": {"id": f"osm_node_{n}", "name": f"Turm {n}", "group": "Türme", "lat": 39.5, "lon": 2.5, "height": 20.0, "kind": "tower",
+                               "source": "OpenStreetMap", "status": "fehlt", "info": ""} for n in (1, 2)}
+
+    def scan(state, body):
+        state.scan = dict(marks)
+        return {"items": list(marks.values()), "more": 0, "note": "", "km": 1}
+
+    monkeypatch.setattr(landmarks_api, "api_scan", scan)
+    monkeypatch.setattr(landmarks_api.landmarks, "with_model", lambda e: e)
+    monkeypatch.setattr(landmarks_api.landmarks, "build_mesh", lambda e: None)
+    monkeypatch.setattr(landmarks_api.landmarks, "build_pack", lambda root, items, out, tool, log: _pack(out, items))
+    region.api_region(st, {"bbox": [39.0, 2.0, 40.0, 3.0]})
+    return st
+
+
+def _pack(out, items):
+    out.mkdir(parents=True, exist_ok=True)
+    (out / landmarks_api.landmarks.MARKER).write_text(json.dumps({"landmarks": [e["id"] for e in items]}), encoding="utf-8")
+
+
+def test_finds_of_the_region_survive_another_scan(scanned):
+    scanned.scan = {}                                       # „Bereich untersuchen“ im Reiter Landmarken
+    assert landmarks_api._find(scanned, "osm_node_1")["name"] == "Turm 1"
+    region.landmarks_api.api_scan = lambda st, body: {"items": [], "more": 0, "note": "", "km": 1}
+    region.api_region(scanned, {"bbox": [39.0, 2.0, 40.0, 3.0]})
+    with pytest.raises(ValueError, match="gibt es nicht"):
+        landmarks_api._find(scanned, "osm_node_1")          # die neue Untersuchung hat ihn nicht mehr gefunden
+
+
+def test_unknown_landmark_and_no_scan_at_all(xp):  # noqa: F811
+    with pytest.raises(ValueError, match="gibt es nicht"):
+        landmarks_api._find(_state(xp), "osm_node_1")
+
+
+def test_landmarks_join_a_waiting_change_only(scanned):
+    build = lambda i, change="": landmarks_api.api_build(scanned, {"ids": [f"osm_node_{i}"], "change": change})["change"]     # noqa: E731
+    first = build(1)
+    assert build(2, first) == first
+    c = changes.load(first)
+    c["groups"]["landmarks"]["state"] = changes.ACTIVE      # inzwischen importiert
+    c.save()
+    second = build(2, first)
+    assert second != first
+    changes.discard(changes.load(second))                   # inzwischen gelöscht
+    third = changes.load(build(1, second))
+    assert [e["id"] for e in third["landmarks"]] == ["osm_node_1"] and list(third["groups"]) == ["landmarks"]

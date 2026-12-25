@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 STATES = ("custom", "aus", "3d", "leer")   # jeder Status, den die Oberfläche beschriften muss
 MAX_PLAN = 6                    # so viele Kacheln nimmt eine Aktualisierung auf einmal
 NEW_ZL, BETTER_ZL = 16, 17
+NO_TERRAIN, NO_IMAGES = "Hier ist kein Gelände von X-Plane installiert.", "Hier gibt es keine freien Luftbilder."
 MAX_AIRPORTS = 60
 ORDER = {"heavy": 0, "airline": 1, "jet": 2, "ga": 3, "light": 4, "water": 5, "heli": 6}
 
@@ -58,10 +59,13 @@ def look_at_orthos(settings: dict, root: Path, box: tuple[float, float, float, f
         on = next((x for x in found if x["state"] == "aktiv"), None)
         best = on or (found[0] if found else None)
         zl = max((int(z) for z in best["zl"]), default=0) if best else 0
-        if best is None and global_dsf(root, by_name[name]) is None:
-            continue                            # kein Gelände installiert, meist offenes Meer
+        why = "" if global_dsf(root, by_name[name]) else NO_TERRAIN
+        if best is None and not why and not available(settings, by_name[name]):
+            why = NO_IMAGES
         rows.append({"tile": name, "state": best["state"] if best else "fehlt", "zl": zl, "pack": best["pack"] if best else "",
-                     "own": bool(best and best["own"])})
+                     "own": bool(best and best["own"]), "why": why})
+        if best is None and why == NO_TERRAIN:
+            continue                            # meist offenes Meer, dazu gibt es nichts vorzuschlagen
         if on is None:
             (wake if found else new if available(settings, by_name[name]) else nowhere).append(name)
             continue
@@ -71,6 +75,7 @@ def look_at_orthos(settings: dict, root: Path, box: tuple[float, float, float, f
             double.append(name)
         if existing_overlay(packs, by_name[name]) is None and global_dsf(root, by_name[name]):
             bare.append(name)
+    rows.sort(key=lambda r: bool(r["why"]))     # was sich nicht erzeugen lässt, steht hinten
     tips = []
     if wake:
         tips.append({"kind": "orthos", "title": f"{_count(len(wake), 'vorhandene Ortho-Kachel', 'vorhandene Ortho-Kacheln')} einschalten",
@@ -145,8 +150,10 @@ def api_region(st: "AppState", body: dict) -> dict:
         marks = landmarks_api.api_scan(st, {"bbox": list(box)})     # leert das Protokoll, deshalb zuerst
         if marks["note"]:
             notes.append(marks["note"])
+        st.region_marks = dict(st.scan)
     except ValueError as ex:
         st.scan = {}
+        st.region_marks = {}
         marks = {"items": [], "more": 0, "note": "", "km": 0}
         notes.append(f"Landmarken konnten nicht geprüft werden. {ex}")
     st.log("Orthos und Airports werden geprüft …")

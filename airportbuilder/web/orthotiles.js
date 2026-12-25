@@ -148,29 +148,35 @@ async function planTiles() {
   const d = await withBusy("Kacheln und Bildquellen werden geprüft …", () => api("/api/tiles/plan", { tiles }));
   if (!d) return;
   showPlan(d); go("make");
-  if ($("#ot-with-lm").checked) checkTileLandmarks();
+  if (withLandmarks()) checkTileLandmarks();
 }
 // Neue Detailstufe, anderer Bereich oder andere Auswahl: Der alte Plan gilt nicht mehr
 for (const id of ["#ot-zl", "#ot-area"]) $(id).addEventListener("change", () => { if (tilePlan()) clearPlan(); drawScope(); });
 $("#ot-with-lm").addEventListener("change", () => drawScope());
-function drawScope() { stepInfo("scope", `${$("#ot-zl").selectedOptions[0].textContent}, ${$("#ot-with-lm").checked ? "mit Landmarken" : "nur Orthos"}`); }
+const regionMarks = () => (typeof RG === "undefined" ? 0 : RG.marks.size);         // region.js lädt später
+const withLandmarks = () => !regionMarks() && $("#ot-with-lm").checked;            // einzeln angekreuzte gehen vor
+function drawScope() { stepInfo("scope", `${$("#ot-zl").selectedOptions[0].textContent}, ${regionMarks() || withLandmarks() ? "mit Landmarken" : "nur Orthos"}`); }
 
 // ------------------------------------------------------------------ feste Leiste unter „Orthos“
 function drawOrthoBar() {
   const p = tilePlan(), t = p?.total, tight = !!p && t.disk_mb * 1.05 > p.free_mb, busy = RT.running && inArea("orthos");
-  const blocked = [...OT.sel].some(otReason);
-  $("#or-note").textContent = busy ? "" : blocked ? "Kacheln ohne Gelände oder Luftbilder zuerst abwählen." : (RT.jobTiles && RT.msg) || (!OT.sel.size && !p ? "Zuerst eine Kachel auf der Karte anklicken."
+  const blocked = [...OT.sel].some(otReason), marks = regionMarks(), n = OT.sel.size;
+  const head = [n && `${n} ${n === 1 ? "Kachel" : "Kacheln"}`, marks && `${marks} ${marks === 1 ? "Landmarke" : "Landmarken"}`].filter(Boolean).join(", ");
+  const sub = blocked ? "Kacheln ohne Gelände oder Luftbilder zuerst abwählen." : (RT.jobTiles && RT.msg) || (!n && !p ? (marks ? "Nur Landmarken: direkt „Erzeugen“." : "Eine Kachel auf der Karte anklicken.")
     : !p ? "„Prüfen“ zeigt Bildquelle und Datenmenge." : !t.textures ? "Geprüft: Hier gibt es nichts zu erzeugen." : tight ? "Geprüft: Der Speicherplatz reicht nicht."
       : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}.`);
+  $("#or-note").innerHTML = busy ? "" : `<b>${head ? `${head} ausgewählt` : "Noch nichts ausgewählt."}</b><div class="muted">${esc(sub)}</div>`;
   $("#or-actions").classList.toggle("hidden", !!busy);
-  $("#or-plan").disabled = !OT.sel.size || blocked || !!busy;
-  $("#or-build").disabled = !t?.textures || tight || !!busy;
+  $("#or-plan").disabled = !n || blocked || !!busy;
+  $("#or-build").disabled = !!busy || (n || p ? !t?.textures || tight : !marks || RG.built);
   $("#or-import").disabled = !(RT.jobTiles && RT.built) || !!busy;
+  $("#ot-with-lm").closest("label").classList.toggle("hidden", !!marks);
+  if (typeof RG !== "undefined") rgSync();
   $("#ot-none").classList.toggle("hidden", !!p);
   stepInfo("make", busy ? "Wird erzeugt …" : RT.jobTiles && RT.built ? "Erzeugt, noch nicht importiert" : p ? `${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}` : "Noch nicht geprüft", !!(RT.jobTiles && RT.built));
 }
 $("#or-plan").addEventListener("click", planTiles);
-$("#or-build").addEventListener("click", () => build(false, true));
+$("#or-build").addEventListener("click", () => (tilePlan() ? build(false, true) : rgBuildOnly()));
 $("#or-import").addEventListener("click", importBuilt);
 async function checkTileLandmarks() {
   for (const id of [...OT.sel]) {
@@ -203,9 +209,8 @@ window.addEventListener("ab-nav", () => {
 });
 window.addEventListener("ab-changes", () => { if (OT.loaded) loadTiles(); });
 // Nach dem Erzeugen: Landmarken der gewählten Kacheln zur Auswahl stellen, sie kommen in dieselbe Änderung
-function tileLandmarks(change) {
-  const boxes = (tilePlan()?.tiles || []).map((t) => otBox(t.id));
-  if (!boxes.length) return;
+function tileLandmarks(change, ids) {
+  const boxes = ids.map(otBox);
   const pick = (i, f) => f(...boxes.map((b) => b[i]));
   return lmScan({ bbox: [pick(0, Math.min), pick(1, Math.min), pick(2, Math.max), pick(3, Math.max)] }, "In den neuen Ortho-Kacheln", change);
 }

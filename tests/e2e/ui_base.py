@@ -3,6 +3,7 @@
 Helfer eines Bereichs stehen in `ui_<bereich>.py`, in einer Klasse, deren Name auf „Ui“ endet. conftest.py setzt sie zusammen."""
 from __future__ import annotations
 
+import os
 import re
 import time
 from pathlib import Path
@@ -12,7 +13,8 @@ from playwright.sync_api import Error, Page
 
 from .ledger import Ledger
 
-WAIT = 20.0                                     # Sekunden bis zum Aufgeben. Großzügig: Die Rechner von GitHub sind langsam
+# Sekunden bis zum Aufgeben. Großzügig: Die Rechner von GitHub sind langsam. AB_WAIT hilft, wenn nebenher anderes läuft
+WAIT = float(os.environ.get("AB_WAIT") or 20)
 QUIET = "window.__ab && window.__ab.pending === 0 && document.querySelector('#busy')?.classList.contains('hidden')"
 
 
@@ -114,12 +116,13 @@ class BaseUi:
         self.page.evaluate("() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))")
         self._until(QUIET, "Die Oberfläche arbeitet noch")
 
-    def job_done(self, seconds: float = 45) -> None:
+    def job_done(self, seconds: float = max(45, WAIT * 2)) -> None:
         """Wartet auf das Ende von Erzeugung, Import oder Rücknahme und auf die Anzeige danach."""
         end = time.monotonic() + seconds
         running = lambda: any(j is not None and not j.finished for j in (self.state.orthos.job, self.state.task, self.state.auto))    # noqa: E731
-        while running():
-            assert time.monotonic() < end, f"Der Auftrag läuft nach {seconds} Sekunden noch."
+        self.idle()                             # der Klick davor ist jetzt beim Server angekommen
+        while running() or self.page.evaluate("RT.running"):                    # die Anzeige fragt nur alle 1,2 Sekunden nach
+            assert time.monotonic() < end, f"Der Auftrag läuft nach {seconds:.0f} Sekunden noch."
             self.page.evaluate("() => new Promise((ok) => requestAnimationFrame(ok))")
         self.idle()
 

@@ -76,6 +76,7 @@ class AppState:
         self.photos = PhotoStore(self.cache_dir / "fotos")
         self.orthos = ortho_api.Orthos(self.cache_dir)
         self.scan: dict[str, dict] = {}               # Vorschläge der letzten Untersuchung (landmarks_api)
+        self.region_marks: dict[str, dict] = {}       # Landmarken der letzten Untersuchung einer Region, unabhängig von scan
         self.landmark_choices: dict[str, dict] = {}   # zuletzt gefundene OSM-Gebäude (landmarks_api)
         self.unsaved = False                 # die Seite meldet Ungespeichertes: Fenster nicht ohne Rückfrage schließen
         self.moved = False                   # läuft auf einem Ausweichport

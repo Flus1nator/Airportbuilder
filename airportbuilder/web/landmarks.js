@@ -247,7 +247,7 @@ $("#lm-set").addEventListener("change", (e) => { LM.off[e.target.checked ? "dele
 for (const id of ["lm-to-lib", "lm-to-xp"]) $("#" + id).addEventListener("change", drawSet);
 $("#lm-commit").addEventListener("click", async () => {
   const ids = lmKeep().map((x) => x.id), lib = $("#lm-to-lib").checked, xp = $("#lm-to-xp").checked;
-  const d = await withBusy("Landmarkenset wird geschrieben …", () => api("/api/landmarks_commit", { ids, lib, xp }));
+  const d = await withBusy("Landmarkenset wird geschrieben …", () => api("/api/landmarks_commit", { ids, lib, xp, change: LM.change }));
   if (!d) return;
   LM.made = d.made; LM.built = d.built;
   await loadLibrary(); refreshChanges(); lmDraw();

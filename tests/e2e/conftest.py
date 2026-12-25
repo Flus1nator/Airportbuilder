@@ -52,7 +52,7 @@ def pytest_collection_modifyitems(items):
     books.RUN.collected = len(mine)
     for i in mine:
         if not i.get_closest_marker("timeout"):
-            i.add_marker(pytest.mark.timeout(60))
+            i.add_marker(pytest.mark.timeout(max(60, WAIT * 6)))
 
 
 @pytest.hookimpl(wrapper=True)
@@ -138,9 +138,11 @@ class App:
         return [x for x in text.splitlines() if x.startswith("SCENERY_PACK")]
 
     def changes(self) -> list[dict]:
-        """Änderungen, neueste zuerst. „landmarks“: Kennungen der erzeugten Landmarken."""
+        """Änderungen, neueste zuerst, ohne das Sammelprotokoll älterer Pakete. „landmarks“: Kennungen der erzeugten Landmarken."""
         out = []
         for c in changes.all_changes():
+            if c["id"] == changes.LEGACY:
+                continue
             items = c["groups"].get("landmarks", {}).get("items", [])
             ids = [i for it in items for i in landmarks.pack_ids(Path(it.get("where") or it.get("target") or ""))]
             out.append({**c, "landmarks": ids})

@@ -94,7 +94,8 @@ def test_finished_textures_survive_a_forced_restart(app, ui, spawned, monkeypatc
     before = {n: (folder / "textures" / f"{n}.dds").stat().st_mtime_ns for n in kept}
     monkeypatch.setattr(ortho_build, "cell_image", real)
     app.restart()
-    ui.page.goto(app.url)
+    # die Seite bemerkt den neuen Start und lädt sich selbst neu
+    ui.page.wait_for_function("() => !document.querySelector('.farewell') && document.readyState === 'complete'")
     ui.idle()
     ui.start_ortho_build()
     ui.job_done()
