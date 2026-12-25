@@ -14,6 +14,26 @@ class RouteUi(BaseUi):
         """Die Route, wie die Seite sie gerade hat."""
         return self.page.evaluate("() => RT.route")
 
+    def view(self, lat: float = 39.5, lon: float = 2.5, zoom: float = 12) -> None:
+        self._view(lat, lon, zoom)
+
+    def pixel(self, lat: float, lon: float) -> tuple[float, float]:
+        return tuple(self.page.evaluate("""([a, b]) => { const p = map.latLngToContainerPoint([a, b]), r = map.getContainer().getBoundingClientRect();
+            return [r.left + p.x, r.top + p.y]; }""", [lat, lon]))
+
+    def drag(self, selector, lat: float, lon: float) -> None:
+        """Eine Marke mit der Maus an eine Stelle der Karte ziehen."""
+        box = selector.bounding_box()
+        self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self.page.mouse.down()
+        self.page.mouse.move(*self.pixel(lat, lon), steps=8)
+        self.page.mouse.up()
+        self.idle()
+
+    def points(self):
+        """Die Punkte der Route auf der Karte (ohne die Griffe zum Einfügen)."""
+        return self.page.locator(".leaflet-marker-icon.rt-dot:not(.mid)")
+
     def names(self) -> list[str]:
         return [p["name"] for p in self.route()["points"]]
 
