@@ -88,6 +88,7 @@ async function rgDo(a) {
     const d = await withBusy("Kacheln und Bildquellen werden geprüft …", () => api("/api/tiles/plan", { tiles: a.tiles.map((tile) => ({ tile, zl: a.zl, all: a.all })) }));
     if (!d) return;
     OT.sel = new Set(a.tiles); $("#ot-zl").value = String(a.zl); $("#ot-area").value = a.all ? "all" : "fine";
+    OT.fresh = new Set(a.tiles);
     go("orthos"); showPlan(d);
     $("#rt-result").scrollIntoView({ block: "start", behavior: "smooth" });
   } else if (a.do === "overlays") {

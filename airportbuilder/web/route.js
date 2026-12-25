@@ -282,35 +282,34 @@ $("#btn-airport-ortho").addEventListener("click", async () => {
 // ------------------------------------------------------------------ Qualitätsstufen
 const QUALITY = [[PROFILE, "Flugprofil optimiert"], [19, "Sehr hoch"], [18, "Hoch"], [16, "Mittel"], [14, "Niedrig"], [0, "Nur Landmarken"]];
 function drawQuality() {
-  if (!RT.plan && !QUALITY.some(([q]) => q === RT.zl)) RT.zl = RT.rules === "ifr" ? PROFILE : 18;      // Rest einer Kachel-Aktualisierung
-  const sizes = Object.fromEntries((RT.plan?.qualities || []).map((q) => [q.zl, q]));
-  const list = RT.plan?.single_tiles ? RT.plan.qualities.map((q) => [q.zl, `ZL${q.zl}`]) : QUALITY;
-  $("#rt-quality").innerHTML = list.map(([zl, name]) => {
+  if (!QUALITY.some(([q]) => q === RT.zl)) RT.zl = RT.rules === "ifr" ? PROFILE : 18;
+  const sizes = Object.fromEntries((routePlan()?.qualities || []).map((q) => [q.zl, q]));
+  $("#rt-quality").innerHTML = QUALITY.map(([zl, name]) => {
     const q = sizes[zl], sub = !zl ? "keine Orthos" : q && !q.textures ? "nichts zu erzeugen" : q ? `${gb(q.disk_mb)}, ${q.textures.toLocaleString("de")} Texturen` : "Größe nach der Prüfung";
-    return `<button type="button" role="radio" aria-checked="${RT.zl === zl}" class="btn${RT.zl === zl ? " active" : ""}" data-zl="${zl}"><b>${name}</b>${RT.plan?.single_tiles ? "" : zl === PROFILE ? "<span>ZL18 am Boden bis ZL14 ab FL100</span>" : zl ? `<span>ganze Route ZL${zl}</span>` : `<span>${RT.rules === "ifr" ? "um Start und Ziel" : "entlang der Route"}</span>`}<span class="muted small">${sub}</span></button>`;
+    return `<button type="button" role="radio" aria-checked="${RT.zl === zl}" class="btn${RT.zl === zl ? " active" : ""}" data-zl="${zl}"><b>${name}</b>${zl === PROFILE ? "<span>ZL18 am Boden bis ZL14 ab FL100</span>" : zl ? `<span>ganze Route ZL${zl}</span>` : `<span>${RT.rules === "ifr" ? "um Start und Ziel" : "entlang der Route"}</span>`}<span class="muted small">${sub}</span></button>`;
   }).join("");
   $("#rt-rules-note").textContent = !RT.zl ? (RT.rules === "ifr" ? "Es werden nur Landmarken um Start und Ziel gesucht." : "Es werden nur Landmarken entlang der Route gesucht.")
     : RT.zl === PROFILE ? "Detailstufe 18 an Start und Ziel. Mit steigender Flughöhe über Grund sinkt sie, ab etwa FL100 gilt Stufe 14."
       : `Die ganze Route bekommt Detailstufe ${RT.zl}, unabhängig von der Flughöhe.`;
   drawBar();
-  if (!tilePlan()) stepInfo("route-quality", `${QUALITY.find(([q]) => q === RT.zl)?.[1] || `ZL${RT.zl}`}${RT.zl ? $("#rt-overlays").checked ? ", mit Overlays" : ", ohne Overlays" : ""}`);
+  stepInfo("route-quality", `${QUALITY.find(([q]) => q === RT.zl)?.[1] || `ZL${RT.zl}`}${RT.zl ? $("#rt-overlays").checked ? ", mit Overlays" : ", ohne Overlays" : ""}`);
   $("#rt-landmarks-text").textContent = RT.rules === "ifr" ? "Danach Landmarken um Start und Ziel suchen" : "Danach Landmarken entlang der Route suchen";
 }
 $("#rt-quality").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-zl]");
   if (!b) return;
   RT.zl = Number(b.dataset.zl);
+  if (!routePlan()) { drawQuality(); return; }
   if (!RT.zl) { clearPlan(); return; }
-  if (!RT.plan) { drawQuality(); return; }
   const d = await withBusy("Qualitätsstufe wird gewechselt …", () => api("/api/route/quality", { version: RT.plan.version, zl: RT.zl }));
   if (d) showPlan(d);
 });
 $("#rt-overlays").addEventListener("change", drawQuality);
 // VFR: entlang der ganzen Route. IFR: nur um Start und Ziel, unterwegs ist man dafür zu hoch.
-function routeLandmarks() {
+function routeLandmarks(change = "") {
   const pts = RT.route.points.map((p) => [p.lat, p.lon]), ends = [RT.route.points[0], RT.route.points[pts.length - 1]].map((p) => p.name || "freiem Punkt");
-  if (RT.rules === "ifr" && pts.length > 1) return lmScan({ route: pts, ends_only: true, width_m: 15000 }, `15 km um ${[...new Set(ends)].join(" und ")}`, RT.built);
-  return lmScan({ route: pts, width_m: Math.max(2, Number($("#rt-width").value) || 3) * 1000 }, `Entlang ${RT.route.name || "der Route"}`, RT.built);
+  if (RT.rules === "ifr" && pts.length > 1) return lmScan({ route: pts, ends_only: true, width_m: 15000 }, `15 km um ${[...new Set(ends)].join(" und ")}`, change);
+  return lmScan({ route: pts, width_m: Math.max(2, Number($("#rt-width").value) || 3) * 1000 }, `Entlang ${RT.route.name || "der Route"}`, change);
 }
 
 // ------------------------------------------------------------------ Plan
@@ -330,7 +329,8 @@ function clearPlan() {
 }
 function showPlan(d) {
   clearPlan();
-  RT.plan = d; RT.zl = d.quality;
+  RT.plan = d;
+  if (!d.single_tiles) RT.zl = d.quality;
   $("#rt-tiles-title").textContent = d.single_tiles ? "Ausgewählte Kacheln" : "Kacheln entlang der Route";
   for (const id of ["#rt-width-row", "#rt-rules-note"]) $(id).classList.toggle("hidden", d.single_tiles || (id === "#rt-width-row" && isSingle()));
   $("#rt-landmarks").closest("label").classList.toggle("hidden", d.single_tiles);
@@ -485,7 +485,7 @@ async function followJob() {
   await refreshChanges(); loadTiles();
   if (r && RT.autoImport) await importBuilt();
   RT.autoImport = false;
-  if (r && RT.wantLandmarks && RT.route && !RT.jobTiles) routeLandmarks();
+  if (r && RT.wantLandmarks && RT.route && !RT.jobTiles) routeLandmarks(r.change);
 }
 async function importBuilt() {
   const c = CH.list.find((x) => x.id === RT.built);
@@ -506,9 +506,12 @@ async function build(autoImport, tiles = false) {
     if (await ask(autoImport ? "Erzeugen und importieren?" : "Orthos erzeugen?", `<p>${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)} auf der Festplatte und ${gb(t.download_mb)} Download.</p>`,
       [["", "Erst ansehen"], ["go", autoImport ? "Erzeugen + importieren" : "Erzeugen", "accent"]]) !== "go") return;
   }
-  S.logNext = 0; RT.jobTiles = tiles; RT.wantLandmarks = $("#rt-landmarks").checked; RT.autoImport = autoImport;
-  $("#rt-import").classList.add("hidden");
-  try { showJob(await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, title: RT.plan.single_tiles ? `Kachel ${RT.plan.tiles.map((t) => t.id).join(", ")}` : `Route ${RT.route?.name || ""}` })); followJob(); }
+  try {
+    const job = await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, title: RT.plan.single_tiles ? `Kachel ${RT.plan.tiles.map((t) => t.id).join(", ")}` : `Route ${RT.route?.name || ""}` });
+    S.logNext = 0; RT.jobTiles = tiles; RT.built = ""; RT.wantLandmarks = $("#rt-landmarks").checked; RT.autoImport = autoImport;
+    $("#rt-import").classList.add("hidden");
+    showJob(job); followJob();
+  }
   catch (err) { alert(err.message); }
 }
 $("#rt-build").addEventListener("click", () => build(false));

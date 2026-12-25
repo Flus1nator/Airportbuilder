@@ -9,9 +9,12 @@ const zlText = (zl) => Object.entries(zl).sort((a, b) => b[0] - a[0]).map(([z, n
 // maßgebliches Paket je Kachel: das sichtbare, sonst das erste inaktive
 const otMain = (id) => { const t = OT.tiles.filter((x) => x.tile === id); return t.find((x) => x.state === "aktiv") || t[0]; };
 
+const otBox = (id) => { const s = parseInt(id.slice(0, 3), 10), w = parseInt(id.slice(3), 10); return [s, w, s + 1, w + 1]; };
+
 async function loadTiles() {
   try { OT.tiles = (await api("/api/tiles", {})).tiles; OT.loaded = true; } catch (_) { OT.tiles = []; }
-  for (const id of [...OT.sel]) if (!otMain(id)) OT.sel.delete(id);
+  const planned = new Set((tilePlan()?.tiles || []).map((t) => t.id));          // auch Kacheln, für die es noch kein Paket gibt
+  for (const id of [...OT.sel]) if (!otMain(id) && !planned.has(id) && !OT.fresh?.has(id)) OT.sel.delete(id);
   const ids = [...new Set(OT.tiles.map((t) => t.tile))].map(otMain), n = (f) => ids.filter(f).length;
   const parts = [[n(otOn), "aktiv"], [n((t) => t.state === "backup"), "im Backup"], [n((t) => ["inaktiv", "erzeugt"].includes(t.state)), "nicht aktiv"]].filter(([k]) => k).map(([k, t]) => `${k} ${t}`);
   stepInfo("orthos", parts.length ? `Kacheln: ${parts.join(", ")}` : "Noch keine Orthos gefunden");
@@ -32,6 +35,7 @@ function drawTiles() {
       if (!at("orthos") || LM_picking()) return;
       L.DomEvent.stop(e);
       if (OT.sel.has(id)) OT.sel.delete(id); else { OT.sel.add(id); $("#ot-area").value = t.own ? "fine" : "all"; }
+      if (tilePlan()) clearPlan();
       drawTiles();
     });
     box.addTo(OT.layer);
@@ -49,7 +53,7 @@ map.on("zoomend", () => { if (OT.loaded && otTab()) drawTiles(); });
 
 function drawSelection() {
   const ids = [...OT.sel].sort();
-  $("#ot-hint").textContent = !OT.tiles.length ? "Noch keine Orthos gefunden." : ids.length ? `${ids.length} Kachel${ids.length === 1 ? "" : "n"} ausgewählt. Ein weiterer Klick hebt die Auswahl auf.`
+  $("#ot-hint").textContent = !OT.tiles.length && !ids.length ? "Noch keine Orthos gefunden." : ids.length ? `${ids.length} Kachel${ids.length === 1 ? "" : "n"} ausgewählt. Ein weiterer Klick hebt die Auswahl auf.`
     : "Zum Auswählen eine Kachel auf der Karte anklicken.";
   $("#ot-update").classList.toggle("hidden", !ids.length);
   $("#ot-list").innerHTML = ids.map((id) => OT.tiles.filter((t) => t.tile === id).map((t) => {
@@ -111,7 +115,7 @@ async function deactivate(t) {
 async function planTiles() {
   if (!OT.sel.size) return;
   const zl = Number($("#ot-zl").value), all = $("#ot-area").value === "all";
-  const tiles = [...OT.sel].map((id) => ({ tile: id, zl, all, folder: otMain(id).folder }));
+  const tiles = [...OT.sel].map((id) => ({ tile: id, zl, all, folder: otMain(id)?.folder }));
   const d = await withBusy("Kacheln und Bildquellen werden geprüft …", () => api("/api/tiles/plan", { tiles }));
   if (!d) return;
   showPlan(d);
@@ -152,7 +156,7 @@ $("#or-import").addEventListener("click", () => (at("orthos") ? importBuilt() : 
 async function checkTileLandmarks() {
   for (const id of [...OT.sel]) {
     OT.info.set(id, `<p><b>${esc(id)}:</b> Landmarken werden geprüft …</p>`); drawSelection();
-    const [[s, w], [n, e]] = otMain(id).bounds;
+    const [s, w, n, e] = otBox(id);
     try {
       const d = await api("/api/landmarks_scan", { bbox: [s, w, n, e], quiet: true });
       const c = { importiert: 0, vorhanden: 0, einfach: 0, fehlt: 0 };
@@ -168,7 +172,7 @@ $("#ot-lm").addEventListener("click", checkTileLandmarks);
 $("#ot-lm-info").addEventListener("click", (e) => {
   const id = e.target.dataset.lm;
   if (!id) return;
-  const [[s, w], [n, x]] = otMain(id).bounds;
+  const [s, w, n, x] = otBox(id);
   lmScan({ bbox: [s, w, n, x] }, `Kachel ${id}`);
 });
 let otWas = false;

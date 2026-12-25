@@ -1058,7 +1058,7 @@ async function openAirport(reload) {
   if (reload && !confirm("Gebäude neu laden? Eigene Gebäude-Änderungen an diesem Airport gehen verloren.")) return;
   const d = await withBusy(`${icao} wird geladen …`, () => api("/api/open", { icao, reload_buildings: !!reload }));
   if (!d) return;
-  stopPlacing(); map.closePopup();
+  stopPlacing(); map.closePopup(); S.builtNote = "";
   S.layout = d.layout; S.project = d.project; S.ortho = d.ortho; S.baseSources = d.base_sources; window.AB_forgetUndo();
   drawBaseSources();
   selectBuilding(null);
@@ -1094,6 +1094,7 @@ $("#btn-build").addEventListener("click", async () => {
   if (notes.length) await ask("Erzeugt, mit Hinweisen", notes.map((n) => `<p class="rt-warn">${esc(n)}</p>`).join(""), [["ok", "Schließen", "primary"]]);
   loadAirports();                        // Markierung „Custom Scenery“ auffrischen
 });
+window.addEventListener("ab-changes", () => { S.builtNote = ""; drawAirportBar(); });
 // Leiste unter „Flughafen bearbeiten“: Import der zuletzt erzeugten Fassung dieses Flughafens
 const airportChange = () => S.project && CH.list.find((c) => c.icao === S.project.icao && !c.running && c.groups.some((g) => g.state === "erzeugt"));
 function drawAirportBar() {

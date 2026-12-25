@@ -61,7 +61,7 @@ def parse(p: Path) -> Source | None:
 
 
 @lru_cache(maxsize=8)
-def _load(folder: str, stamp: float) -> tuple[Source, ...]:
+def _load(folder: str, stamp: tuple[float, ...]) -> tuple[Source, ...]:
     found = {}
     for p in sorted(Path(folder).glob("*/*.lay")):
         try:
@@ -87,7 +87,13 @@ def providers_dir(folder: str | Path) -> Path | None:
 
 def external(settings: dict) -> tuple[Source, ...]:
     d = providers_dir(settings.get("ortho4xp_dir") or "")
-    return _load(str(d), d.stat().st_mtime) if d else ()
+    if d is None:
+        return ()
+    try:
+        stamp = tuple(p.stat().st_mtime for p in (*sorted(d.glob("*/")), *sorted(d.glob("*/*.lay"))))
+    except OSError:                         # Laufwerk gerade abgezogen
+        return ()
+    return _load(str(d), stamp)
 
 
 def detect(root: Path | None) -> str:

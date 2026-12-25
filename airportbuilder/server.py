@@ -166,7 +166,7 @@ def api_settings(st: AppState, body: dict) -> dict:
         if k in body:
             new[k] = body[k]
     changes.check_folders(new)
-    if body.get("ortho4xp_dir") and not ortho4xp_sources.providers_dir(body["ortho4xp_dir"]):
+    if body.get("ortho4xp_dir") and body["ortho4xp_dir"] != st.settings.get("ortho4xp_dir") and not ortho4xp_sources.providers_dir(body["ortho4xp_dir"]):
         raise ValueError("Im Ortho4XP-Ordner fehlt der Unterordner „Providers“.")
     st.settings.update(new)
     save_settings(st.settings)
