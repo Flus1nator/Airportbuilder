@@ -187,7 +187,7 @@ def test_manifest_names_the_server():
 def started(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     srv, st, _ = start_server(0)
-    instance.remember(st.boot)
+    instance.remember(st.boot, srv.server_address[1])
     s = NS(srv=srv, st=st, port=srv.server_address[1])
     yield s
     srv.shutdown()

@@ -7,6 +7,7 @@ von Laminars Server laden (feste Version mit bekannter Prüfsumme)."""
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import os
 import subprocess
@@ -193,7 +194,7 @@ def download(log: Log = print) -> dict:
             try:
                 with urlopen(req, timeout=60) as r:
                     data = r.read(50_000_000)
-            except OSError as ex:
+            except (OSError, http.client.HTTPException) as ex:
                 raise ValueError(f"Die Werkzeuge ließen sich nicht laden: Der Server von X-Plane {reason(ex)}") from ex
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError("Der Download der Werkzeuge ist beschädigt oder wurde verändert (Prüfsumme stimmt nicht).")

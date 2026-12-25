@@ -468,8 +468,8 @@ HEAD = b"I\n1000 Version\nSCENERY\n\nSCENERY_PACK Custom Scenery/a/\nSCENERY_PAC
 
 @pytest.mark.parametrize("raw", [
     HEAD, HEAD + b"\n", HEAD + b"\n\n\n", (HEAD + b"\n").replace(b"\n", b"\r\n"), HEAD.replace(b"\n", b"\r\n"),
-    HEAD.replace(b"/a/", b"/Fl\xfcghafen/"), HEAD.replace(b"/a/", "/a\u2028b\x85c/".encode()), b"\xef\xbb\xbf" + HEAD],
-    ids=["ohne_Ende", "mit_Ende", "Leerzeilen", "Windows", "Windows_ohne_Ende", "kein_UTF8", "seltene_Trenner", "BOM"])
+    HEAD.replace(b"/a/", b"/Fl\xfcghafen/"), HEAD.replace(b"/a/", "/a\u2028b\x85c/".encode()), b"\xef\xbb\xbf" + HEAD, (HEAD + b"\n").replace(b"\n", b"\r\n", 3)],
+    ids=["ohne_Ende", "mit_Ende", "Leerzeilen", "Windows", "Windows_ohne_Ende", "kein_UTF8", "seltene_Trenner", "BOM", "gemischt"])
 @pytest.mark.parametrize("place", ["top", "overlay", "ortho"])
 def test_list_keeps_every_foreign_byte(xplane, raw, place):
     ini, new = scenery_ini.ini_path(xplane.root), xplane.cs / "Neu"

@@ -251,6 +251,32 @@ def test_program_of_another_user_is_left_alone(own_port, start, opened, monkeypa
     assert f":{own_port + 1}/" in app._start(0)[2] and opened == []
 
 
+def test_double_click_starts_only_one(own_port, start, opened, monkeypatch):
+    """Zwei Starts im selben Augenblick: Der zweite wartet auf den ersten und öffnet dessen Oberfläche."""
+    both, slow, results = threading.Barrier(2), threading.Event(), []
+
+    def started(port):
+        slow.wait(.5)                       # hier lag die Lücke zwischen „Port ist frei“ und „Port ist belegt“
+        return start(port)
+
+    def click():
+        both.wait()
+        results.append(app._start(0))
+
+    monkeypatch.setattr(app, "start_server", started)
+    clicks = [threading.Thread(target=click) for _ in range(2)]
+    [c.start() for c in clicks]
+    [c.join(30) for c in clicks]
+    ran, = [r for r in results if r]
+    assert len(results) == 2 and f":{own_port}/" in ran[2] and opened == [ran[2]]
+
+
+def test_running_program_is_found_after_the_port_was_changed(own_port, first, opened):
+    """Neuer Port gespeichert, aber noch nicht neu gestartet: Ein zweites Programm daneben gäbe zwei Schreiber."""
+    settings.save_settings({**settings.load_settings(), "port": own_port + instance.TRIES})
+    assert app._start(0) is None and opened == [first[2]]
+
+
 def test_restart_does_not_end_at_the_old_program(own_port, first, opened, monkeypatch):
     old = first[0]
     monkeypatch.setattr(instance.time, "sleep", lambda t: stop(old))
@@ -328,6 +354,24 @@ def test_tab_is_opened_only_when_needed(own_port, busy, start, opened, monkeypat
         busy(own_port)
     app.run_app(wait=0.2, reopen=reopen)
     assert len(opened) == tabs
+
+
+def test_restart_on_a_new_port_opens_the_new_address(own_port, start, opened, monkeypatch):
+    """Port geändert und „Neu starten“: Die alte Seite wartet am alten Port, also muss eine neue aufgehen."""
+    def started(port):
+        srv, st, url = start(port)
+        st.quit_event.set()
+        return srv, st, url
+
+    monkeypatch.setattr(app, "start_server", started)
+    monkeypatch.setattr(app, "_window", lambda url, st: False)
+    app.run_app(reopen=False)
+    assert opened == []
+    settings.save_settings({**settings.load_settings(), "port": own_port + 1})
+    app.run_app(wait=.2, reopen=False)
+    assert len(opened) == 1 and f":{own_port + 1}/" in opened[0]
+    app.run_app(wait=.2, reopen=False)
+    assert len(opened) == 1
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Zombie-Prozesse gibt es nur unter Linux")

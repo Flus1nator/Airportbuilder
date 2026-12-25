@@ -25,20 +25,27 @@ from . import check_dsftool
 from .dsf_fixture import make_xplane
 
 
+def real_tools(root: Path) -> Path:
+    """Laminars echte Werkzeuge dorthin legen, wo WED sie mitbringt."""
+    url, digest = tools.DOWNLOADS[sys.platform]
+    data = urllib.request.urlopen(url, timeout=120).read()
+    assert hashlib.sha256(data).hexdigest() == digest, "XPTools: Prüfsumme"
+    source = root / "Custom Scenery" / "WED" / "tools"
+    source.mkdir(parents=True)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for t in tools.TOOLS:
+            (source / tools.file_name(t)).write_bytes(z.read(f"tools/{tools.file_name(t)}"))
+            (source / tools.file_name(t)).chmod(0o755)
+    return source
+
+
 def main() -> None:
     exe = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         tmp = Path(d)
         root = make_xplane(tmp)
         (root / "Resources/default scenery/airport/objects/truck.obj").write_text("A\n800\nOBJ\n")
-        url, digest = tools.DOWNLOADS[sys.platform]
-        data = urllib.request.urlopen(url, timeout=120).read()
-        assert hashlib.sha256(data).hexdigest() == digest, "XPTools: Prüfsumme"
-        source = root / "Custom Scenery" / "WED" / "tools"
-        source.mkdir(parents=True)
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            for t in tools.TOOLS:
-                (source / tools.file_name(t)).write_bytes(z.read(f"tools/{tools.file_name(t)}"))
+        source = real_tools(root)
 
         env = {**os.environ, "APPDATA": str(tmp / "roaming"), "HOME": str(tmp / "home")}
         for cfg in (tmp / "roaming", tmp / "home" / ".config"):
@@ -145,6 +152,8 @@ def main() -> None:
             post("/api/quit")
             until(lambda: instance.free(instance.PORT), "Programm beendet sich nicht")
         finally:
+            if instance.running(instance.PORT):         # nach einem Fehler läuft sonst das neu gestartete weiter
+                post("/api/quit")
             p.poll() is None and p.kill()
         print(f"Neustart: dreimal auf Port {instance.PORT}")
 

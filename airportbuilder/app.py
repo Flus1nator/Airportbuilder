@@ -64,17 +64,20 @@ def _window(url: str, st: AppState) -> bool:
 def _start(wait: float):
     """Server auf dem festen Port. None, wenn das Programm schon läuft: Dann öffnet sich dessen Oberfläche."""
     settings = load_settings()
-    url, port, moved = None if wait else instance.mine(settings), 0, False
-    if not url:
-        port, moved = instance.claim(settings, wait)
-        url = instance.mine(settings) if moved else None
+    with instance.starting():
+        url, port, moved = None if wait else instance.mine(settings), 0, False
+        if not url:
+            port, moved = instance.claim(settings, wait)
+            url = instance.mine(settings) if moved else None
+        if not url:
+            srv, st, address = start_server(port)
+            st.elsewhere = port != (instance.last_port() or instance.ports(settings)[0])
+            instance.remember(st.boot, port)
     if url:
         print(f"Airportbuilder läuft schon: {url}", flush=True)
         webbrowser.open(url)
         return None
-    srv, st, url = start_server(port)
-    instance.remember(st.boot)
-    st.moved = moved
+    url = address
     if moved:
         st.log(f"Port {instance.ports(settings)[0]} ist von einem anderen Programm belegt. Für diesen Start gilt Port {port}.")
     return srv, st, url
@@ -92,7 +95,7 @@ def run_app(wait: float = 0, reopen: bool = True) -> None:
             st.browser_mode = True
             print(f"Airportbuilder läuft im Browser: {url}", flush=True)
             print("Beenden: Knopf „Beenden“ oben rechts oder Strg+C.", flush=True)
-            if reopen or st.moved:            # auf einem Ausweichport findet die alte Seite das Programm nicht
+            if reopen or st.elsewhere:        # auf einem anderen Port findet die alte Seite das Programm nicht
                 webbrowser.open(url)
             try:
                 st.quit_event.wait()

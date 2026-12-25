@@ -82,6 +82,7 @@ class AppState:
         self.landmark_choices: dict[str, dict] = {}   # zuletzt gefundene OSM-Gebäude (landmarks_api)
         self.unsaved = False                 # die Seite meldet Ungespeichertes: Fenster nicht ohne Rückfrage schließen
         self.moved = False                   # läuft auf einem Ausweichport
+        self.elsewhere = False               # läuft auf einem anderen Port als beim letzten Mal
         self.task = None                     # laufender Import oder Rückbau (changes_api.Task)
         self.auto = None                     # laufende Erzeugung aus Fotos (auto_api.Job)
         if broken_file:

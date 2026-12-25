@@ -154,9 +154,10 @@ def _own_copy(settings: dict, root: Path, c: "Change", log: Log) -> None:
         ids = landmarks.pack_ids(src)
         if src.is_dir():
             dst = keep / (it["name"] if n == 0 else f"{it['name']}_{n}")
-            if dst.exists():
-                changes.remove(dst)
-            changes.Mover().move(src, dst)
+            if src != dst:                      # nach einem Abbruch liegt es schon dort
+                if dst.exists():
+                    changes.remove(dst)
+                changes._go(c, it, dst, changes.Mover())
             scenery_ini.unregister(root, [src])
             it.update(where=str(dst), name=dst.name)
             log(f"„{src.name}“ geht im gemeinsamen Paket „{landmarks.PACK}“ auf")

@@ -10,6 +10,7 @@ import socket
 import sys
 import time
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import safefile
@@ -48,9 +49,61 @@ def token() -> str:
     return key
 
 
-def remember(boot: str) -> None:
-    """Kennung des laufenden Programms merken. Daran erkennt ein zweiter Start das eigene Programm."""
-    _save({**_session(), "token": token(), "boot": boot})
+def remember(boot: str, port: int) -> None:
+    """Kennung und Port des laufenden Programms merken. Daran erkennt ein zweiter Start das eigene Programm."""
+    _save({**_session(), "token": token(), "boot": boot, "port": port})
+
+
+def last_port() -> int:
+    """Port, auf dem das Programm zuletzt lief (0 = unbekannt). Dort wartet nach „Neu starten“ die offene Seite."""
+    port = _session().get("port")
+    return port if valid(port) else 0
+
+
+@contextmanager
+def starting(timeout: float = 15):
+    """Startsperre über alle Prozesse: Beim Doppelklick wartet der zweite, bis der erste seinen Port gemeldet hat.
+    Endet ein Programm mitten im Start, gibt das Betriebssystem die Sperre frei."""
+    try:
+        path = session_path().with_name("start.lock")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        f = open(path, "ab")
+    except OSError:
+        yield                   # ohne Schreibrecht startet das Programm wie bisher
+        return
+    with f:
+        end = time.monotonic() + timeout
+        while not (held := _lock(f)) and time.monotonic() < end:
+            time.sleep(.05)
+        try:
+            yield
+        finally:
+            if held:
+                _unlock(f)
+
+
+def _lock(f) -> bool:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _unlock(f) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def restart_command() -> list[str]:
@@ -105,8 +158,8 @@ def running(port: int) -> dict | None:
 
 def mine(settings: dict) -> str | None:
     """Adresse des Programms, das derselbe Nutzer schon gestartet hat. Das eines anderen Nutzers zählt nicht."""
-    data = _session()
-    for port in ports(settings):
+    data, last = _session(), last_port()            # der letzte Port zählt auch, wenn inzwischen ein anderer eingestellt ist
+    for port in dict.fromkeys([*([last] if last else []), *ports(settings)]):
         if not free(port) and data.get("boot") and (running(port) or {}).get("boot") == data["boot"]:
             return f"http://127.0.0.1:{port}/?t={token()}"
     return None

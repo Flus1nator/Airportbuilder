@@ -36,16 +36,22 @@ def read(root: Path) -> list[str]:
     return lines if lines[-1] else lines[:-1]
 
 
-def _style(ini: Path) -> tuple[str, str]:
-    """(Zeilenende, Ende der letzten Zeile) der vorhandenen Datei. Fremde Zeilen sollen bleiben, wie sie sind."""
-    raw = ini.read_bytes() if ini.is_file() else b""
-    end = "\r\n" if b"\r\n" in raw else "\n"
-    return end, end if not raw or raw.endswith(b"\n") else ""
+def _joined(ini: Path, lines: list[str]) -> bytes:
+    """Zeilen mit den Zeilenenden der vorhandenen Datei. Fremde Zeilen sollen bleiben, wie sie sind."""
+    raw = ini.read_bytes().decode("utf-8", "surrogateescape") if ini.is_file() else ""
+    usual, ends = "\r\n" if "\r\n" in raw else "\n", {}
+    for x in raw.split("\n")[:-1]:
+        text = x.removesuffix("\r")
+        ends.setdefault(text, []).append("\r\n" if text != x else "\n")
+    out = [x + (ends[x].pop(0) if ends.get(x) else usual) for x in lines]
+    if out and raw and not raw.endswith("\n"):
+        out[-1] = lines[-1]
+    return "".join(out).encode("utf-8", "surrogateescape")
 
 
 def write(root: Path, lines: list[str]) -> None:
     ini = ini_path(root)
-    end, last = _style(ini)
+    data = _joined(ini, lines)
     if ini.is_file():
         shutil.copy2(ini, ini.with_name(f"scenery_packs.airportbuilder_{datetime.now():%Y%m%d_%H%M%S_%f}.bak"))
         for old in sorted(ini.parent.glob("scenery_packs.airportbuilder_*.bak"))[:-KEEP_BACKUPS]:
@@ -53,7 +59,7 @@ def write(root: Path, lines: list[str]) -> None:
     tmp = _tmp(root)
     try:
         with open(tmp, "wb") as f:
-            f.write((end.join(lines) + last).encode("utf-8", "surrogateescape"))
+            f.write(data)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, ini)

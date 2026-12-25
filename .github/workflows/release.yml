@@ -101,6 +101,10 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python -m tests.check_program dist/Airportbuilder/Airportbuilder.exe --window
+      - name: Update vom veröffentlichten 0.13.0 prüfen
+        env:
+          PYTHONUTF8: "1"
+        run: python -m tests.check_update dist/Airportbuilder/Airportbuilder.exe
       - name: ZIP packen
         shell: pwsh
         run: Compress-Archive -Path dist/Airportbuilder -DestinationPath "Airportbuilder-${{ needs.prepare.outputs.version }}-windows.zip"
@@ -142,6 +146,7 @@ jobs:
           cp airportbuilder/web/logo.png dist/Airportbuilder/airportbuilder.png
           ./dist/Airportbuilder/Airportbuilder --help > /dev/null
           python -m tests.check_program dist/Airportbuilder/Airportbuilder
+          python -m tests.check_update dist/Airportbuilder/Airportbuilder
           # Andere Distributionen: Fedora ohne /usr/lib/ssl, Debian-slim ganz ohne Systemzertifikate
           for image in fedora:latest debian:stable-slim; do
             echo "== $image"
@@ -163,7 +168,7 @@ jobs:
     needs: [test, prepare, windows, linux]
     # Ein übersprungener Bau zählt nur, wenn seine Datei schon am Release hängt. Abgebrochen zählt nie.
     if: >-
-      always() && github.ref == 'refs/heads/main' &&
+      !cancelled() && github.ref == 'refs/heads/main' &&
       needs.test.result == 'success' && needs.prepare.result == 'success' &&
       (needs.windows.result == 'success' || (needs.windows.result == 'skipped' && needs.prepare.outputs.need_windows == 'false')) &&
       (needs.linux.result == 'success' || (needs.linux.result == 'skipped' && needs.prepare.outputs.need_linux == 'false')) &&
