@@ -18,22 +18,48 @@ def ini_path(root: Path) -> Path:
     return Path(root) / "Custom Scenery" / "scenery_packs.ini"
 
 
+def _tmp(root: Path) -> Path:
+    return ini_path(root).with_name("scenery_packs.airportbuilder_neu")
+
+
+def tidy(root: Path) -> None:
+    """Halb geschriebene Fassung entfernen, die ein Absturz liegen ließ."""
+    _tmp(root).unlink(missing_ok=True)
+
+
 def read(root: Path) -> list[str]:
     try:
-        return ini_path(root).read_text(encoding="utf-8", errors="surrogateescape").splitlines()
-    except OSError:
+        raw = ini_path(root).read_bytes()
+    except FileNotFoundError:                       # jeder andere Fehler darf nicht wie eine leere Liste aussehen
         return EMPTY.splitlines()
+    lines = [x.removesuffix("\r") for x in raw.decode("utf-8", "surrogateescape").split("\n")]
+    return lines if lines[-1] else lines[:-1]
+
+
+def _style(ini: Path) -> tuple[str, str]:
+    """(Zeilenende, Ende der letzten Zeile) der vorhandenen Datei. Fremde Zeilen sollen bleiben, wie sie sind."""
+    raw = ini.read_bytes() if ini.is_file() else b""
+    end = "\r\n" if b"\r\n" in raw else "\n"
+    return end, end if not raw or raw.endswith(b"\n") else ""
 
 
 def write(root: Path, lines: list[str]) -> None:
     ini = ini_path(root)
+    end, last = _style(ini)
     if ini.is_file():
         shutil.copy2(ini, ini.with_name(f"scenery_packs.airportbuilder_{datetime.now():%Y%m%d_%H%M%S_%f}.bak"))
         for old in sorted(ini.parent.glob("scenery_packs.airportbuilder_*.bak"))[:-KEEP_BACKUPS]:
             old.unlink(missing_ok=True)
-    tmp = ini.with_suffix(".neu")
-    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape", newline="\n")
-    os.replace(tmp, ini)
+    tmp = _tmp(root)
+    try:
+        with open(tmp, "wb") as f:
+            f.write((end.join(lines) + last).encode("utf-8", "surrogateescape"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, ini)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def entry(root: Path, folder: Path) -> str:
@@ -61,8 +87,9 @@ def register(root: Path, packs: list[Path], place: str) -> bool:
     want = [entry(root, p) for p in packs]
     if {x.strip() for x in lines}.issuperset(want):
         return False
-    drop = {x.replace("SCENERY_PACK ", "SCENERY_PACK_DISABLED ", 1) for x in want} | set(want)
-    lines = [x for x in lines if x.strip() not in drop]
+    off = {x.replace("SCENERY_PACK ", "SCENERY_PACK_DISABLED ", 1): x for x in want}
+    lines = [off.get(x.strip(), x) for x in lines]          # ausgeschaltete behalten ihren Platz
+    want = [x for x in want if x not in {y.strip() for y in lines}]
     at = _end(lines)
     for i, x in enumerate(lines):
         if not x.startswith("SCENERY_PACK"):
@@ -100,6 +127,11 @@ def switch(root: Path, pack: Path, on: bool) -> bool:
         return switch(root, pack, False)
     write(root, lines)
     return True
+
+
+def listed(root: Path, pack: Path) -> bool:
+    on = {entry(root, pack), f"SCENERY_PACK {pack}/"}
+    return disabled(root, pack) or any(x.strip() in on for x in read(root))
 
 
 def disabled(root: Path, pack: Path) -> bool:

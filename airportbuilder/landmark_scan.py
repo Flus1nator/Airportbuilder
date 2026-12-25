@@ -22,7 +22,7 @@ from typing import Callable
 from . import landmarks
 from .geo import distance_m
 from .landmarks import Box, Entry
-from .net import urlopen
+from .net import reason, urlopen
 from .osm import USER_AGENT
 
 Log = Callable[[str], None]
@@ -57,7 +57,7 @@ def _race(query: str, log: Log, timeout: float = 50) -> dict:
     end = time.monotonic() + timeout
     found: list[dict] = []
     problems: list[str] = []
-    done = threading.Event()
+    done = threading.Event()                    # eine Antwort ist da oder ein Server ist ausgefallen
 
     def ask(url: str) -> None:
         host = url.split("/")[2]
@@ -68,19 +68,23 @@ def _race(query: str, log: Log, timeout: float = 50) -> dict:
             if "error" in str(d.get("remark", "")).lower():
                 raise ValueError("Abfrage zu groß oder Server überlastet")
             found.append(d)
-            done.set()
         except (OSError, ValueError) as ex:
-            problems.append(f"{host}: {ex}")
-            if len(problems) == len(MIRRORS) + 1:
-                done.set()
+            problems.append(f"{host} {reason(ex)}")
+        done.set()
 
     asked = (*MIRRORS, MIRRORS[1])              # der zuverlässigste bekommt eine zweite Gelegenheit
     for i, url in enumerate(asked):
         threading.Thread(target=ask, args=(url,), daemon=True).start()
-        if done.wait(4 if i < len(MIRRORS) else max(1, end - time.monotonic())):
-            if found:
-                break
-            done.clear()
+        if i < len(MIRRORS):                    # nach 4 Sekunden oder einem Ausfall gleich den nächsten fragen
+            done.wait(4)
+        else:
+            end = max(end, time.monotonic() + 1)
+            while not found and len(problems) <= i and (left := end - time.monotonic()) > 0:
+                done.wait(left)
+                done.clear()
+        done.clear()
+        if found:
+            break
     if not found:
         for p in problems:
             log("  " + p)
@@ -129,7 +133,7 @@ SELECT ?i ?a ?o ?h ?c ?w ?de ?en WHERE {{ hint:Query hint:optimizer "None".
             with urlopen(req, timeout=40) as r:
                 return json.loads(r.read())
         except (OSError, ValueError) as ex:
-            log(f"  query.wikidata.org: {ex}")
+            log(f"  query.wikidata.org {reason(ex)}")
             raise ValueError("Wikidata antwortet gerade nicht.") from ex
 
     out: dict[str, dict] = {}
@@ -451,10 +455,11 @@ def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, floa
             extra = second.result()
         except ValueError:
             extra = []
+            extra_note = "Wikidata antwortet gerade nicht, einige Türme und Schornsteine können fehlen."
         try:
             sites = [e for e in _sites(third.result(), cats) if inside(e)]
         except ValueError as ex:
-            extra_note = "Schleusen, Stadien, Industrie und Häfen fehlen, weil OpenStreetMap gerade nicht antwortet. Bitte später noch einmal untersuchen."
+            extra_note += (" " if extra_note else "") + "Schleusen, Stadien, Industrie und Häfen fehlen, weil OpenStreetMap gerade nicht antwortet. Bitte später noch einmal untersuchen."
             if "sights" not in cats:
                 raise ex from None
         if first and not own and not extra and not sites:

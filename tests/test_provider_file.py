@@ -224,7 +224,7 @@ def test_github_outage_keeps_providers(st, github):
     with pytest.raises(ValueError, match="später"):
         server.api_providers(st, {"dir": ""})
     github.fail = OSError("kein Netz")
-    with pytest.raises(ValueError, match="kein Netz"):
+    with pytest.raises(ValueError, match="GitHub ist nicht erreichbar"):
         server.api_providers(st, {"dir": ""})
     assert st.settings == before
 

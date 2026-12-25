@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import __version__
-from .net import urlopen
+from .net import reason, urlopen
 from .provider_file import check
 
 NAMES = {"BI": ("BING", "Bing"), "GO2": ("GOOGLE", "Google"), "Arc": ("ESRI", "Esri World Imagery"), "Arc@": ("ESRIC", "Esri Clarity"),
@@ -126,7 +126,7 @@ def from_github(known: str = "") -> tuple[str, list[dict]] | None:
                 f.write_bytes(data)
             return stamp, read_providers(d)
     except urllib.error.HTTPError as ex:
-        why = "GitHub lässt gerade keine weiteren Abfragen zu, bitte später noch einmal versuchen" if ex.code in (403, 429) else f"HTTP {ex.code}"
+        why = "GitHub lässt gerade keine weiteren Abfragen zu, bitte später noch einmal versuchen" if ex.code in (403, 429) else f"GitHub antwortet mit Fehler {ex.code}"
         raise ValueError(f"Die Anbieter ließen sich nicht von GitHub laden: {why}.") from ex
     except (OSError, KeyError, TypeError, StopIteration, json.JSONDecodeError) as ex:
-        raise ValueError(f"Die Anbieter ließen sich nicht von GitHub laden: {ex or type(ex).__name__}") from ex
+        raise ValueError(f"Die Anbieter ließen sich nicht von GitHub laden: GitHub {reason(ex)}") from ex

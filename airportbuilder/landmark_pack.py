@@ -38,6 +38,20 @@ def _free(folder: Path) -> None:
     probe.rename(folder)
 
 
+def _recover(out: Path) -> None:
+    """Reste eines Absturzes: Fehlt das Paket, kommt die beiseitegelegte Fassung zurück, sonst ist sie überholt."""
+    from . import changes
+    changes.remove(out.with_name(out.name + changes.PART))
+    for suffix in (changes.PROBE, changes.TRASH):
+        aside = out.with_name(out.name + suffix)
+        if not aside.is_dir():
+            continue
+        if not out.exists() and (aside / landmarks.MARKER).is_file():
+            aside.rename(out)
+        else:
+            changes.remove(aside)
+
+
 def entries_of(change: "Change") -> list[dict] | None:
     """Landmarken dieser Änderung, None wenn sich Pakete älterer Versionen nicht mehr nachbauen lassen."""
     known = {e["id"]: e for e in landmarks.entries()} | {e["id"]: e for e in change.get("landmarks") or []}
@@ -65,6 +79,8 @@ def rebuildable(root: Path) -> set[str]:
 def rebuild(settings: dict, root: Path, change: "Change", on: bool, log: Log = print) -> None:
     """Gemeinsames Paket neu schreiben, mit (on) oder ohne die Landmarken dieser Änderung."""
     from . import changes
+    _recover(folder(root))
+    shutil.rmtree(changes.work_dir(settings, root) / "_landmarken_neu", ignore_errors=True)
     others = [c for c in _active(root) if c["id"] != change["id"]]
     items: dict[str, dict] = {}
     old: list["Change"] = []                    # Änderungen aus 0.10 und 0.11 mit eigenem Ordner in Custom Scenery

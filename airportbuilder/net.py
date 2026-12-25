@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import ssl
 import sys
+import urllib.error
 import urllib.request
 
 # Zertifikatssammlungen der verbreiteten Distributionen; enthalten auch selbst eingerichtete (Firmenproxy)
@@ -47,3 +48,12 @@ def ssl_context() -> ssl.SSLContext:
 
 def urlopen(req: urllib.request.Request | str, timeout: float = 60):
     return urllib.request.urlopen(req, timeout=timeout, context=ssl_context())
+
+
+def reason(ex: BaseException) -> str:
+    """Warum ein Dienst nichts lieferte, als Satzende: „SimBrief ist nicht erreichbar.“ Nie der Text von Python."""
+    if isinstance(ex, urllib.error.HTTPError):
+        return "ist gerade überlastet. Bitte später noch einmal versuchen." if ex.code in (429, 503) else f"antwortet mit Fehler {ex.code}."
+    if isinstance(ex, OSError):
+        return "ist nicht erreichbar."
+    return "hat eine unverständliche Antwort geschickt."

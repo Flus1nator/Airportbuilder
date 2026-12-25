@@ -54,13 +54,16 @@ def start(st: "AppState", step: str, work: Callable[[Task], None]) -> dict:
     return task.to_json()
 
 
+BROKEN = "Der Import brach ab. Bitte noch einmal importieren oder rückgängig machen."
+
+
 def view(c: changes.Change) -> dict:
     return {"id": c["id"], "title": c["title"], "created": c["created"], "events": c.get("events", [])[-12:],
             "folder": c.get("folder", ""), "icao": c.get("icao", ""),
             "archived": c.get("archived", ""), "region": changes.region(c),
             "types": [changes.LABELS[k] for k in changes.LABELS if k in c["groups"]],
             "groups": [{"key": k, "label": changes.LABELS[k], "state": g["state"], "size": g["size"], "count": g["count"],
-                        "note": g.get("note", ""), "places": sorted({str(Path(i["target"] if i["kind"] == "shared" and g["state"] == changes.ACTIVE else i["where"]).parent)
+                        "note": BROKEN if g["state"] != changes.ACTIVE and any(i.get("begun") for i in g["items"]) else g.get("note", ""), "places": sorted({str(Path(i["target"] if i["kind"] == "shared" and g["state"] == changes.ACTIVE else i["where"]).parent)
                                                           for i in g["items"]}),
                         "names": [i["name"] for i in g["items"]]}
                        for k in changes.LABELS if (g := c["groups"].get(k))]}

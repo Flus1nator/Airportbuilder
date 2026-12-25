@@ -10,6 +10,7 @@ from airportbuilder import changes, changes_api, custompack, ortho_tiles, scener
 from airportbuilder.builder import build_project
 from airportbuilder.project import Project
 
+from .disk_fixture import listed, made, packs, tile_pack
 from .dsf_fixture import fake_dsftool
 from .test_ortho import _pack
 from .test_v06 import OFFICE, _state, by_name, load, make_pack, pb, xp  # noqa: F401 (Fixture)
@@ -28,27 +29,6 @@ def root(tmp_path):
 @pytest.fixture
 def settings(tmp_path):
     return {"backup_dir": str(tmp_path / "Platte D" / "Backup"), "backup_on": True}
-
-
-def made(settings, root, groups, title="Region Mallorca"):
-    """Änderung mit je einem kleinen Paket pro Gruppe."""
-    c = changes.new(settings, root, title)
-    names = {"orthos": "zAirportbuilder_Ortho_+39+002", "overlays": "yAirportbuilder_Overlays", "landmarks": "b_Airportbuilder_Landmarken",
-             "airport": "Airportbuilder_EDXX"}
-    for g in groups:
-        p = c.folder / "pakete" / changes.free_name(names[g], settings, root)
-        (p / "Earth nav data").mkdir(parents=True)
-        (p / "inhalt.txt").write_text(c["id"] + g)
-        changes.set_group(c, g, [p], "1 Stück", **({"replace": True} if g == "airport" else {}))
-    return c
-
-
-def listed(root):
-    return [x for x in (root / "Custom Scenery" / "scenery_packs.ini").read_text().splitlines() if x.startswith("SCENERY")][1:]
-
-
-def packs(root):
-    return sorted(d.name for d in (root / "Custom Scenery").iterdir() if d.is_dir())
 
 
 # ------------------------------------------------------------------ Protokoll
@@ -209,19 +189,6 @@ def test_scenery_check_finds_and_repairs(root):
 
 
 # ------------------------------------------------------------------ Ortho-Kacheln
-
-def tile_pack(base, name, tile, zls):
-    p = base / name
-    f = p / custompack.tile_relpath(tile)
-    f.parent.mkdir(parents=True)
-    f.write_bytes(b"x")
-    (p / "textures").mkdir()
-    from airportbuilder.ortho_grid import cell_at
-    for i, zl in enumerate(zls):
-        c = cell_at(tile[0] + .3 + i / 10, tile[1] + .5, zl)
-        (p / "textures" / f"{c.y}_{c.x}_BI{zl}.dds").write_bytes(b"d")
-    return p
-
 
 def test_tiles_are_listed_and_switched(root, settings):
     cs = root / "Custom Scenery"
