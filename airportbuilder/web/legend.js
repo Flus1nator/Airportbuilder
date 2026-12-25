@@ -20,7 +20,7 @@ const LEGEND = {
   },
   orthos: () => [["#4fd08a", "f", "Aktiv in X-Plane"], ["#ff9f43", "f", "Inaktiv oder im Backup"],
     ["#b0b8c8", "l", "Durchgezogen: mit Airportbuilder erzeugt"], ["#b0b8c8", "d", "Gestrichelt: war schon vorhanden"],
-    ["#ffffff", "l", "Dicker weißer Rand: ausgewählt"], ["#ffb454", "l", "Großer Rahmen: Bereich für „Region untersuchen“"]],
+    ["#ffffff", "f", "Ausgewählte Kachel"], ["#ffb454", "l", "Großer Rahmen: Bereich für „Region untersuchen“"]],
   landmarks: () => [["#ffb454", "l", "Rahmen: dieser Bereich wird untersucht"],
     ...LM.cats.map((c) => [c.color, "f", c.title]), ["#ffffff", "l", "Weißer Rand: ausgewählt"], ["#4fd08a", "l", "Grüner Rand: erzeugt"]],
   route: () => [["#ff4fd8", "l", "Geplante Route"], ["#4fd08a", "f", "Orthos vorhanden"], ["#ff9f43", "f", "Orthos inaktiv oder im Backup"],

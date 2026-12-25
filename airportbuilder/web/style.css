@@ -503,3 +503,10 @@ input[type=range] { padding: 0; }
 .radio input { width: auto; margin: 2px 0 0; flex: none; }
 .radio b { display: block; font-size: 14px; }
 .radio:has(input:checked) { border-color: var(--accent); background: #1c2d45; }
+
+/* ---------- Gitter der 1°-Kacheln (Orthos) ---------- */
+path.ot-grid { stroke: #8b93a3; stroke-width: 1; stroke-opacity: .55; fill: none; }
+path.ot-sel { stroke: #fff; stroke-width: 4; fill: #fff; fill-opacity: .18; }
+path.ot-sel-pack { fill: none; }
+.ot-id { color: #c3c8d2; font: 11px/14px sans-serif; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+.ot-id.on { color: #fff; font-weight: 700; }

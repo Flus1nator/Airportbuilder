@@ -1,7 +1,7 @@
 /* Vorhandene Ortho-Kacheln auf der Karte: aktiv, inaktiv, im Backup, eigene und fremde. Auswählen, schalten, aktualisieren. */
 "use strict";
 
-const OT = { tiles: [], sel: new Set(), layer: L.layerGroup(), loaded: false, info: new Map() };
+const OT = { tiles: [], sel: new Set(), layer: L.layerGroup(), loaded: false, info: new Map(), look: new Map(), hint: "" };
 const OT_STATE = { aktiv: ["rt-new", "aktiv"], verdeckt: ["rt-old", "verdeckt"], inaktiv: ["ch-back", "inaktiv"], backup: ["ch-back", "im Backup"], erzeugt: ["ch-ready", "noch nicht importiert"] };
 const otOn = (t) => t.state === "aktiv" || t.state === "verdeckt";
 const otTab = () => inArea("orthos") || inArea("route");       // entlang der Route nur zur Ansicht
@@ -13,12 +13,13 @@ const otBox = (id) => { const s = parseInt(id.slice(0, 3), 10), w = parseInt(id.
 
 async function loadTiles() {
   try { OT.tiles = (await api("/api/tiles", {})).tiles; OT.loaded = true; } catch (_) { OT.tiles = []; }
-  const planned = new Set((tilePlan()?.tiles || []).map((t) => t.id));          // auch Kacheln, für die es noch kein Paket gibt
-  for (const id of [...OT.sel]) if (!otMain(id) && !planned.has(id) && !OT.fresh?.has(id)) OT.sel.delete(id);
+  tileSummary();
+  drawTiles();
+}
+function tileSummary() {
   const ids = [...new Set(OT.tiles.map((t) => t.tile))].map(otMain), n = (f) => ids.filter(f).length;
   const parts = [[n(otOn), "aktiv"], [n((t) => t.state === "backup"), "im Backup"], [n((t) => ["inaktiv", "erzeugt"].includes(t.state)), "nicht aktiv"]].filter(([k]) => k).map(([k, t]) => `${k} ${t}`);
-  stepInfo("tiles", parts.length ? `Kacheln: ${parts.join(", ")}` : "Noch keine Orthos gefunden");
-  drawTiles();
+  stepInfo("tiles", parts.length ? `Kacheln: ${parts.join(", ")}` : "Noch keine Orthos gefunden", false);
 }
 function drawTiles() {
   OT.layer.clearLayers();
@@ -31,13 +32,6 @@ function drawTiles() {
     const box = L.rectangle(t.bounds, { color: sel ? "#ffffff" : col, weight: sel ? 4 : 2, dashArray: t.own ? null : "7 6", fillColor: col, fillOpacity: RT.plan ? (sel ? .12 : .04) : sel ? .38 : .2, bubblingMouseEvents: true });
     const zl = Object.keys(t.zl).map(Number).sort((a, b) => b - a);
     box.bindTooltip(`${esc(id)}, ${t.own ? "mit Airportbuilder erzeugt" : "bereits vorhanden"}: ${OT_STATE[t.state][1]}${t.linked ? ", verknüpft" : ""}<br>${esc(zlText(t.zl))}`, { sticky: true });
-    box.on("click", (e) => {
-      if (!inArea("orthos")) return;
-      L.DomEvent.stop(e);
-      if (OT.sel.has(id)) OT.sel.delete(id); else { OT.sel.add(id); $("#ot-area").value = t.own ? "fine" : "all"; }
-      if (tilePlan()) clearPlan();
-      drawTiles();
-    });
     box.addTo(OT.layer);
     const b = L.latLngBounds(t.bounds), wide = map.latLngToContainerPoint(b.getNorthEast()).x - map.latLngToContainerPoint(b.getNorthWest()).x;
     if (wide > 44) {
@@ -46,22 +40,57 @@ function drawTiles() {
     }
   }
   OT.layer.eachLayer((l) => l.bringToBack?.());
-  drawSelection(); drawOrthoBar();
+  drawGrid(); drawSelection(); drawOrthoBar();
 }
 map.on("zoomend", () => { if (OT.loaded && otTab()) drawTiles(); });
 
-function drawSelection() {
-  const ids = [...OT.sel].sort();
-  $("#ot-hint").textContent = !OT.tiles.length && !ids.length ? "Noch keine Orthos gefunden." : ids.length ? `${ids.length} Kachel${ids.length === 1 ? "" : "n"} ausgewählt. Ein weiterer Klick hebt die Auswahl auf.`
-    : "Zum Auswählen eine Kachel auf der Karte anklicken.";
-  if (ids.length) stepInfo("tiles", ids.length === 1 ? `${ids[0]} ausgewählt` : `${ids.length} Kacheln ausgewählt`, true);
-  $("#ot-lm").disabled = !ids.length;
-  $("#ot-list").innerHTML = ids.map((id) => OT.tiles.filter((t) => t.tile === id).map((t) => {
+// Auskunft zu neu gewählten Kacheln. Jede Antwort gehört zu ihrer Kachel, eine späte kann so nichts Neueres überschreiben.
+async function lookTiles(ids) {
+  for (const id of ids) OT.look.set(id, { pending: true });
+  let got;
+  try { got = (await api("/api/tiles/look", { tiles: ids })).tiles; }
+  catch (_) { got = ids.map((tile) => ({ tile, terrain: true, source: null, checked: false })); }
+  for (const r of got) OT.look.set(r.tile, r);
+  drawSelection(); drawOrthoBar();
+}
+// Was dem Erzeugen im Weg steht. "" heißt: nichts Bekanntes.
+function otReason(id) {
+  const l = OT.look.get(id);
+  if (!l || l.pending) return "";
+  if (!l.terrain) return "Hier ist kein Gelände von X-Plane installiert.";
+  return l.checked && !l.source ? "Hier gibt es keine freien Luftbilder." : "";
+}
+function otLookText(id) {
+  const l = OT.look.get(id), why = otReason(id);
+  if (why) return `<div class="rt-warn">${why}</div>`;
+  if (!l || l.pending) return "Gelände und Luftbilder werden geprüft …";
+  if (!l.checked) return "Die Luftbilder lassen sich gerade nicht prüfen.";
+  return `Hier gibt es freie Luftbilder und Gelände.<br>Quelle: ${esc(l.source)}`;
+}
+function otEntry(id) {
+  const packs = OT.tiles.filter((t) => t.tile === id), why = otReason(id);
+  if (!packs.length) {
+    return `<li><div class="row"><b class="grow">${esc(id)}</b><span class="pill">noch keine Orthos</span></div><div class="muted small">${otLookText(id)}</div></li>`;
+  }
+  return packs.map((t) => {
     const [cls, label] = OT_STATE[t.state], on = otOn(t);
     return `<li><div class="row"><b class="grow">${esc(id)}</b>${t.linked ? '<span class="pill rt-old">verknüpft</span>' : ""}<span class="pill ${cls}">${label}</span></div>
       <div class="muted small">${esc(t.pack)}<br>${t.own ? "Mit Airportbuilder erzeugt" : "Bereits vorhanden, nicht vom Airportbuilder"}<br>${esc(zlText(t.zl))}${t.linked ? `<br>Liegt in: ${esc(t.linked)}` : ""}</div>
-      <button type="button" class="btn tiny" data-folder="${esc(t.folder)}" data-on="${on ? "" : "1"}">${on ? "Deaktivieren" : "Aktivieren"}</button></li>`;
-  }).join("")).join("");
+      ${why ? `<div class="rt-warn small">${why}</div>` : ""}<button type="button" class="btn tiny" data-folder="${esc(t.folder)}" data-on="${on ? "" : "1"}">${on ? "Deaktivieren" : "Aktivieren"}</button></li>`;
+  }).join("");
+}
+function drawSelection() {
+  const ids = [...OT.sel].sort();
+  const fresh = ids.filter((id) => !OT.look.has(id)).slice(0, 6);
+  if (fresh.length) lookTiles(fresh);
+  $("#ot-hint").textContent = OT.hint || (!OT.tiles.length && !ids.length ? "Noch keine Orthos gefunden." : ids.length ? `${ids.length} Kachel${ids.length === 1 ? "" : "n"} ausgewählt. Ein weiterer Klick hebt die Auswahl auf.`
+    : "Zum Auswählen eine Kachel auf der Karte anklicken.");
+  $("#ot-hint").classList.toggle("rt-warn", !!OT.hint);
+  $("#ot-hint").classList.toggle("muted", !OT.hint);
+  if (ids.length) stepInfo("tiles", ids.length === 1 ? `${ids[0]} ausgewählt` : `${ids.length} Kacheln ausgewählt`, true);
+  $("#ot-lm").disabled = !ids.length;
+  $("#ot-clear").disabled = !ids.length;
+  $("#ot-list").innerHTML = ids.map(otEntry).join("");
   $("#ot-lm-info").innerHTML = ids.map((id) => OT.info.get(id)).filter(Boolean).join("");
 }
 $("#ot-show").addEventListener("change", drawTiles);
@@ -113,7 +142,7 @@ async function deactivate(t) {
 
 // ------------------------------------------------------------------ Aktualisieren
 async function planTiles() {
-  if (!OT.sel.size) return;
+  if (!OT.sel.size || [...OT.sel].some(otReason)) return;
   const zl = Number($("#ot-zl").value), all = $("#ot-area").value === "all";
   const tiles = [...OT.sel].map((id) => ({ tile: id, zl, all, folder: otMain(id)?.folder }));
   const d = await withBusy("Kacheln und Bildquellen werden geprüft …", () => api("/api/tiles/plan", { tiles }));
@@ -129,11 +158,12 @@ function drawScope() { stepInfo("scope", `${$("#ot-zl").selectedOptions[0].textC
 // ------------------------------------------------------------------ feste Leiste unter „Orthos“
 function drawOrthoBar() {
   const p = tilePlan(), t = p?.total, tight = !!p && t.disk_mb * 1.05 > p.free_mb, busy = RT.running && inArea("orthos");
-  $("#or-note").textContent = busy ? "" : (RT.jobTiles && RT.msg) || (!OT.sel.size && !p ? "Zuerst eine Kachel auf der Karte anklicken."
+  const blocked = [...OT.sel].some(otReason);
+  $("#or-note").textContent = busy ? "" : blocked ? "Kacheln ohne Gelände oder Luftbilder zuerst abwählen." : (RT.jobTiles && RT.msg) || (!OT.sel.size && !p ? "Zuerst eine Kachel auf der Karte anklicken."
     : !p ? "„Prüfen“ zeigt Bildquelle und Datenmenge." : !t.textures ? "Geprüft: Hier gibt es nichts zu erzeugen." : tight ? "Geprüft: Der Speicherplatz reicht nicht."
       : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}.`);
   $("#or-actions").classList.toggle("hidden", !!busy);
-  $("#or-plan").disabled = !OT.sel.size || !!busy;
+  $("#or-plan").disabled = !OT.sel.size || blocked || !!busy;
   $("#or-build").disabled = !t?.textures || tight || !!busy;
   $("#or-import").disabled = !(RT.jobTiles && RT.built) || !!busy;
   $("#ot-none").classList.toggle("hidden", !!p);
@@ -165,7 +195,12 @@ $("#ot-lm-info").addEventListener("click", (e) => {
   lmScan({ bbox: [s, w, n, x] }, `Kachel ${id}`);
 });
 let otWas = false;
-window.addEventListener("ab-nav", () => { const on = otTab(); if (on && !otWas) loadTiles(); else drawTiles(); otWas = on; });
+window.addEventListener("ab-nav", () => {
+  const on = otTab();
+  OT.hint = "";
+  if (on && !otWas) { OT.look.clear(); loadTiles(); } else drawTiles();      // Einstellungen können sich geändert haben: neu fragen
+  otWas = on;
+});
 window.addEventListener("ab-changes", () => { if (OT.loaded) loadTiles(); });
 // Nach dem Erzeugen: Landmarken der gewählten Kacheln zur Auswahl stellen, sie kommen in dieselbe Änderung
 function tileLandmarks(change) {

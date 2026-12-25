@@ -17,11 +17,11 @@ from PIL import Image
 from . import changes, ortho_build, ortho_tex, ortho_tiles
 from .dsf import Tile, find_dsftool, tile_name
 from .geo import distance_m, meters_per_degree
-from .ortho_grid import HIGH_ZL, MAX_ZL, MIN_ZL, TILES, Cell, cell_at, tile_lat, tile_lon
-from .ortho_mesh import Mesh, load_mesh
+from .ortho_grid import HIGH_ZL, MAX_ZL, MIN_ZL, TILES, Cell, cell_at, tile_lat, tile_lon, tile_xy
+from .ortho_mesh import Mesh, global_dsf, load_mesh
 from .ortho_plan import (OVERLAY_PACK, PACK_PREFIX, LandMask, Options, Samples, existing_ortho, existing_overlay, plan_cells, sample_route, scenery_packs, summary,
                          tiles_of_route)
-from .ortho_sources import Source, TileStore, capture_date, choose
+from .ortho_sources import Source, TileStore, allowed, blank, capture_date, choose
 from .ortho_tex import Tone, apply_tones, cell_image, neighbour_tones, shore_alpha
 from .route import Route, Waypoint, parse_route
 
@@ -296,6 +296,67 @@ def api_tile_plan(st: "AppState", body: dict) -> dict:
     with st.orthos.lock:
         st.orthos.plan = plan
     return _plan_json(st, plan)
+
+
+# ------------------------------------------------------------------ Kachel auf der Karte angeklickt
+
+# Stichproben über die Kachel, von der Mitte nach außen: an Land ist so meist schon der erste Abruf ein Treffer
+_SPOTS = sorted(((a / 10, b / 10) for a in (1, 3, 5, 7, 9) for b in (1, 3, 5, 7, 9)), key=lambda p: math.dist(p, (.5, .5)))
+
+
+def _land_points(st: "AppState", tile: Tile) -> list[tuple[float, float]]:
+    """Orte auf dem Land der Kachel, für Inseln und Küsten zwischen den Stichproben."""
+    tool = find_dsftool(st.settings.get("dsftool") or None, st.root)
+    mesh = load_mesh(tool, st.root, tile, st.orthos.cache) if tool else None
+    if mesh is None or not len(mesh.land):
+        return []
+    mid = mesh.land[:, :, :2].mean(1)
+    return [(float(lat), float(lon)) for lon, lat in mid[::max(1, len(mid) // 25)]]
+
+
+def _look_source(st: "AppState", tile: Tile) -> tuple[str | None, bool]:
+    """(Name der Bildquelle oder None, ob sich das prüfen ließ)."""
+    lat, lon = tile
+    first = st.settings.get("ortho_source") or ""
+    sources = sorted((s for s in allowed(st.settings) if s.covers(lat, lon, lat + 1, lon + 1)), key=lambda s: (s.key != first, s.extern))
+    down: set[str] = set()
+
+    def find(points: list[tuple[float, float]]) -> str | None:
+        for s in sources:
+            for la, lo in points:
+                if s.key in down or not s.covers(la, lo, la, lo):
+                    continue
+                x, y = tile_xy(la, lo, 14)
+                try:
+                    data = st.orthos.store.get(s, 14, int(x), int(y))
+                except RuntimeError:
+                    down.add(s.key)                 # ein ausgefallener Dienst wird nicht an jeder Stelle erneut gefragt
+                    continue
+                if data and not blank(Image.open(io.BytesIO(data))):
+                    return s.title
+        return None
+
+    title = find([(lat + a, lon + b) for a, b in _SPOTS])
+    if title is None and sources and not down:
+        title = find(_land_points(st, tile))
+    return title, title is not None or not down
+
+
+def api_tile_look(st: "AppState", body: dict) -> dict:
+    """Sofortauskunft zu angeklickten Kacheln: Gibt es Gelände von X-Plane und freie Luftbilder?"""
+    names = [str(n) for n in body.get("tiles") or []]
+    if len(names) > 6:
+        raise ValueError("Bitte höchstens sechs Kacheln auswählen.")
+    tiles = [ortho_tiles.parse_tile(n) for n in names]
+    for n, (lat, lon) in zip(names, tiles):
+        if not (-90 <= lat < 90 and -180 <= lon < 180):
+            raise ValueError(f"Unbekannte Kachel: {n}")
+    out = []
+    for name, t in zip(names, tiles):
+        terrain = global_dsf(st.root, t) is not None
+        source, checked = _look_source(st, t) if terrain else (None, True)
+        out.append({"tile": name, "terrain": terrain, "source": source, "checked": checked})
+    return {"tiles": out}
 
 
 # ------------------------------------------------------------------ Vorschau
@@ -601,7 +662,7 @@ def overlays_for_airport(st: "AppState", change: changes.Change, ap) -> list[str
 
 
 ROUTES = {"/api/route/import": api_import, "/api/route/airport": api_airport, "/api/route/plan": api_plan,
-          "/api/route/quality": api_quality, "/api/tiles/plan": api_tile_plan,
+          "/api/route/quality": api_quality, "/api/tiles/plan": api_tile_plan, "/api/tiles/look": api_tile_look,
           "/api/route/view": api_view, "/api/route/build": api_build, "/api/route/status": api_status,
           "/api/route/cancel": api_cancel}
 
