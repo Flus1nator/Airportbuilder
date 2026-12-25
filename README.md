@@ -168,6 +168,7 @@ die Originalfotos nicht.
 - **Vorhandene Kacheln:** grün = aktiv, orange = inaktiv oder im Backup, durchgezogen = vom Airportbuilder, gestrichelt = schon vorher da. Unter *Orthos & Landmarken*, Schritt *Orthos*, lassen sie sich nach dem Anklicken schalten, in einer anderen Detailstufe neu erzeugen (unten *Prüfen*, *Erzeugen*, *Importieren*) und auf Landmarken prüfen.
 - **Backup:** Beim Aktivieren aus dem Backup fragt das Programm, ob es die Orthos nur verknüpfen (sie bleiben auf der Backup-Platte) oder verschieben soll. Beim Deaktivieren einer verknüpften Kachel verschwinden nur Verknüpfung und Eintrag.
 - **Bildquellen:** amtliche Luftbilder für Deutschland (alle Bundesländer), Spanien, Österreich, die Schweiz, die Niederlande, Frankreich, Flandern und Tschechien. In den Einstellungen lassen sie sich einzeln abschalten, eine lässt sich bevorzugen. An Landesgrenzen ergänzen sie sich.
+- **Google, Bing, Esri und weitere:** Der Airportbuilder bringt diese Anbieter nicht mit, er kann sie aus einer vorhandenen Ortho4XP-Installation einlesen (*Einstellungen*, *Bildquellen für neue Orthos*). Sie sind ausgeschaltet, bis man sie einschaltet, und füllen dann nur Lücken. Als bevorzugte Quelle liefern sie die ganze Kachel. Die Anbieter untersagen in ihren Bedingungen das Speichern der Bilder und können den Abruf sperren: Nutzung auf eigene Verantwortung, solche Orthos nicht weitergeben. Anbieter, die nur mit Sitzungsschlüsseln oder vorgetäuschter Herkunft antworten, werden nicht übernommen.
 - **Navigationsdaten:** aus deiner X-Plane-Installation (`Custom Data` vor `Resources/default data`). Nur für den Simulator, nicht für echte Flüge.
 - **Detailstufe:** bei *Flugprofil optimiert* nach Höhe über Grund, 18 an Start und Ziel, 14 ab etwa FL100.
 - **Landmarken:** bei *VFR* entlang der ganzen Route, bei *IFR* nur im Umkreis von 15 km um Start und Ziel.
@@ -249,7 +250,7 @@ zurückholen* und *Rückgängig* machen den Tausch rückgängig. Das geht mit er
 - Gebäude sonst: © OpenStreetMap-Mitwirkende, [ODbL 1.0](https://www.openstreetmap.org/copyright).
 - Luftbilder: nur deine lokalen Ortho4XP-Kacheln, sie werden nicht weitergegeben. Online-Grundkarte: © OpenStreetMap.
 - Luftfahrtkarten: © open flightmaps, © openAIP (CC BY-NC 4.0).
-- Google-Maps-Bilder werden bewusst nicht verwendet (Nutzungsbedingungen).
+- Google-Maps-Bilder sind nicht eingebaut (Nutzungsbedingungen). Für Orthos lassen sie sich aus Ortho4XP einlesen, siehe *Bildquellen*.
 - Mitgeliefert: [Leaflet](https://leafletjs.com) (BSD-2), [Leaflet-Geoman](https://geoman.io) (MIT), [three.js](https://threejs.org) (MIT), [Liberation Sans](https://github.com/liberationfonts/liberation-fonts) (SIL OFL 1.1).
 - **Luftbilder für neue Orthos:** PNOA CC-BY 4.0 scne.es (Spanien), basemap.at (CC BY 4.0), © swisstopo, Beeldmateriaal.nl/PDOK (CC BY 4.0), © IGN BD ORTHO (Licence Ouverte 2.0), Digitaal Vlaanderen, ČÚZK (CC BY 4.0) und die Landesvermessungen der deutschen Bundesländer (Nachweise je Land in `airportbuilder/ortho_sources.py`).
 

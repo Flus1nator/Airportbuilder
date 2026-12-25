@@ -32,7 +32,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import changes, changes_api, ortho_api, ortho_sources, ortho_tiles, region, route_api
+from . import changes, changes_api, ortho4xp_sources, ortho_api, ortho_sources, ortho_tiles, region, route_api
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -150,21 +150,28 @@ def api_state(st: AppState, _: dict) -> dict:
             "detected_roots": [str(p) for p in detect_xplane_roots()],
             "categories": CATEGORY_LABELS, "default_heights": DEFAULT_HEIGHTS, "subtypes": for_ui(),
             "library_default": str(userlib.default_dir()), "can_pick_folder": st.pick_folder is not None,
-            "ortho_sources": [{"key": s.key, "title": s.title, "credit": s.credit} for s in ortho_sources.SOURCES]}
+            **_sources(st), "ortho4xp_found": ortho4xp_sources.detect(Path(st.settings["xplane_root"]) if st.settings.get("xplane_root") else None)}
+
+
+def _sources(st: AppState) -> dict:
+    return {"ortho_sources": [{"key": s.key, "title": s.title, "credit": s.credit, "extern": s.extern}
+                              for s in ortho_sources.catalog(st.settings)]}
 
 
 def api_settings(st: AppState, body: dict) -> dict:
     new = dict(st.settings)
     for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
               "check_updates", "openaip_key", "ortho_dir", "work_dir", "backup_dir", "backup_on", "simbrief_user",
-              "ortho_sources", "ortho_source"):
+              "ortho_sources", "ortho_source", "ortho4xp_dir"):
         if k in body:
             new[k] = body[k]
     changes.check_folders(new)
+    if body.get("ortho4xp_dir") and not ortho4xp_sources.providers_dir(body["ortho4xp_dir"]):
+        raise ValueError("Im Ortho4XP-Ordner fehlt der Unterordner „Providers“.")
     st.settings.update(new)
     save_settings(st.settings)
     ok = bool(st.settings.get("xplane_root")) and is_xplane_root(st.settings["xplane_root"])
-    return {"settings": st.settings, "xplane_ok": ok}
+    return {"settings": st.settings, "xplane_ok": ok, **_sources(st)}
 
 
 def api_open(st: AppState, body: dict) -> dict:

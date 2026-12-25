@@ -1192,10 +1192,13 @@ function backupNote() {
 for (const ev of ["input", "change"]) { $("#set-backup").addEventListener(ev, backupNote); $("#set-backup-on").addEventListener(ev, backupNote); }
 function fillSources() {
   const on = S.settings.ortho_sources || {}, list = S.orthoSources;
-  $("#set-sources").innerHTML = list.map((q) => `<label class="check" title="${esc(q.credit)}"><input type="checkbox" data-source="${esc(q.key)}"${on[q.key] ?? true ? " checked" : ""}> ${esc(q.title)}</label>`).join("");
+  const box = (q) => `<label class="check" title="${esc(q.credit)}"><input type="checkbox" data-source="${esc(q.key)}"${on[q.key] ?? !q.extern ? " checked" : ""}> ${esc(q.title)}</label>`;
+  const ext = list.filter((q) => q.extern);
+  $("#set-sources").innerHTML = list.filter((q) => !q.extern).map(box).join("");
+  $("#set-extern").innerHTML = ext.map(box).join("") || (S.settings.ortho4xp_dir ? '<p class="muted small">Dort stehen keine passenden Anbieter.</p>' : "");
   $("#set-source").innerHTML = `<option value="">Automatisch</option>${list.map((q) => `<option value="${esc(q.key)}">${esc(q.title)}</option>`).join("")}`;
   $("#set-source").value = S.settings.ortho_source || "";
-  $("#set-credits").textContent = list.map((q) => q.credit).join(", ");
+  $("#set-credits").textContent = list.filter((q) => !q.extern || on[q.key]).map((q) => q.credit).join(", ");
 }
 function fillSettings() {
   const s = S.settings;
@@ -1209,6 +1212,8 @@ function fillSettings() {
   $("#set-work").value = s.work_dir || "";
   $("#set-backup").value = s.backup_dir || "";
   $("#set-backup-on").checked = s.backup_on ?? true;
+  $("#set-ortho4xp").value = s.ortho4xp_dir || S.ortho4xpFound || "";
+  $("#set-extern-box").open = !!s.ortho4xp_dir;
   backupNote();
   $("#set-margin").value = s.margin_m ?? 400;
   $("#set-nrw").checked = s.use_nrw ?? true;
@@ -1216,6 +1221,9 @@ function fillSettings() {
   $("#set-excl").checked = s.exclude_autogen ?? true;
   $("#set-updates").checked = s.check_updates ?? true;
 }
+$("#set-ortho4xp-load").addEventListener("click", () => $("#btn-settings").click());
+// Eine bevorzugte Quelle muss auch eingeschaltet sein
+$("#set-source").addEventListener("change", (e) => { const b = $$("#set-sources input, #set-extern input").find((x) => x.dataset.source === e.target.value); if (b) b.checked = true; });
 $("#btn-settings").addEventListener("click", async () => {
   let d;
   try { d = await api("/api/settings", {
@@ -1224,10 +1232,10 @@ $("#btn-settings").addEventListener("click", async () => {
     only_inside_aerodrome: $("#set-inside").checked, exclude_autogen: $("#set-excl").checked,
     check_updates: $("#set-updates").checked, openaip_key: $("#set-openaip").value.trim(), ortho_dir: $("#set-ortho").value.trim(),
     work_dir: $("#set-work").value.trim(), backup_dir: $("#set-backup").value.trim(), backup_on: $("#set-backup-on").checked,
-    ortho_sources: Object.fromEntries($$("#set-sources input").map((x) => [x.dataset.source, x.checked])), ortho_source: $("#set-source").value,
+    ortho_sources: Object.fromEntries($$("#set-sources input, #set-extern input").map((x) => [x.dataset.source, x.checked])), ortho_source: $("#set-source").value, ortho4xp_dir: $("#set-ortho4xp").value.trim(),
   }); } catch (e) { $("#set-status").textContent = "✗ " + e.message; return; }
   const moved = S.settings.xplane_root !== d.settings.xplane_root;
-  S.settings = d.settings;
+  S.settings = d.settings; S.orthoSources = d.ortho_sources; fillSources();
   if (moved) { checkTools(); loadAirports(); }
   setupCharts();
   if (!await saveLibraryDir()) return;
@@ -1295,7 +1303,7 @@ $("#update-install").addEventListener("click", async () => {
   const st = await api("/api/state");
   S.subtypes = st.subtypes; S.libraryDefault = st.library_default;
   $$(".browse").forEach((x) => x.classList.toggle("hidden", !st.can_pick_folder));
-  S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings; S.orthoSources = st.ortho_sources;
+  S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings; S.orthoSources = st.ortho_sources; S.ortho4xpFound = st.ortho4xp_found;
   $("#version").textContent = "v" + st.version;
   $("#btn-quit").classList.toggle("hidden", !st.browser_mode);
   const catOpts = Object.entries(st.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");

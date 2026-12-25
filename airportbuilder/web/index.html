@@ -493,8 +493,16 @@
         </fieldset>
         <fieldset class="set-group"><legend>Bildquellen für neue Orthos</legend>
           <div id="set-sources"></div>
+          <details id="set-extern-box"><summary>Google, Bing, Esri und weitere aus Ortho4XP</summary>
+            <label for="set-ortho4xp">Ordner von Ortho4XP</label>
+            <div class="turn"><input id="set-ortho4xp" type="text" spellcheck="false" placeholder="z. B. F:\Ortho4XP">
+              <button type="button" class="btn browse hidden" data-for="set-ortho4xp">Durchsuchen …</button></div>
+            <button type="button" id="set-ortho4xp-load" class="btn">Anbieter einlesen</button>
+            <div id="set-extern"></div>
+            <div class="muted small">Google, Bing und Esri untersagen in ihren Bedingungen das Speichern der Bilder und können den Abruf sperren. Einschalten geschieht auf eigene Verantwortung. Solche Orthos bitte nicht weitergeben.</div>
+          </details>
           <label>Bevorzugte Quelle, wo es mehrere gibt <select id="set-source"></select></label>
-          <div class="muted small">Automatisch nimmt die Quelle mit den meisten Bildern in der Kachel. An Landesgrenzen ergänzen sich die eingeschalteten Quellen.</div>
+          <div class="muted small">Automatisch nimmt die Quelle mit den meisten Bildern in der Kachel. An Landesgrenzen ergänzen sich die eingeschalteten Quellen. Anbieter aus Ortho4XP füllen nur Lücken, außer einer davon ist hier bevorzugt.</div>
         </fieldset>
         <fieldset class="set-group"><legend>Flughäfen und Gebäude</legend>
         <label>Suchrand um den Airport (m) <input id="set-margin" type="number" min="0" max="3000" step="50"></label>

@@ -1,6 +1,7 @@
 """Luftbildquellen und Kachel-Zwischenspeicher.
 
-Verwendet werden nur Dienste, die der Herausgeber ausdrücklich zur freien Nutzung bereitstellt. Alle liefern
+Mitgeliefert werden nur Dienste, die der Herausgeber ausdrücklich zur freien Nutzung bereitstellt. Weitere kann der
+Nutzer aus seiner Ortho4XP-Installation einschalten (ortho4xp_sources.py). Alle liefern
 Bilder im selben Raster (Web Mercator), so passen sie ohne Umrechnen zu vorhandenen Ortho4XP-Kacheln.
 Wie bei den kombinierten Anbietern von Ortho4XP („EUR“) ergänzen sich mehrere Quellen an Landesgrenzen."""
 
@@ -30,6 +31,7 @@ THREADS = 12                    # gleichzeitige Abrufe, damit die Dienste nicht 
 BLOCK = 8                       # WMS-Dienste liefern so viele Kacheln je Richtung in einem Abruf
 PAUSE_S = 120                   # so lange wird ein ausgefallener Dienst nicht erneut gefragt
 MERCATOR = 20037508.342789244
+WORLD = (-85.0, -180.0, 85.0, 180.0)
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,7 @@ class Source:
     info_url: str = ""          # WMS-Abfrage des Aufnahmedatums
     layer: str = ""             # gesetzt: url ist ein WMS-Dienst
     first_zl: int = 0           # darunter zeigt der WMS-Dienst nichts, gröbere Stufen entstehen aus dieser
+    extern: bool = False        # aus Ortho4XP: nur nach Einschalten, füllt sonst höchstens Lücken
     parts: tuple["Source", ...] = ()    # gesetzt: zusammengesetzte Quelle, die Teile ergänzen sich
 
     def covers(self, s: float, w: float, n: float, e: float) -> bool:
@@ -128,7 +131,22 @@ BY_KEY = {s.key: s for s in SOURCES}
 def allowed(settings: dict) -> list[Source]:
     """In den Einstellungen eingeschaltete Quellen."""
     on = settings.get("ortho_sources") or {}
-    return [s for s in SOURCES if on.get(s.key, True)]
+    return [s for s in catalog(settings) if on.get(s.key, not s.extern)]
+
+
+def catalog(settings: dict) -> list[Source]:
+    """Alle wählbaren Quellen: die mitgelieferten und die aus der Ortho4XP-Installation."""
+    from .ortho4xp_sources import external
+    return [*SOURCES, *external(settings)]
+
+
+def tile_url(src: Source, z: int, x: int, y: int) -> str:
+    """Adresse einer Kachel; kennt auch die Platzhalter von Ortho4XP."""
+    quad = "".join(str((x >> i & 1) + 2 * (y >> i & 1)) for i in range(z - 1, -1, -1))
+    url = re.sub(r"\{switch:([^{}]+)\}", lambda m: (o := m[1].split(","))[(x + y) % len(o)].strip(), src.url)
+    for k, v in (("{zoom}", z), ("{z}", z), ("{x}", x), ("{y}", y), ("{quadkey}", quad)):
+        url = url.replace(k, str(v))
+    return url
 
 
 def available(settings: dict, tile: tuple[int, int]) -> bool:
@@ -176,6 +194,8 @@ def choose(store: "TileStore", tile: tuple[int, int], points: list[tuple[float, 
         try:
             data = store.get(src, 14, int(x), int(y))
         except RuntimeError:
+            if src.extern:
+                store.outages.add(src)
             return False
         return bool(data) and not blank(Image.open(io.BytesIO(data)))
 
@@ -188,7 +208,7 @@ def choose(store: "TileStore", tile: tuple[int, int], points: list[tuple[float, 
                     found.append((src, hits))
     if not found:
         return None
-    found.sort(key=lambda f: (f[0].key != first, -len(f[1])))
+    found.sort(key=lambda f: (f[0].key != first, f[0].extern, -len(f[1])))
     best, have = found[0][0], set(found[0][1])
     use = [best]
     for src, hits in found[1:]:
@@ -208,6 +228,7 @@ class TileStore:
         self.folder = Path(folder)
         self.pool = ThreadPoolExecutor(THREADS, thread_name_prefix="kachel")
         self.failed = 0
+        self.outages: set[Source] = set()                   # ausgefallene Quellen aus Ortho4XP
         self._lock = threading.Lock()
         self._blocks: dict[tuple, threading.Lock] = {}
         self._down: dict[str, tuple[float, str]] = {}       # ausgefallener Dienst: bis wann, Meldung
@@ -216,7 +237,7 @@ class TileStore:
     def failures(self, points: list[tuple[float, float]], src: Source | None) -> list[str]:
         """Gerade nicht erreichbare Dienste, deretwegen an diesen Stellen Bilder fehlen."""
         now, out = time.monotonic(), []
-        for p in [p for s in SOURCES for p in s.parts if self._down.get(p.key, (0.0, ""))[0] > now]:
+        for p in [p for p in (*(p for s in SOURCES for p in s.parts), *self.outages) if self._down.get(p.key, (0.0, ""))[0] > now]:
             for lat, lon in points:
                 if not p.covers(lat, lon, lat, lon):
                     continue
@@ -244,9 +265,29 @@ class TileStore:
             pass
         if src.layer:
             return self._from_wms(src, z, x, y)
-        data = self._fetch(src.url.format(z=z, x=x, y=y))
+        data = self._external(src, z, x, y) if src.extern else self._fetch(tile_url(src, z, x, y))
         self._keep(p, data)
         return data
+
+    def _external(self, src: Source, z: int, x: int, y: int) -> bytes | None:
+        """Kachel eines Anbieters aus Ortho4XP. Endet dort die Auflösung, wird die nächstgröbere Stufe vergrößert."""
+        until, why = self._down.get(src.key, (0.0, ""))
+        if time.monotonic() < until:
+            raise RuntimeError(why)
+        try:
+            data = self._fetch(tile_url(src, z, x, y), 20, 3)
+        except RuntimeError as ex:
+            why = f"{src.title}: {ex}"
+            self._down[src.key] = time.monotonic() + PAUSE_S, why
+            raise RuntimeError(why) from ex
+        if data or z <= src.min_zl:
+            return data
+        up = self.get(src, z - 1, x // 2, y // 2)
+        if not up:
+            return None
+        im = Image.open(io.BytesIO(up)).convert("RGB")
+        w, h = im.width // 2, im.height // 2
+        return _jpeg(im.crop((x % 2 * w, y % 2 * h, x % 2 * w + w, y % 2 * h + h)).resize((256, 256), Image.BICUBIC))
 
     @staticmethod
     def _keep(p: Path, data: bytes | None) -> None:
@@ -308,8 +349,9 @@ class TileStore:
         lat, lon = (n + s) / 2, (w + e) / 2
         area = (math.floor(lat * 10), math.floor(lon * 10))
         last = self._last.get(area)
-        parts = sorted((p for p in src.parts if p.covers(s, w, n, e)), key=lambda p: (p.key != last, -_inside(p, lat, lon)))
-        owner = max(parts, key=lambda p: _inside(p, lat, lon), default=None)
+        lead = src.parts[0].extern                          # Quellen aus Ortho4XP füllen nur Lücken, außer sie sind bevorzugt
+        parts = sorted((p for p in src.parts if p.covers(s, w, n, e)), key=lambda p: (p.extern != lead, p.key != last, -_inside(p, lat, lon)))
+        owner = max(parts, key=lambda p: (p.extern == lead, _inside(p, lat, lon)), default=None)
         out, gaps, error = None, None, None
         for p in parts:
             try:
@@ -349,6 +391,8 @@ class TileStore:
         for attempt in range(attempts):
             try:
                 with urlopen(req, timeout=timeout) as r:
+                    if (r.headers.get("X-VE-Tile-Info") or "") == "no-tile":       # Bing: Hinweisbild statt Luftbild
+                        return None
                     data = r.read(30_000_000)
                 Image.open(io.BytesIO(data)).verify()
                 return data
