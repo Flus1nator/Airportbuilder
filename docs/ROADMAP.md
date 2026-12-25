@@ -11,7 +11,9 @@ Von 0.4.1 bis 0.13.0 kamen in acht Tagen 16 Versionen heraus, jede mit neuen Fun
 | Inhalt | Aufgabe im Plan |
 |---|---|
 | Testumgebung, die das Programm im echten Browser bedient | 1 |
+| Tests laufen bei jedem Push unter Windows und Linux | 1a |
 | Absturz bei „Region untersuchen“ beheben, Fehler im Browser sichtbar machen | 1b |
+| Beschädigte Dateien, falscher X-Plane-Ordner, Ring-Schleusen, verständliche Meldungen | 1c |
 | Fester Port und gleichbleibende Adresse | 2 |
 | Knopf „Neu starten“ | 3 |
 | Jede Kachel auf der Karte wählbar | 4 |
@@ -19,6 +21,7 @@ Von 0.4.1 bis 0.13.0 kamen in acht Tagen 16 Versionen heraus, jede mit neuen Fun
 | Liste erzeugter Landmarken leeren | 6 |
 | Claude um Hilfe bitten: Prompt, Claude Desktop oder API-Schlüssel | 7 |
 | Vollständiger Test aller Bereiche | 8 |
+| X-Plane-Ordner nach Rücknahme unverändert, Ausfall jedes Dienstes | 8a |
 | Sperre vor der Veröffentlichung | 9 |
 
 Der Umsetzungsplan liegt unter `docs/superpowers/plans/` (`2026-12-25-airportbuilder-0.14.0.md`).
