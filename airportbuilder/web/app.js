@@ -1504,8 +1504,11 @@ $("#update-install").addEventListener("click", () => {
   }, `Version ${u.latest} laden und installieren? Airportbuilder startet danach neu.`);
 });
 
+// Manches, was der Start braucht, steht in später geladenen Skripten. Antwortet der Server schneller, wird gewartet
+const scriptsReady = new Promise((ok) => document.addEventListener("DOMContentLoaded", ok, { once: true }));
 (async function init() {
   const st = await api("/api/state");
+  await scriptsReady;
   S.subtypes = st.subtypes; S.libraryDefault = st.library_default;
   $$(".browse").forEach((x) => x.classList.toggle("hidden", !st.can_pick_folder));
   S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings; S.orthoSources = st.ortho_sources;
