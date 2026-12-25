@@ -1,5 +1,6 @@
 """Vorübergehend: Warum lädt die Seite auf den Windows-Rechnern so langsam?"""
 import os, socket, sys, tempfile, time, threading
+if os.name == "nt": os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", os.path.join(os.environ["LOCALAPPDATA"], "ms-playwright"))
 home = tempfile.mkdtemp()
 for k in ("APPDATA", "LOCALAPPDATA", "HOME", "USERPROFILE"):
     os.environ.setdefault("X" + k, os.environ.get(k, "")); 

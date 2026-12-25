@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Ein neuer Stand löst den Lauf des vorigen ab. Auf main und bei einer Veröffentlichung wird nichts abgebrochen.
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     # Zweige dieses Repos hat schon der Push geprüft
@@ -43,7 +48,7 @@ jobs:
           python -m pip install -r requirements-test.txt
       - name: Tests des Programms
         if: matrix.part == 'Programm'
-        run: python -m pytest -q tests --ignore tests/e2e --ignore tests/live --cov=airportbuilder --cov-branch --cov-report=
+        run: python -m pytest -q tests --ignore tests/e2e --ignore tests/live -n auto --cov=airportbuilder --cov-branch --cov-report=
       - name: Browser
         if: matrix.part != 'Programm'
         # --with-deps lädt unter Windows minutenlang Medienpakete, die hier niemand braucht
