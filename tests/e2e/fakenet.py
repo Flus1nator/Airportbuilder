@@ -98,7 +98,7 @@ def no_proxy_env(monkeypatch) -> None:
 
 class FakeNet:
     SERVICES = ["overpass", "wikidata", "osm", "luftbilder", "update", "anbieter", "simbrief", "commons", "openverse", "fotos",
-                "gateway", "xplane_to", "simmarket", "lod2", "werkzeuge"]
+                "gateway", "simmarket", "lod2", "werkzeuge"]
 
     def __init__(self) -> None:
         self.calls: list[str] = []
@@ -117,7 +117,7 @@ class FakeNet:
             _host(landmark_scan.WIKIDATA): "wikidata", _host(OSM_API): "osm", _host(route_api.SIMBRIEF): "simbrief",
             _host(photo_search.COMMONS): "commons", _host(photo_search.OPENVERSE): "openverse",
             **{h: "fotos" for h in ("upload.wikimedia.org", "thumb.wikimedia.org", "live.staticflickr.com")},
-            "gateway.x-plane.com": "gateway", "x-plane.to": "xplane_to", "secure.simmarket.com": "simmarket",
+            "gateway.x-plane.com": "gateway", "secure.simmarket.com": "simmarket",
             _host(nrw.BASE_URL): "lod2", **{_host(u): "werkzeuge" for u, _ in tools.DOWNLOADS.values()},
             _host(ortho4xp_import.RAW): "anbieter", **{h: "luftbilder" for h in _image_hosts()}}
 
@@ -275,10 +275,8 @@ class FakeNet:
     def _gateway(self, url, q, form):
         return {"airport": {"icao": url.rsplit("/", 1)[1], "scenery": []}}
 
-    def _xplane_to(self, url, q, form):
+    def _simmarket(self, url, q, form):
         return Answer(url, b"<html><body>Keine Treffer</body></html>", "text/html")
-
-    _simmarket = _xplane_to
 
     def _lod2(self, url, q, form):              # Kachel ohne amtliche Gebäude, das Programm nimmt OpenStreetMap
         raise urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), io.BytesIO(b""))

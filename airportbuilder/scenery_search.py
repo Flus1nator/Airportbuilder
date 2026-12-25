@@ -2,10 +2,10 @@
 
 Quellen, die sich automatisch abfragen lassen:
   * X-Plane Scenery Gateway (gateway.x-plane.com/apiv1) – kostenlos, offizielle API
-  * X-Plane.to (Freeware-Verzeichnis) – kostenlos
   * simMarket (Shop, nur X-Plane-Produkte) – Payware
 Seiten hinter einem Bot-Schutz (X-Plane.org-Forum und -Store, flightsim.to, Aerosoft) werden nicht
-abgefragt, sondern als Suchlinks angeboten.
+abgefragt, sondern als Suchlinks angeboten. Ebenso X-Plane.to: Die Seite baut ihre Treffer seit 2026 erst im
+Browser auf, in der Antwort stehen sie nicht mehr.
 
 Jeder Fund wird mit dem verglichen, was für den Airport schon installiert ist (Standard-Airport
 aus Global Airports, Custom-Scenery-Pakete). Nur Funde, die eine Verbesserung wären, kommen in
@@ -28,8 +28,7 @@ from pathlib import Path
 from . import __version__
 from .net import reason, urlopen
 
-UA = f"Airportbuilder/{__version__} (X-Plane scenery tool)"
-BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
+UA = f"Airportbuilder/{__version__}"
 CACHE_HOURS = 12
 
 # Qualitätsstufen für den Vergleich
@@ -48,9 +47,9 @@ NOT_SCENERY = re.compile(r"\b(gsx|livery|liveries|profile|repaint|texture pack|s
 
 # ------------------------------------------------------------------ Hilfen
 
-def _get(url: str, data: bytes | None = None, browser: bool = False, timeout: float = 15) -> str:
+def _get(url: str, data: bytes | None = None, timeout: float = 15) -> str:
     req = urllib.request.Request(url, data=data, headers={
-        "User-Agent": BROWSER_UA if browser else UA,
+        "User-Agent": UA,
         "Accept-Language": "de,en;q=0.8"})
     with urlopen(req, timeout=timeout) as r:
         text = r.read().decode("utf-8", errors="replace")
@@ -190,29 +189,9 @@ def search_gateway(icao: str, installed_date: datetime | None) -> list[dict]:
     }]
 
 
-def search_xplane_to(icao: str, airport_name: str) -> list[dict]:
-    s = _get(f"https://x-plane.to/search/{urllib.parse.quote(icao)}", browser=True)
-    out, seen = [], set()
-    for m in re.finditer(r'href="(/file/(\d+)/([^"]+))"', s):
-        path, fid, slug = m.groups()
-        if fid in seen:
-            continue
-        seen.add(fid)
-        title = slug.replace("-", " ")
-        tm = re.search(rf'href="{re.escape(path)}"[^>]*>\s*([^<]{{4,160}})<', s)
-        if tm and tm.group(1).strip():
-            title = html.unescape(tm.group(1).strip())
-        if not mentions_airport(title, icao, airport_name) or NOT_SCENERY.search(title):
-            continue
-        xp = xp_version_of(title) or 12
-        out.append({"source": "X-Plane.to", "free": True, "title": title,
-                    "url": "https://x-plane.to" + path, "xp": xp, "kind": "custom"})
-    return out
-
-
 def search_simmarket(icao: str, airport_name: str) -> list[dict]:
     q = urllib.parse.quote(icao)
-    s = _get(f"https://secure.simmarket.com/advanced_search_result.php?keywords={q}", browser=True)
+    s = _get(f"https://secure.simmarket.com/advanced_search_result.php?keywords={q}")
     out = []
     for li in re.split(r'data-product-grid-item="', s)[1:]:
         nm = re.search(r'data-product-card-name><a href="([^"]+)"[^>]*>([^<]+)', li)
@@ -238,6 +217,7 @@ def manual_links(icao: str, airport_name: str) -> list[dict]:
     q = urllib.parse.quote(icao)
     qn = urllib.parse.quote(f"{icao} {airport_name}".strip())
     return [
+        {"title": "X-Plane.to (Freeware)", "free": True, "url": f"https://x-plane.to/search/{q}"},
         {"title": "X-Plane.org Downloads (Freeware)", "free": True,
          "url": f"https://forums.x-plane.org/search/?q={q}&type=downloads_file"},
         {"title": "flightsim.to (X-Plane 12, Freeware)", "free": True,
@@ -333,7 +313,6 @@ def search(xplane_root: Path | str | None, icao: str, airport_name: str, cache_d
     if raw is None:
         funcs = sources or {
             "X-Plane Scenery Gateway": lambda: search_gateway(icao, inst_date),
-            "X-Plane.to": lambda: search_xplane_to(icao, airport_name),
             "simMarket": lambda: search_simmarket(icao, airport_name),
         }
         found, errors = [], {}

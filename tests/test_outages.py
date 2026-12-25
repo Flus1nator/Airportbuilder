@@ -52,7 +52,7 @@ USE = {
     "update": ("/api/update_check", {}), "anbieter": ("/api/providers", {}), "simbrief": ("/api/route/simbrief", {"user": "Uebung"}),
     "commons": ("/api/photo_search", {"query": "Tower"}), "openverse": ("/api/photo_search", {"query": "Tower"}),
     "fotos": ("/api/photo_fetch", {"ids": []}), "gateway": ("/api/scenery_search", {"icao": "EDXX"}),
-    "xplane_to": ("/api/scenery_search", {"icao": "EDXX"}), "simmarket": ("/api/scenery_search", {"icao": "EDXX"}),
+    "simmarket": ("/api/scenery_search", {"icao": "EDXX"}),
     "lod2": ("/api/open", {"icao": "EDXX", "reload_buildings": True}), "werkzeuge": ("/api/tools_download", {})}
 
 
@@ -85,11 +85,11 @@ def app(tmp_path, monkeypatch):
 # Was der Nutzer danach lesen kann: Dienst und was mit ihm ist
 NAMES = {"overpass": "OpenStreetMap", "wikidata": "Wikidata", "osm": "OpenStreetMap", "luftbilder": "PNOA", "update": "GitHub", "anbieter": "GitHub",
          "simbrief": "SimBrief", "commons": "Wikimedia Commons", "openverse": "Openverse", "fotos": "Bildserver", "gateway": "X-Plane Scenery Gateway",
-         "xplane_to": "X-Plane.to", "simmarket": "simMarket", "lod2": "NRW-LoD2", "werkzeuge": "Werkzeuge"}
+         "simmarket": "simMarket", "lod2": "NRW-LoD2", "werkzeuge": "Werkzeuge"}
 WHY = re.compile(r"antwortet (gerade )?(nicht|mit Fehler \d+)|nicht erreichbar|überlastet|unverständliche Antwort|HTTP-Status \d+|gerade keine weiteren|"
                  r"beschädigt oder wurde verändert|kein brauchbares Bild")
 # Eine Wartungsseite dieser Läden sieht aus wie eine Suche ohne Treffer. Das lässt sich nicht unterscheiden.
-SAME_AS_NOTHING = {("xplane_to", "html"), ("simmarket", "html")}
+SAME_AS_NOTHING = {("simmarket", "html")}
 
 
 def told(service: str, answer: dict, log: list[str]) -> str:
