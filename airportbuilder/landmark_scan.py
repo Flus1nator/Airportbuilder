@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
@@ -45,8 +46,9 @@ def span_km(box: Box) -> float:
     return max(distance_m((w, lat), (e, lat)), distance_m((w, s), (w, n))) / 1000
 
 
-def _race(query: str, log: Log, timeout: float = 75) -> dict:
-    """Mehrere Overpass-Server gestaffelt fragen, die erste brauchbare Antwort zählt."""
+def _race(query: str, log: Log, timeout: float = 50) -> dict:
+    """Mehrere Overpass-Server gestaffelt fragen, die erste brauchbare Antwort zählt. Nach timeout Sekunden ist Schluss."""
+    end = time.monotonic() + timeout
     found: list[dict] = []
     problems: list[str] = []
     done = threading.Event()
@@ -69,7 +71,7 @@ def _race(query: str, log: Log, timeout: float = 75) -> dict:
     asked = (*MIRRORS, MIRRORS[1])              # der zuverlässigste bekommt eine zweite Gelegenheit
     for i, url in enumerate(asked):
         threading.Thread(target=ask, args=(url,), daemon=True).start()
-        if done.wait(6 if i < len(MIRRORS) else timeout):
+        if done.wait(4 if i < len(MIRRORS) else max(1, end - time.monotonic())):
             if found:
                 break
             done.clear()
@@ -80,17 +82,60 @@ def _race(query: str, log: Log, timeout: float = 75) -> dict:
     return found[0]
 
 
-def _cached(cache: Path, query: str, log: Log) -> dict:
+def _keep(cache: Path, query: str, ask: Callable[[], dict]) -> dict:
+    """Antwort zwei Wochen lang wiederverwenden."""
     f = cache / "landmarken" / f"suche_{hashlib.sha1(query.encode()).hexdigest()[:20]}.json"
     if f.is_file() and time.time() - f.stat().st_mtime < 14 * 86400:
         try:
             return json.loads(f.read_text(encoding="utf-8"))
         except ValueError:
             pass
-    d = _race(query, log)
+    d = ask()
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(d), encoding="utf-8")
     return d
+
+
+def _cached(cache: Path, query: str, log: Log, timeout: float = 50) -> dict:
+    return _keep(cache, query, lambda: _race(query, log, timeout))
+
+
+WIKIDATA = "https://query.wikidata.org/sparql"
+_WD_KINDS = {"Q39715": {"man_made": "lighthouse"}, "Q1440300": {"man_made": "tower", "tower:type": "observation"},
+             "Q11166728": {"man_made": "communications_tower"}, "Q1068623": {"man_made": "communications_tower"},
+             "Q1798641": {"man_made": "communications_tower"}, "Q170477": {"man_made": "chimney"}, "Q193886": {"man_made": "cooling_tower"}}
+
+
+def _wikidata(cache: Path, box: Box, log: Log) -> list[dict]:
+    """Türme, Leuchttürme und Schornsteine mit bekannter Höhe aus Wikidata, in der Form der OpenStreetMap-Elemente."""
+    s, w, n, e = box
+    query = f"""PREFIX hint: <http://www.bigdata.com/queryHints#>
+SELECT ?i ?a ?o ?h ?c ?w ?de ?en WHERE {{ hint:Query hint:optimizer "None".
+ VALUES ?c {{ {' '.join('wd:' + k for k in _WD_KINDS)} }} ?t wdt:P279* ?c. ?i wdt:P31 ?t.
+ ?i p:P2048/psn:P2048/wikibase:quantityAmount ?h. FILTER(?h>=10) ?i p:P625/psv:P625 ?v.
+ ?v wikibase:geoLatitude ?a. FILTER(?a>{s:.3f}&&?a<{n:.3f}) ?v wikibase:geoLongitude ?o. FILTER(?o>{w:.3f}&&?o<{e:.3f})
+ OPTIONAL {{ ?i wdt:P10689 ?w }} OPTIONAL {{ ?i rdfs:label ?de. FILTER(LANG(?de)="de") }} OPTIONAL {{ ?i rdfs:label ?en. FILTER(LANG(?en)="en") }}
+ FILTER NOT EXISTS {{ ?i wdt:P576 ?x }} }} LIMIT 3000"""
+
+    def ask() -> dict:
+        req = urllib.request.Request(f"{WIKIDATA}?{urllib.parse.urlencode({'query': query, 'format': 'json'})}", headers={"User-Agent": USER_AGENT})
+        try:
+            with urlopen(req, timeout=40) as r:
+                return json.loads(r.read())
+        except (OSError, ValueError) as ex:
+            log(f"  query.wikidata.org: {ex}")
+            raise ValueError("Wikidata antwortet gerade nicht.") from ex
+
+    out: dict[str, dict] = {}
+    for b in _keep(cache, query, ask)["results"]["bindings"]:
+        v = {k: x["value"] for k, x in b.items()}
+        q = v["i"].rsplit("/", 1)[1]
+        tags = {**_WD_KINDS[v["c"].rsplit("/", 1)[1]], "height": v["h"], "name": v.get("de") or v.get("en") or "", "wikidata": q}
+        x = {"type": "way", "id": v["w"]} if v.get("w") else {"type": "wikidata", "id": q}
+        if q in out and tags["man_made"] == "tower":     # Fernsehtürme sind oft auch als Aussichtsturm eingetragen
+            continue
+        out[q] = {**x, "source": "Wikidata", "lat": float(v["a"]), "lon": float(v["o"]), "tags": tags}
+    return list(out.values())
 
 
 def _query(where: str, km: float) -> str:
@@ -184,7 +229,7 @@ def _entry(x: dict) -> Entry | None:
     osm = f"{x['type']}/{x['id']}"
     e: Entry = {"id": "osm_" + osm.replace("/", "_"), "name": name, "group": KINDS[kind],
                 "kind": kind, "lat": round(pos["lat"], 7), "lon": round(pos["lon"], 7), "height": round(h, 1), "osm": osm,
-                "source": "OpenStreetMap", "estimated": guess, "score": _score(kind, h, t, bool(name))}
+                "source": x.get("source") or "OpenStreetMap", "estimated": guess, "score": _score(kind, h, t, bool(name))}
     if not name and kind == "building" and h < TALL_BUILDING:
         return None
     if not name:
@@ -198,6 +243,8 @@ def _entry(x: dict) -> Entry | None:
     c = round(r + 2, 1)
     e["clear"] = [-c, -c, c, c]
     e["note"] = "Vorlage nach Bauart und Höhe, nicht nach dem Original modelliert"
+    if e["source"] == "Wikidata":
+        e["note"] += ". Die Lage stammt aus Wikidata und kann einige Meter abweichen"
     return e
 
 
@@ -234,7 +281,7 @@ def _keep_detailed(items: list[Entry], cache: Path, log: Log) -> list[Entry]:
     if not ask:
         return items
     around = "".join(f'way["building:part"](around:12,{e["lat"]:.5f},{e["lon"]:.5f});' for e in ask)
-    d = _cached(cache, f"[out:json][timeout:50];({around});out center 3000;", log)
+    d = _cached(cache, f"[out:json][timeout:50];({around});out center 3000;", log, 25)
     pts = [(p["lon"], p["lat"]) for x in d.get("elements", []) if (p := x.get("center"))]
     good = {e["id"] for e in ask if sum(distance_m(p, (e["lon"], e["lat"])) < 70 for p in pts) >= 2 or e["height"] >= TALL_BUILDING
             and "church" not in e["name"].lower() and "kirche" not in e["name"].lower()}
@@ -277,19 +324,34 @@ def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, floa
         where = f"({s:.3f},{w:.3f},{n:.3f},{e:.3f})"
     inside = lambda x: not route or _near_route(x, route, width_m)  # noqa: E731
     own = [{**e, "kind": "katalog"} for e in landmarks.find_landmarks(box) if inside(e)]
-    log("Suche Landmarken in OpenStreetMap …")
-    try:
-        data, note = _cached(cache, _query(where, km), log), ""
-    except ValueError as ex:
-        if not own:
-            raise
-        data, note = {}, f"Nur Landmarken aus dem Katalog. {ex}"
-    found = sorted((e for x in data.get("elements", []) if (e := _entry(x)) and inside(e)), key=lambda e: -e["score"])
+    log("Suche Landmarken in OpenStreetMap und Wikidata …")
+    note = ""
+    with ThreadPoolExecutor(1) as pool:         # Wikidata ist die zweite Quelle, falls die OpenStreetMap-Server überlastet sind
+        second = pool.submit(_wikidata, cache, box, log)
+        try:
+            data = _cached(cache, _query(where, km), log, 35 if km > 60 else 50).get("elements", [])
+        except ValueError as ex:
+            data, first = [], ex
+        else:
+            first = None
+        try:
+            extra = second.result()
+        except ValueError:
+            extra = []
+            if first and not own:
+                raise first from None
+    if first:
+        note = "Die Server von OpenStreetMap antworten gerade nicht. " + (
+            "Die Vorschläge stammen aus Wikidata, Hochhäuser und Kirchen fehlen. Später noch einmal überprüfen bringt mehr."
+            if extra else "Gezeigt werden nur Landmarken aus dem Katalog.")
+    found = sorted((e for x in data if (e := _entry(x)) and inside(e)), key=lambda e: -e["score"])
+    found += sorted((e for x in extra if (e := _entry(x)) and inside(e)), key=lambda e: -e["score"])
     picked: list[Entry] = []
     for e in found:
-        near = 60 if e["kind"] == "building" else 25
+        near = 250 if e["source"] == "Wikidata" else 60 if e["kind"] == "building" else 25      # Wikidata ist in der Lage ungenauer
         if not any(abs(o["lat"] - e["lat"]) < .002 and distance_m((o["lon"], o["lat"]), (e["lon"], e["lat"])) < near for o in own + picked):
             picked.append(e)
+    picked.sort(key=lambda e: -e["score"])
     more = max(0, len(picked) - LIMIT)
     try:
         picked = _keep_detailed(picked[:LIMIT], cache, log)

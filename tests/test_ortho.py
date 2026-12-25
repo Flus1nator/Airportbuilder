@@ -391,3 +391,9 @@ def test_grid_matches_ortho4xp_names():
     assert set(Cell(14, 0, 0).children) == set(cells_in(Cell(14, 0, 0).bounds, 15))
     x, y = tile_xy(0, 0, 1)
     assert (x, y) == pytest.approx((1, 1))
+
+
+def test_quality_levels_come_from_one_sampling():
+    r = Route([Waypoint(39.5, 2.5), Waypoint(39.6, 2.6)])
+    s = ortho_plan.sample_route(r, ortho_plan.Options(vfr=True))
+    assert set(s.zl) == {18} and set(s.capped(14).zl) == {14} and set(s.zl) == {18}

@@ -131,7 +131,11 @@ def new(settings: dict, root: Path, title: str) -> Change:
             n += 1
         title = title.strip()[:80] or "Änderung"
         day = f"{now:%Y-%m-%d}"
-        c = Change(id=ident, title=title if day in title else f"{title}_{day}", created=f"{now:%Y-%m-%d %H:%M}",
+        title = base = title if day in title else f"{title}_{day}"
+        used, n = {x["title"] for x in all_changes()}, 2
+        while title in used:                    # am selben Tag noch einmal: fortlaufend nummerieren
+            title, n = f"{base} ({n})", n + 1
+        c = Change(id=ident, title=title, created=f"{now:%Y-%m-%d %H:%M}",
                    version=__version__, root=str(root), groups={}, events=[])
         c["folder"] = str(work_dir(settings, root) / f"{slug(c['title'])}_{ident}")
         c.save()
@@ -207,6 +211,11 @@ def discard(change: Change) -> None:
 
 # ------------------------------------------------------------------ Pakete aus Versionen vor 0.11.0
 
+def _is_old(d: Path) -> bool:
+    """Paket einer älteren Version? Ihr Overlay-Paket hatte noch keine Kennzeichnung, nur den festen Namen."""
+    return d.name == "yAirportbuilder_Overlays" or any((d / m).is_file() for m in _OLD_MARKS)
+
+
 def _legacy(settings: dict, root: Path, known: set[str]) -> Change | None:
     groups: dict[str, list[Path]] = {}
     places = [Path(root) / "Custom Scenery"] + ([Path(d)] if (d := str(settings.get("ortho_dir") or "").strip()) else [])
@@ -216,7 +225,7 @@ def _legacy(settings: dict, root: Path, known: set[str]) -> Change | None:
         except OSError:
             continue
         for d in dirs:
-            if os.path.normcase(str(d)) in known or not any((d / m).is_file() for m in _OLD_MARKS):
+            if os.path.normcase(str(d)) in known or not _is_old(d):
                 continue
             n = d.name
             key = ("orthos" if n.startswith("zAirportbuilder_Ortho_") else "overlays" if n.startswith("yAirportbuilder_Overlays")
@@ -341,7 +350,7 @@ def _check_ours(item: dict, change: Change) -> Path:
     try:
         ok = json.loads((p / MARK).read_text(encoding="utf-8")).get("change") == change["id"]
     except (OSError, ValueError, AttributeError):
-        ok = bool(item.get("old")) and any((p / m).is_file() for m in _OLD_MARKS)
+        ok = bool(item.get("old")) and _is_old(p)
     if not ok:
         raise ValueError(f"„{p}“ trägt keine Markierung vom Airportbuilder und bleibt unverändert.")
     return p

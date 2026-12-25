@@ -21,13 +21,14 @@ function drawTiles() {
   if (!show) OT.layer.remove();
   for (const id of new Set(OT.tiles.map((t) => t.tile))) {
     const t = otMain(id), on = otOn(t), col = on ? "#4fd08a" : "#ff9f43", sel = OT.sel.has(id);
-    const box = L.rectangle(t.bounds, { color: sel ? "#ffffff" : col, weight: sel ? 4 : 2, dashArray: t.own ? null : "7 6", fillColor: col, fillOpacity: sel ? .38 : .2, bubblingMouseEvents: true });
+    // mit Plan nur ein Hauch Farbe, damit die neuen Luftbilder sichtbar bleiben
+    const box = L.rectangle(t.bounds, { color: sel ? "#ffffff" : col, weight: sel ? 4 : 2, dashArray: t.own ? null : "7 6", fillColor: col, fillOpacity: RT.plan ? (sel ? .12 : .04) : sel ? .38 : .2, bubblingMouseEvents: true });
     const zl = Object.keys(t.zl).map(Number).sort((a, b) => b - a);
     box.bindTooltip(`${esc(id)}, ${t.own ? "mit Airportbuilder erzeugt" : "bereits vorhanden"}: ${OT_STATE[t.state][1]}<br>${esc(zlText(t.zl))}`, { sticky: true });
     box.on("click", (e) => {
       if (RT.drawing || LM_picking()) return;
       L.DomEvent.stop(e);
-      if (OT.sel.has(id)) OT.sel.delete(id); else OT.sel.add(id);
+      if (OT.sel.has(id)) OT.sel.delete(id); else { OT.sel.add(id); $("#ot-area").value = t.own ? "fine" : "all"; }
       drawTiles();
     });
     box.addTo(OT.layer);

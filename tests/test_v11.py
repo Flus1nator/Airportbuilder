@@ -418,3 +418,37 @@ def test_simbrief_plan():
                         "navlog": {"fix": [fix("ANEKI", "wpt", "ANEK1L", 49.3), fix("TOC", "ltlg", "Y163", 49.1), fix("NATOR", "wpt", "Y163", 48.5),
                                            fix("LSZH", "apt", "DCT", 47.46)]}})
     assert [(p.name, p.via) for p in r.points] == [("EDDF", ""), ("ANEKI", "DCT"), ("NATOR", "Y163"), ("LSZH", "")] and r.cruise_ft == 31000
+
+
+def _wd(q, c, lat, lon, h, **more):
+    return {k: {"value": str(v)} for k, v in {"i": f"http://www.wikidata.org/entity/{q}", "c": f"http://www.wikidata.org/entity/{c}",
+                                              "a": lat, "o": lon, "h": h, "de": q + "-Turm", **more}.items()}
+
+
+def test_scan_uses_wikidata_when_openstreetmap_fails(tmp_path, monkeypatch):
+    from airportbuilder import landmark_scan as ls
+    rows = [_wd("Q1", "Q11166728", 46.9, 7.4, 120), _wd("Q2", "Q1440300", 46.8, 7.5, 12), _wd("Q3", "Q170477", 46.7, 7.6, 90, w=77)]
+
+    def answer(cache, query, ask):
+        if "wikibase" in query:
+            return {"results": {"bindings": rows}}
+        raise ValueError("überlastet")
+    monkeypatch.setattr(ls, "_keep", answer)
+    monkeypatch.setattr(ls.landmarks, "check", lambda root, items, cache, log: {e["id"]: {} for e in items})
+    monkeypatch.setattr(ls.landmarks, "installed", lambda root: {})
+    monkeypatch.setattr(ls, "judge", lambda e, s, have: {"status": "fehlt"})
+    d = ls.scan(tmp_path, tmp_path, (46.5, 7.0, 47.0, 8.0), log=lambda t: None)
+    assert [(e["name"], e["kind"], e["source"]) for e in d["items"]] == [
+        ("Q1-Turm", "communication", "Wikidata"), ("Q3-Turm", "chimney", "Wikidata")]       # 12 m sind für einen Aussichtsturm zu wenig
+    assert "Wikidata" in d["note"]
+
+
+def test_scan_prefers_openstreetmap_position(tmp_path, monkeypatch):
+    from airportbuilder import landmark_scan as ls
+    osm = {"elements": [{"type": "node", "id": 5, "lat": 46.9, "lon": 7.4, "tags": {"man_made": "communications_tower", "height": "118", "name": "Sender"}}]}
+    monkeypatch.setattr(ls, "_keep", lambda c, q, ask: {"results": {"bindings": [_wd("Q1", "Q11166728", 46.901, 7.4, 120)]}} if "wikibase" in q else osm)
+    monkeypatch.setattr(ls.landmarks, "check", lambda root, items, cache, log: {e["id"]: {} for e in items})
+    monkeypatch.setattr(ls.landmarks, "installed", lambda root: {})
+    monkeypatch.setattr(ls, "judge", lambda e, s, have: {"status": "fehlt"})
+    d = ls.scan(tmp_path, tmp_path, (46.5, 7.0, 47.0, 8.0), log=lambda t: None)
+    assert [e["name"] for e in d["items"]] == ["Sender"] and not d["note"]

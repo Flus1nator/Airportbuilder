@@ -5,7 +5,7 @@ const LM = { items: [], on: new Set(), built: [], keep: new Map(), layer: L.laye
 const lmTab = () => $("#tab-landmarks").classList.contains("active");
 const lmItem = (id) => LM.items.find((x) => x.id === id) || LM.built.flatMap((b) => b.items).find((x) => x.id === id);
 const lmNum = (v) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 });
-const LM_STATE = { importiert: ["rt-new", "in X-Plane"], vorhanden: ["rt-old", "schon vorhanden"], einfach: ["ch-back", "einfache Form"], fehlt: ["ch-ready", "fehlt"] };
+const LM_STATE = { importiert: ["rt-new", "in X-Plane"], vorhanden: ["rt-old", "schon vorhanden"], einfach: ["rt-old", "einfache Form"], fehlt: ["ch-back", "fehlt"] };
 const LM_MAX_KM = 650;
 
 // ------------------------------------------------------------------ Rahmen: feste Größe, die Karte darunter bestimmt den Bereich
@@ -35,7 +35,7 @@ map.on("move zoom resize", showFrame);
 
 // ------------------------------------------------------------------ Suche
 async function lmScan(body, title, change = "") {
-  const d = await withBusy("Landmarken und vorhandene Szenerie werden geprüft …", () => api("/api/landmarks_scan", body));
+  const d = await withBusy("Landmarken und vorhandene Szenerie werden geprüft. Das kann eine Minute dauern …", () => api("/api/landmarks_scan", body));
   if (!d) return;
   LM.items = d.items; LM.title = title; LM.change = change || "";
   LM.on = new Set(d.items.filter((x) => x.status === "fehlt" || x.status === "einfach").map((x) => x.id));
@@ -49,12 +49,13 @@ async function lmScan(body, title, change = "") {
 $("#lm-scan").addEventListener("click", () => lmScan({ bbox: frameBox().bbox }, ""));
 
 function lmRow(it, checked, group) {
-  const st = LM_STATE[it.status];
+  const made = group === "lm-on" && LM.built.some((b) => b.state !== "importiert" && b.items.some((x) => x.id === it.id));
+  const st = made ? ["ch-ready", "erzeugt"] : LM_STATE[it.status];
   return `<li data-id="${esc(it.id)}"><input type="checkbox" class="${group}" aria-label="${esc(it.name)}"${checked ? " checked" : ""}${it.status === "importiert" ? " disabled" : ""}>
     <div class="lm-text"><button type="button" class="lm-go" title="Auf der Karte zeigen">${esc(it.name)}</button>
       <div class="muted small">${it.estimated && group === "lm-on" ? `<label class="lm-h" title="Höhe nicht belegt. Hier lässt sie sich anpassen.">ca. <input type="number" min="5" max="400" step="0.5" value="${it.height}"> m, geschätzt</label>`
         : `${it.estimated ? "ca. " : ""}${lmNum(it.height)} m`}</div>
-      ${group === "lm-on" && it.info ? `<div class="small muted">${esc(it.info)}</div>` : ""}</div>
+      ${group === "lm-on" && it.info && !["fehlt", "importiert"].includes(it.status) ? `<div class="small muted">${esc(it.info)}</div>` : ""}</div>
     ${st && group === "lm-on" ? `<span class="pill ${st[0]}">${st[1]}</span>` : ""}
     <button type="button" class="btn tiny lm-3d">3D</button>${it.custom && group === "lm-on" ? '<button type="button" class="btn tiny lm-del" title="Aus der Liste entfernen">✕</button>' : ""}</li>`;
 }

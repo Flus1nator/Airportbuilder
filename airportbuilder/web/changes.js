@@ -74,7 +74,7 @@ function drawChanges() {
     const total = alive.reduce((s, g) => s + g.size, 0);
     return `<div class="card ch-card" data-id="${esc(c.id)}">
       <div class="card-title"><button type="button" class="lm-go ch-name" title="Umbenennen">${esc(c.title)}</button>${alive.length ? `<span class="muted small">${size(total)}</span>` : ""}</div>
-      ${c.created ? `<div class="muted small">${esc(c.created)} Uhr</div>` : ""}
+      ${c.created ? `<div class="muted small">${esc(c.created.replace(/^(\d+)-(\d+)-(\d+) /, "$3.$2.$1, "))} Uhr</div>` : ""}
       <ul class="ch-groups">${c.groups.map((g) => `<li>${g.state === "geloescht" ? '<span class="ch-gap"></span>' : `<input type="checkbox" data-group="${g.key}" id="ch-${esc(c.id)}-${g.key}"${on(g) ? " checked" : ""}>`}
         <label for="ch-${esc(c.id)}-${g.key}"><b>${esc(g.label)}</b><span class="muted small">${[g.count, g.state === "geloescht" ? "" : size(g.size)].filter(Boolean).map(esc).join(" · ")}</span>
         ${g.note ? `<span class="muted small">${esc(g.note)}</span>` : ""}${g.state === "geloescht" ? "" : `<span class="muted small ch-place">${g.places.map(esc).join("<br>")}</span>`}</label>
@@ -88,14 +88,16 @@ function chosen(c) {
   const keys = [...card.querySelectorAll("[data-group]:checked")].map((x) => x.dataset.group);
   return c.groups.filter((g) => keys.includes(g.key));
 }
+// Von den angekreuzten Gruppen diejenigen, auf die der Knopf passt
+const CH_FIT = { import: ["erzeugt", "backup"], backup: ["erzeugt", "importiert"] };
+const fit = (groups, what) => (CH_FIT[what] ? groups.filter((g) => CH_FIT[what].includes(g.state)) : groups);
 function drawActions(c) {
   const box = $$("#ch-list .ch-card").find((x) => x.dataset.id === c.id).querySelector(".ch-actions");
   if (c.groups.every((g) => g.state === "geloescht")) { box.innerHTML = '<button class="btn tiny" data-do="forget">Eintrag entfernen</button>'; return; }
-  const g = chosen(c), can = g.length && g.every((x) => ["erzeugt", "backup"].includes(x.state));
-  const move = g.length && g.every((x) => ["erzeugt", "importiert"].includes(x.state));
+  const g = chosen(c), can = fit(g, "import").length, move = fit(g, "backup").length;
   const why = !CH.backup ? (CH.backupSet ? "Das Backup ist in den Einstellungen ausgeschaltet." : "Bitte zuerst in den Einstellungen ein Backup-Verzeichnis eintragen.") : "";
   const active = g.some((x) => x.state === "importiert");
-  box.innerHTML = (can ? `<button class="btn accent grow" data-do="import">${g.every((x) => x.state === "backup") ? "Wieder importieren" : "In X-Plane importieren"}</button>` : "")
+  box.innerHTML = (can ? `<button class="btn accent grow" data-do="import">${fit(g, "import").every((x) => x.state === "backup") ? "Wieder importieren" : "In X-Plane importieren"}</button>` : "")
     + (active ? '<div class="ch-undo muted small">Änderungen rückgängig machen:</div>' : "")
     + `<button class="btn grow" data-do="backup"${move && !why ? "" : " disabled"} title="${esc(why)}">In Backup verschieben</button>`
     + `<button class="btn danger grow" data-do="delete"${g.length ? "" : " disabled"}>Endgültig löschen</button>`
@@ -118,7 +120,7 @@ $("#ch-list").addEventListener("click", async (e) => {
   }
   if (!what) return;
   if (what === "forget") { await api("/api/changes/forget", { id: c.id }).catch((x) => alert(x.message)); return refreshChanges(); }
-  const g = chosen(c), groups = g.map((x) => x.key);
+  const g = fit(chosen(c), what), groups = g.map((x) => x.key);
   if (what === "import") {
     if (await importChange(c.id, groups, c.title)) logLine(`Importiert: ${c.title}. X-Plane zeigt es nach dem nächsten Start.`);
     return;
@@ -126,7 +128,7 @@ $("#ch-list").addEventListener("click", async (e) => {
   const names = g.map((x) => `<li>${esc(x.label)}, ${size(x.size)}</li>`).join(""), sum = size(g.reduce((s, x) => s + x.size, 0));
   const v = what === "delete"
     ? await ask("Endgültig löschen?", `<p>Aus „${esc(c.title)}“ werden gelöscht:</p><ul>${names}</ul><p>Die Daten sind danach weg und müssten neu erzeugt werden.</p>`,
-      [["", "Abbrechen"], ...(CH.backup && g.every((x) => ["erzeugt", "importiert"].includes(x.state)) ? [["backup", "Lieber ins Backup"]] : []), ["delete", `${sum} löschen`, "danger"]])
+      [["", "Abbrechen"], ...(CH.backup && fit(g, "backup").length === g.length ? [["backup", "Lieber ins Backup"]] : []), ["delete", `${sum} löschen`, "danger"]])
     : await ask("In Backup verschieben?", `<p>Diese Teile von „${esc(c.title)}“ kommen aus X-Plane heraus und lassen sich später wieder importieren:</p><ul>${names}</ul><p class="muted small">${esc(CH.backup)}</p>`,
       [["", "Abbrechen"], ["backup", `${sum} verschieben`, "primary"]]);
   if (v) await followTask(() => api("/api/changes/undo", { id: c.id, groups, mode: v }), v === "backup" ? "Wird ins Backup verschoben …" : "Wird gelöscht …");
@@ -139,7 +141,7 @@ async function checkScenery() {
   if (!d) return;
   const fix = d.problems.filter((p) => p.fix);
   $("#si-info").textContent = d.problems.length ? `${d.count} Pakete geprüft, ${d.problems.length} Auffälligkeit${d.problems.length === 1 ? "" : "en"}. Angekreuzte werden korrigiert.` : `${d.count} Pakete geprüft, alles in Ordnung.`;
-  $("#si-list").innerHTML = d.problems.map((p, i) => `<li class="si-row">${p.fix ? `<input type="checkbox" id="si-${i}" data-key="${esc(`${p.kind}|${p.pack}`)}" checked>` : '<span class="ch-gap"></span>'}
+  $("#si-list").innerHTML = d.problems.map((p, i) => `<li class="si-row">${p.fix ? `<input type="checkbox" id="si-${i}" data-key="${esc(`${p.kind}|${p.pack}`)}"${p.away ? "" : " checked"}>` : '<span class="ch-gap"></span>'}
     <label for="si-${i}"><b>${esc(p.pack)}</b><span class="small">${esc(p.text[0].toUpperCase() + p.text.slice(1))}${/[.!]$/.test(p.text) ? "" : "."}</span>${p.fix ? `<span class="muted small">${esc(p.fix)}</span>` : ""}</label>
     <span class="pill ${p.kind === "verdeckt" ? "rt-old" : "ch-back"}">${SI_KIND[p.kind]}</span></li>`).join("");
   $("#si-fix").classList.toggle("hidden", !fix.length);

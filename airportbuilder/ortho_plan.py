@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -58,6 +58,10 @@ class Samples:
     alt_ft: np.ndarray
     zl: np.ndarray
     radius_m: np.ndarray
+
+    def capped(self, zl: int) -> "Samples":
+        """Dieselbe Strecke, aber höchstens mit Detailstufe zl."""
+        return replace(self, zl=np.minimum(self.zl, zl))
 
 
 def sample_route(route: Route, opt: Options, ground=lambda lat, lon: 0.0) -> Samples:

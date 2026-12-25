@@ -255,7 +255,7 @@
         <div id="rt-edit" class="hidden">
           <div class="muted small">Punkte ziehen zum Verschieben, anklicken zum Löschen. Auf ＋ klicken fügt einen Punkt ein. Rechtsklick auf einen Punkt bietet Zielflugplätze an.</div>
           <div class="row wrap">
-            <button id="rt-opt" class="btn grow">Route optimieren</button>
+            <button id="rt-opt" class="btn grow">Optimieren</button>
             <button id="rt-undo" class="btn" disabled>Rückgängig</button>
             <button id="rt-clear" class="btn danger">Verwerfen</button>
           </div>
@@ -283,7 +283,7 @@
           <div id="rt-legend" class="rt-legend"></div>
         </div>
         <div class="card">
-          <div class="card-title">Kacheln entlang der Route</div>
+          <div class="card-title" id="rt-tiles-title">Kacheln entlang der Route</div>
           <ul id="rt-tiles" class="rt-tiles"></ul>
         </div>
         <div class="card">
@@ -314,7 +314,7 @@
         <div id="ot-update" class="hidden">
           <div class="grid2">
             <label>Neue Detailstufe <select id="ot-zl"><option>18</option><option>17</option><option>16</option><option>15</option><option>14</option></select></label>
-            <label>Bereich <select id="ot-area"><option value="fine">bisher feinste Flächen</option><option value="all">ganze Kachel</option></select></label>
+            <label>Bereich <select id="ot-area"><option value="fine">nur feinste Flächen</option><option value="all">ganze Kachel</option></select></label>
           </div>
           <button id="ot-plan" class="btn primary wide">Aktualisierung prüfen</button>
           <button id="ot-lm" class="btn wide">Auf Landmarken prüfen</button>

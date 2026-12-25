@@ -371,6 +371,7 @@ input[type=range] { padding: 0; }
 .rt-ap span { display: block; }
 .ot-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0; }
 .ot-legend i { display: inline-block; width: 14px; height: 11px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+#ot-list { margin-top: 8px; }
 .ot-on { background: #4fd08a; } .ot-off { background: #ff9f43; }
 .ot-own { border: 2px solid #c3cad6; } .ot-ext { border: 2px dashed #c3cad6; }
 .ot-label { display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; font: 12px/1.25 sans-serif; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000; pointer-events: none; }

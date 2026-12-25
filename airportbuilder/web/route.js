@@ -35,9 +35,9 @@ function showRoute() {
   if (!r) { $("#rt-title").textContent = "Flugroute"; $("#rt-info").textContent = ""; drawRoute(); return; }
   $("#rt-title").textContent = r.name || "Flugroute";
   $("#rt-length").textContent = `${nmText(nmOf(r.points))} NM`;
-  const ends = [r.points[0], r.points[r.points.length - 1]].map((p) => p.name || "?");
+  const ends = [r.points[0], r.points[r.points.length - 1]].map((p) => p.name || "freiem Punkt");
   $("#rt-info").textContent = single ? "Orthos im Umkreis von 5 km, nach außen gröber."
-    : [isRound() ? `Rundkurs ab ${ends[0]}, ${r.points.length - 1} Punkte.` : `${ends[0]} nach ${ends[1]}, ${r.points.length} Punkte.`, ...(r.notes || [])].join(" ");
+    : [isRound() ? `Rundkurs ab ${ends[0]}, ${r.points.length - 1} Punkte.` : `Von ${ends[0]} nach ${ends[1]}, ${r.points.length} Punkte.`, ...(r.notes || [])].join(" ");
   if (!single) { $("#rt-from").value = r.points[0].airport ? r.points[0].name : ""; $("#rt-to").value = r.points[r.points.length - 1].airport ? r.points[r.points.length - 1].name : ""; }
   drawRoute();
 }
@@ -254,6 +254,11 @@ map.on("click", (e) => {
   RT.draft.push({ lat: e.latlng.lat, lon: e.latlng.lng, name: "", airport: false });
   penDraw();
 });
+function penAirport(icao, lat, lon) {
+  const [first] = RT.draft;
+  if (RT.draft.length > 2 && first.name === icao) RT.draft.push({ ...first }); else RT.draft.push({ lat, lon, name: icao, alt_ft: null, airport: true });
+  if (RT.draft.length > 3 && first.name === icao) finishDraw(); else penDraw();
+}
 map.on("mousemove", (e) => { const p = RT.draft[RT.draft.length - 1]; if (RT.drawing && p) RT.rubber.setLatLngs([[p.lat, p.lon], e.latlng]); });
 map.on("dblclick", () => { if (RT.drawing) finishDraw(); });
 document.addEventListener("keydown", (e) => { if (!RT.drawing) return; if (e.key === "Enter") finishDraw(); if (e.key === "Escape") stopDraw(); });
@@ -271,7 +276,7 @@ function drawQuality() {
   const sizes = Object.fromEntries((RT.plan?.qualities || []).map((q) => [q.zl, q]));
   const list = RT.plan?.single_tiles ? RT.plan.qualities.map((q) => [q.zl, `ZL${q.zl}`]) : QUALITY;
   $("#rt-quality").innerHTML = list.map(([zl, name]) => {
-    const q = sizes[zl], sub = !zl ? "keine Orthos" : q ? `${gb(q.disk_mb)}, ${q.textures.toLocaleString("de")} Texturen` : "Größe nach der Prüfung";
+    const q = sizes[zl], sub = !zl ? "keine Orthos" : q && !q.textures ? "nichts zu erzeugen" : q ? `${gb(q.disk_mb)}, ${q.textures.toLocaleString("de")} Texturen` : "Größe nach der Prüfung";
     return `<button type="button" role="radio" aria-checked="${RT.zl === zl}" class="btn${RT.zl === zl ? " active" : ""}" data-zl="${zl}"><b>${name}</b>${zl && !RT.plan?.single_tiles ? `<span>bis ZL${zl}</span>` : ""}<span class="muted small">${sub}</span></button>`;
   }).join("");
   $("#rt-rules-note").textContent = !RT.zl ? "Es werden nur Landmarken im Umkreis der Route gesucht."
@@ -285,7 +290,8 @@ $("#rt-quality").addEventListener("click", async (e) => {
   RT.zl = Number(b.dataset.zl);
   if (!RT.zl) { clearPlan(); return; }
   if (!RT.plan) { drawQuality(); return; }
-  try { showPlan(await api("/api/route/quality", { version: RT.plan.version, zl: RT.zl })); } catch (x) { alert(x.message); }
+  const d = await withBusy("Qualitätsstufe wird gewechselt …", () => api("/api/route/quality", { version: RT.plan.version, zl: RT.zl }));
+  if (d) showPlan(d);
 });
 function routeLandmarks() {
   const pts = RT.route.points.map((p) => [p.lat, p.lon]);
@@ -299,15 +305,17 @@ function clearPlan() {
   RT.grid.clearLayers();
   if (RT.img) { map.removeLayer(RT.img); RT.img = null; }
   drawQuality();
+  if (typeof OT !== "undefined") drawTiles();
 }
 function showPlan(d) {
   clearPlan();
   RT.plan = d; RT.zl = d.max_zl;
   if (d.single_tiles) $("#rt-options").classList.remove("hidden");
+  $("#rt-tiles-title").textContent = d.single_tiles ? "Ausgewählte Kacheln" : "Kacheln entlang der Route";
   for (const id of ["#rt-width-row", "#rt-plan", "#rt-rules-note"]) $(id).classList.toggle("hidden", d.single_tiles || (id === "#rt-width-row" && isSingle()));
   $("#rt-landmarks").closest("label").classList.toggle("hidden", d.single_tiles);
   $("#rt-result").classList.remove("hidden");
-  drawQuality(); renderProfile(); renderTiles(); renderSize(); drawPlan();
+  drawQuality(); renderProfile(); renderTiles(); renderSize(); drawPlan(); drawTiles();
 }
 async function makePlan() {
   if (!RT.route) return;

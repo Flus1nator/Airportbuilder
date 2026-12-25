@@ -1,10 +1,11 @@
 /* Route in 3D: Gelände aus X-Plane mit den geplanten Luftbildern, an der Position der Route. */
 import * as THREE from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
+import { geometry } from "./viewer.js";
 
 const $ = (s) => document.querySelector(s);
-const FT = 0.3048, STEP_M = 4000;       // nach dieser Strecke wird das Gelände nachgeladen
-const F = { plan: null, renderer: null, scene: null, camera: null, controls: null, meshes: new Map(), at: null, raf: 0, play: false, last: 0, no: 0, open: false };
+const FT = 0.3048, STEP_M = 4000, MARK_M = 14000;       // nach dieser Strecke wird das Gelände nachgeladen
+const F = { plan: null, renderer: null, scene: null, camera: null, controls: null, meshes: new Map(), marks: new Map(), at: null, raf: 0, list: [], play: false, last: 0, no: 0, open: false };
 
 function init() {
   const host = $("#rt-canvas");
@@ -21,6 +22,9 @@ function init() {
   F.controls.addEventListener("start", () => { F.play = false; label(); });
   F.land = new THREE.Group();
   F.scene.add(F.land);
+  F.scene.add(new THREE.HemisphereLight("#e8f0fa", "#77785f", 1.6));      // nur für die Landmarken, der Boden ist schon ausgeleuchtet
+  const sun = new THREE.DirectionalLight("#fff3dc", 2.2);
+  sun.position.set(-600, 900, 700); F.scene.add(sun);
   const sea = new THREE.Mesh(new THREE.CircleGeometry(40000, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#1d4a6b" }));
   sea.position.y = -2;
   F.sea = sea; F.scene.add(sea);
@@ -58,7 +62,8 @@ async function load(pos) {
   $("#rt-status").classList.remove("hidden");
   $("#rt-status").textContent = "Gelände und Luftbilder werden geladen …";
   let d;
-  try { d = await window.AB_api("/api/route/view", { lat: pos.lat, lon: pos.lon }); }
+  const near = F.list.filter((e) => window.L.latLng(e).distanceTo([pos.lat, pos.lon]) < MARK_M);
+  try { d = await window.AB_api("/api/route/view", { lat: pos.lat, lon: pos.lon, points: near.map((e) => [e.lat, e.lon]) }); }
   catch (e) { $("#rt-status").textContent = e.message; return; }
   if (no !== F.no) return;
   const old = F.origin;
@@ -69,6 +74,8 @@ async function load(pos) {
   }
   const want = new Set(d.patches.map((p) => `${p.zl}/${p.x}/${p.y}`));
   for (const [k, m] of F.meshes) if (!want.has(k)) { drop(m); F.meshes.delete(k); }
+  for (const [id, m] of F.marks) if (!near.some((e) => e.id === id)) { dropMark(m); F.marks.delete(id); }
+  near.forEach((e, i) => mark(e, d.ground[i], no).catch(() => null));
   look();
   d.patches.sort((a, b) => a.dist - b.dist);
   let left = d.patches.length;
@@ -85,6 +92,48 @@ async function load(pos) {
   if (no === F.no) $("#rt-status").classList.add("hidden");
 }
 function drop(m) { F.land.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); }
+
+// ------------------------------------------------------------------ Landmarken: erzeugte und importierte, dazu die angekreuzten Vorschläge
+async function landmarks() {
+  try {
+    const d = await window.AB_api("/api/landmarks", {});
+    const all = [...d.built.flatMap((b) => b.items), ...d.items.filter((x) => x.status === "importiert" || LM.on.has(x.id))];
+    F.list = [...new Map(all.map((x) => [x.id, x])).values()];
+  } catch (_) { F.list = []; }
+}
+async function mark(e, ground, no) {
+  let g = F.marks.get(e.id);
+  if (!g) {
+    const d = await window.AB_api("/api/landmarks_mesh", { id: e.id, plain: true });
+    const map = await new THREE.TextureLoader().loadAsync(d.texture);
+    if (no !== F.no || F.marks.has(e.id)) { map.dispose(); return; }
+    map.colorSpace = THREE.SRGBColorSpace; map.wrapS = THREE.RepeatWrapping;
+    g = new THREE.Group();
+    const model = new THREE.Mesh(geometry(d.mesh), new THREE.MeshStandardMaterial({ map, roughness: .85, side: THREE.DoubleSide }));
+    model.rotation.y = -(d.heading || 0) * Math.PI / 180;
+    g.add(model, tag(e.name, d.height));
+    F.marks.set(e.id, g); F.scene.add(g);
+  }
+  const [x, z] = local(e.lat, e.lon);
+  g.position.set(x, ground, z);
+}
+function tag(text, height) {
+  const c = document.createElement("canvas"), x = c.getContext("2d"), font = "600 30px system-ui, sans-serif";
+  x.font = font;
+  c.width = Math.ceil(x.measureText(text).width) + 28; c.height = 46;
+  x.fillStyle = "rgba(15,17,21,.8)"; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = "#ffd9a3"; x.font = font; x.textBaseline = "middle"; x.fillText(text, 14, 24);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, sizeAttenuation: false, depthTest: false, fog: false }));
+  s.scale.set(.022 * c.width / c.height, .022, 1);
+  s.center.set(.5, -.6); s.position.y = height;
+  return s;
+}
+function dropMark(g) {
+  F.scene.remove(g);
+  g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
+}
 
 async function patch(p, version, no) {
   const key = `${p.zl}/${p.x}/${p.y}`, have = F.meshes.get(key);
@@ -139,7 +188,7 @@ function loop(t) {
   }
   F.renderer.render(F.scene, F.camera);
 }
-function open(plan) {
+async function open(plan) {
   if (!F.renderer) init();
   if (F.plan !== plan) { for (const m of F.meshes.values()) drop(m); F.meshes.clear(); F.origin = null; F.dist = 0; }
   F.plan = plan; F.open = true; F.play = false; label();
@@ -147,9 +196,12 @@ function open(plan) {
   $("#rt-credit").textContent = "Luftbilder: " + [...new Set(plan.tiles.map((t) => t.credit).filter(Boolean))].join(", ");
   $("#rt-pos").disabled = $("#rt-play").disabled = plan.profile.length < 2;
   resize();
+  for (const m of F.marks.values()) dropMark(m);
+  F.marks.clear();
+  await landmarks();
   load(along(F.dist));
   cancelAnimationFrame(F.raf);
-  F.raf = requestAnimationFrame(loop);
+  if (F.open) F.raf = requestAnimationFrame(loop);
 }
 function close() {
   F.open = false; F.play = false; F.no++;

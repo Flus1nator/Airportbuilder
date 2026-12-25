@@ -40,7 +40,7 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
 1. `Airportbuilder.exe` doppelklicken.
 2. Beim ersten Mal unter **Einstellungen** den X-Plane-12-Ordner prüfen.
 3. ICAO-Code eingeben und **Öffnen**. Gebäude werden automatisch geladen und als Projekt gespeichert (`%APPDATA%\Airportbuilder\projects`).
-4. Gebäude, Beleuchtung und Rollwege prüfen und anpassen, dann **Szenerie bauen**.
+4. Gebäude, Beleuchtung und Rollwege prüfen und anpassen, dann **Szenerie erzeugen** und im nächsten Schritt importieren.
 
 Kommandozeile ohne Oberfläche (aus dem Quellcode):
 
@@ -156,10 +156,14 @@ die Originalfotos nicht.
 
 ## Route und Orthos
 
-1. Reiter *Route & Orthos*: Flugplan öffnen (.fms, .lnmpln, .gpx, .kml, .pln) oder einzeichnen, *VFR* oder *IFR* und Reiseflughöhe wählen, *Route prüfen*.
-2. Das Programm zeigt je Kachel, ob schon Orthos eingebunden sind. Neue lassen sich vorab auf der Karte und in 3D ansehen.
-3. *Orthos erzeugen und in X-Plane einbinden* lädt die Luftbilder, schreibt die Pakete `zAirportbuilder_Ortho_*` und trägt sie in die `scenery_packs.ini` ein.
+1. Reiter *Route & Orthos*: Start und Ziel (ICAO) eingeben und *Planen*, die Route einzeichnen, einen Flugplan öffnen (.fms, .lnmpln, .gpx, .kml, .pln) oder den letzten Plan aus SimBrief laden.
+2. Punkte auf der Karte ziehen oder anklicken und löschen, mit ＋ einfügen, per Rechtsklick einen der drei nächsten Flugplätze als Ziel wählen. *Optimieren* sucht bei IFR den Weg über Luftstraßen und ordnet bei VFR die Punkte.
+3. *In das FMS von X-Plane laden* speichert die Route in `Output/FMS plans`, *Exportieren* schreibt .fms, .lnmpln, .pln, .fpl, .gpx oder .kml. Der Name besteht aus Start, Ziel und laufender Nummer (`LEPALEIB01`).
+4. Qualitätsstufe wählen und *Route prüfen*. Danach steht bei jeder Stufe die Datenmenge, und die neuen Luftbilder lassen sich auf der Karte und in 3D ansehen, samt Landmarken.
+5. *Orthos erzeugen* schreibt die Pakete in den Arbeitsordner, erst *In X-Plane importieren* ändert den Simulator.
 
+- **Vorhandene Kacheln:** grün = aktiv, orange = inaktiv oder im Backup, durchgezogen = vom Airportbuilder, gestrichelt = schon vorher da. Nach dem Anklicken lassen sie sich schalten, in einer anderen Detailstufe neu erzeugen und auf Landmarken prüfen.
+- **Navigationsdaten:** aus deiner X-Plane-Installation (`Custom Data` vor `Resources/default data`). Nur für den Simulator, nicht für echte Flüge.
 - **Detailstufe:** nach Höhe über Grund, 18 an Start und Ziel, 14 ab etwa FL100. *VFR* nimmt für die ganze Route Stufe 18. Abseits der Route sinkt die Stufe mit dem Abstand.
 - **Gelände:** Netz, Höhen und Wasser stammen aus deiner X-Plane-Standardszenerie, nur die Texturen werden ersetzt. Die Pakete enthalten deshalb Daten von Laminar und dürfen nicht weitergegeben werden.
 - **Overlays:** Straßen, Wälder und Autogen der Standardszenerie als `yAirportbuilder_Overlays`. Sie entstehen nur, wo Orthos liegen und kein anderes Overlay-Paket die Kachel abdeckt.
@@ -167,16 +171,20 @@ die Originalfotos nicht.
 
 ## Landmarken
 
-Der Reiter „Landmarken“ erzeugt Wahrzeichen wie das Gasometer Oberhausen oder den Tetraeder Bottrop als eigene
-3D-Modelle. „Szenerie prüfen“ zeigt, was die eingeschalteten Pakete an diesen Stellen schon enthalten, „3D“ öffnet die
-Vorschau. „Landmarken bauen“ schreibt das Paket `b_Airportbuilder_Landmarken` nach `Custom Scenery`; es braucht DSFTool
-und muss in der `scenery_packs.ini` über simHeaven und den Orthos stehen. Ersatzformen an derselben Stelle werden über
-kleine Ausschlussbereiche ausgeblendet, andere Pakete bleiben unverändert.
+1. Reiter *Landmarken*: Karte so verschieben und zoomen, dass das Gebiet im Rahmen liegt, dann *Bereich überprüfen*. Gesucht wird im Katalog, in OpenStreetMap und in Wikidata; zugleich wird geprüft, was die eingeschalteten Pakete dort schon enthalten.
+2. Vorschläge ankreuzen, *Landmarken erzeugen* und mit *3D* ansehen.
+3. Gewünschte Modelle angekreuzt lassen und importieren. Ersatzformen an derselben Stelle werden über kleine Ausschlussbereiche ausgeblendet, andere Pakete bleiben unverändert. DSFTool ist nötig.
 
 - Der Katalog liegt in `airportbuilder/data/landmarks.json`. Geschätzte Höhen sind gekennzeichnet und änderbar.
 - „＋ Weiteres Gebäude“ erzeugt ein angeklicktes Gebäude aus OpenStreetMap-Daten. Wie genau es wird, hängt davon ab,
   ob dort 3D-Teile eingetragen sind.
 - Stadien und Brücken sind nicht enthalten.
+
+## Änderungen und Backup
+
+Jede Erzeugung bekommt im Reiter *Änderungen* einen Eintrag, zum Beispiel „Region Mallorca_2026-12-25“, mit Gruppen für Airport, Orthos, Overlays, Landmarken und Flugplan. Angekreuzte Gruppen lassen sich importieren, *in das Backup verschieben* oder *endgültig löschen*. Aus dem Backup geht es ohne neues Erzeugen zurück in den Simulator. Backup-Verzeichnis und Schalter stehen in den Einstellungen.
+
+*Szenerie-Check* prüft die `scenery_packs.ini` auf falsche Reihenfolge, doppelte, fehlende und neue Pakete und schlägt Korrekturen vor. Die vorige Fassung bleibt als `.bak` erhalten.
 
 ## Texturen bearbeiten
 
@@ -190,7 +198,7 @@ Die Originaldateien werden nur gelesen. An geänderten Stellen werden auch Relie
 
 1. Airport öffnen. Im Reiter *Gebäude* steht unter *Ausgangsszenerie*, was geladen wurde: ein aktives Custom-Scenery-Paket mit diesem Airport, sonst der X-Plane-Standard. *Keine, nur erzeugte Gebäude* ignoriert beides.
 2. *In 3D vergleichen und austauschen* öffnen und ein Gebäude anklicken. *Alternative* setzt das erzeugte Gebäude ein, *Original* nimmt den Tausch zurück, *Entfernen* lässt den Platz leer. *Im Editor bearbeiten* öffnet das erzeugte Gebäude mit Typ, Höhe und Facade.
-3. *Szenerie bauen*.
+3. *Szenerie erzeugen*, danach *Jetzt importieren*.
 
 - Gibt es zu einem Original kein amtliches oder OSM-Gebäude, entsteht die Alternative aus dem Grundriss des Originals.
 - Teile wie Tore und Dachaufbauten verschwinden mit ihrem Gebäude.

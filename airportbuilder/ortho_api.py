@@ -149,7 +149,7 @@ def make_plan(st: "AppState", route: Route, opt: Options, renew: set[str]) -> Pl
         m = meshes.get((math.floor(lat), math.floor(lon)))
         return m.ground_ft(lat, lon) if m else 0.0
 
-    s = sample_route(route, opt, ground)
+    s = sample_route(route, replace(opt, max_zl=MAX_ZL), ground)       # begrenzt wird erst je Qualitätsstufe
     plan = Plan(route, opt, s)
     for t in tiles:
         mesh = meshes[t]
@@ -164,7 +164,7 @@ def make_plan(st: "AppState", route: Route, opt: Options, renew: set[str]) -> Pl
         if not tp.mask.land.any():
             tp.state = "meer"
             continue
-        tp.choices = {zl: plan_cells(t, s, tp.mask, zl) for zl in {*QUALITIES, opt.max_zl}}
+        tp.choices = {zl: plan_cells(t, s.capped(zl), tp.mask, zl) for zl in {*QUALITIES, opt.max_zl}}
         tp.cells = tp.choices[opt.max_zl]
         if ex is not None and tile_name(t) not in renew:
             tp.state = "vorhanden"
@@ -248,7 +248,7 @@ def _plan_json(st: "AppState", plan: Plan) -> dict:
     return {"version": plan.version, "tiles": [t.to_json() for t in plan.tiles.values()], "total": summary([c for t in new for c in t.cells]),
             "profile": _profile(plan), "length_nm": round(plan.route.length_m() / 1852, 1), "folder": str(folder),
             "free_mb": ortho_build.free_mb(folder), "single_tiles": plan.samples is None, "max_zl": plan.options.max_zl,
-            "qualities": [{"zl": zl, **summary([c for t in new for c in t.choices.get(zl, ())])}
+            "qualities": [{**summary([c for t in new for c in t.choices.get(zl, ())]), "zl": zl}
                           for zl in (QUALITIES if plan.samples is not None else range(MAX_ZL, MIN_ZL - 1, -1))]}
 
 
@@ -396,7 +396,8 @@ def api_view(st: "AppState", body: dict) -> dict:
                             "px": 2048 if d < 2500 else 1024 if d < 7000 else 512,
                             "xs": [round((v - lon0) * mx, 1) for v in lons], "zs": [round((lat0 - v) * my, 1) for v in lats],
                             "h": _heights(plan, lats, lons)})
-    return {"patches": patches, "origin": [lon0, lat0], "version": plan.version}
+    ground = [_heights(plan, np.array([float(p[0])]), np.array([float(p[1])]))[0] for p in body.get("points") or []]
+    return {"patches": patches, "origin": [lon0, lat0], "version": plan.version, "ground": ground}
 
 
 def _heights(plan: Plan, lats: np.ndarray, lons: np.ndarray) -> list[float]:

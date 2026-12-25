@@ -34,7 +34,10 @@ function drawAirports() {
       html: `<div class="ap ${key === "heli" ? "heli" : ""} ${a[8] ? "custom" : ""}" style="--c:${a[6] === 1 ? AP_MIL : AP_COLORS[key]};--h:${Number(a[7]) || 0}deg"></div>` });
     L.marker([a[3], a[4]], { icon, pane: "airports", keyboard: false, zIndexOffset: (10 - a[5]) * 100 })
       .bindTooltip(`${esc(a[1])} · ${esc(a[2])}`, { direction: "top", offset: [0, -size / 2] })
-      .on("click", (ev) => { L.DomEvent.stopPropagation(ev); showAirport(a); })
+      .on("click", (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        if (RT.drawing) penAirport(a[0], a[3], a[4]); else showAirport(a);      // beim Zeichnen wird der Flugplatz zum Wegpunkt
+      })
       .addTo(AP.group);
   }
 }

@@ -180,8 +180,10 @@ def check(root: Path) -> dict:
             continue
         seen[key] = 1
         if not folder.is_dir():
-            problems.append({"kind": "fehlt", "pack": _name(x), "text": f"Ordner nicht gefunden: {path}",
-                             "fix": "Der Eintrag wird entfernt. Liegt das Paket auf einem gerade nicht angeschlossenen Laufwerk, bitte abwählen."})
+            away = not folder.parent.is_dir()       # auch der Ordner darüber fehlt: vielleicht ist nur das Laufwerk nicht angeschlossen
+            problems.append({"kind": "fehlt", "pack": _name(x), "text": f"Ordner nicht gefunden: {path}", "away": away,
+                             "fix": "Vielleicht ist nur das Laufwerk nicht angeschlossen. Mit Haken wird der Eintrag entfernt." if away
+                             else "Der Eintrag wird entfernt."})
             rows.append((x.strip(), -1, folder.name, active))
             continue
         rank, tiles = classify(folder)

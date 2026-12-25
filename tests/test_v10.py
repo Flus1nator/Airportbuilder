@@ -110,7 +110,8 @@ def test_every_landmark_builds(e):
 
 
 def scan_catalog(st, monkeypatch, elements=(), box=(51.0, 6.0, 52.0, 8.5)):
-    monkeypatch.setattr(landmark_scan, "_race", lambda q, log: {"elements": list(elements)})
+    monkeypatch.setattr(landmark_scan, "_race", lambda q, log, t: {"elements": list(elements)})
+    monkeypatch.setattr(landmark_scan, "_wikidata", lambda *a: [])
     return landmarks_api.api_scan(st, {"bbox": box})
 
 
@@ -273,8 +274,9 @@ def test_scan_offers_templates_and_never_stadiums(st, monkeypatch):
 
 
 def test_scan_along_a_route_and_limits(st, monkeypatch):
+    monkeypatch.setattr(landmark_scan, "_wikidata", lambda *a: [])
     asked = []
-    monkeypatch.setattr(landmark_scan, "_race", lambda q, log: asked.append(q) or {"elements": [
+    monkeypatch.setattr(landmark_scan, "_race", lambda q, log, t: asked.append(q) or {"elements": [
         node(1, 47.0, 8.5, man_made="lighthouse"), node(2, 47.2, 8.5, man_made="lighthouse")]})
     d = landmarks_api.api_scan(st, {"route": [[47.0, 8.0], [47.0, 9.0]], "width_m": 5000})
     assert [e["id"] for e in d["items"]] == ["osm_node_1"] and "around:5000" in asked[0]
