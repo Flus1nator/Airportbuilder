@@ -326,3 +326,20 @@ def test_steps(ui):
         before = done.get_attribute("aria-pressed")
         ui.click(f"#step-route-{step} .step-no")
         assert done.get_attribute("aria-pressed") != before
+
+
+def test_airfields_on_the_map_become_points(ui, app):
+    more_airfields(app)
+    ui.open()                                               # die Karte liest die Plätze neu
+    ui.route_step("plan")
+    ui.click("#rt-draw")
+    ui.view(39.6, 2.515, 10)
+    marks = ui.page.locator(".leaflet-marker-icon:has(.ap)")
+    marks.first.wait_for()
+    by_height = sorted(range(marks.count()), key=lambda i: -marks.nth(i).bounding_box()["y"])     # von Süden nach Norden
+    assert len(by_height) == 3
+    for i in (*by_height, by_height[0]):                    # noch einmal der erste: Rundkurs, fertig
+        box = marks.nth(i).bounding_box()
+        ui.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    ui.idle()
+    assert ui.names() == ["LEXX", "LEXY", "LEXZ", "LEXX"] and ui.text("#rt-draw") == "Einzeichnen"

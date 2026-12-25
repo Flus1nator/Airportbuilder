@@ -80,7 +80,7 @@ function hint(text) {
   const h = $("#map-hint");
   h.textContent = text || "";
   h.classList.toggle("hidden", !text);
-  $("#map").classList.toggle("modal-mode", !!text);      // Flughafen-Marker fangen dann keine Klicks ab
+  $("#map").classList.toggle("modal-mode", !!text && !window.RT?.drawing);      // Flughafen-Marker fangen dann keine Klicks ab; beim Zeichnen werden sie zu Wegpunkten
 }
 
 // ------------------------------------------------------------------ Karte
