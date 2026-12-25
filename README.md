@@ -171,6 +171,16 @@ die Originalfotos nicht.
 - **Overlays:** Straßen, Wälder und Autogen der Standardszenerie als `yAirportbuilder_Overlays`. Sie entstehen nur, wo Orthos liegen und kein anderes Overlay-Paket die Kachel abdeckt.
 - **Gebiete:** Spanien, Österreich, Schweiz, Niederlande, Frankreich.
 
+## Region untersuchen
+
+*Region untersuchen* in der oberen Leiste prüft alles im Kartenrahmen auf einmal und zeigt es auf der Karte und im Reiter *Region*:
+
+- **Orthos:** aktive, inaktive und fehlende Kacheln mit Detailstufe
+- **Airports:** eigene Szenerie, Standard mit oder ohne 3D-Gebäude (Hubschrauber- und Wasserplätze nur mit eigener Szenerie)
+- **Landmarken:** vorhandene und fehlende
+
+Darüber stehen Vorschläge, zum Beispiel Kacheln einschalten, fehlende Orthos erzeugen, Detailstufe erhöhen, Overlays ergänzen oder einen Airport ausbauen. Der Knopf am Vorschlag öffnet den passenden Schritt; in X-Plane ändert sich dabei noch nichts.
+
 ## Landmarken
 
 1. Reiter *Landmarken*: Karte so verschieben und zoomen, dass das Gebiet im Rahmen liegt, dann *Bereich überprüfen*. Gesucht wird im Katalog, in OpenStreetMap und in Wikidata; zugleich wird geprüft, was die eingeschalteten Pakete dort schon enthalten.

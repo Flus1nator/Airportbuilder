@@ -17,6 +17,7 @@
     <input id="icao" placeholder="ICAO, z. B. EDLB" maxlength="8" autocomplete="off" spellcheck="false">
     <button type="submit" class="btn primary">Öffnen</button>
     <button type="button" id="btn-reload" class="btn" title="Gebäude neu aus NRW-LoD2/OSM laden (eigene Änderungen gehen verloren)">Gebäude neu laden</button>
+    <button type="button" id="btn-region" class="btn" title="Orthos, Landmarken und Airports im Kartenrahmen prüfen und Verbesserungen vorschlagen">Region untersuchen</button>
   </form>
   <div class="top-actions">
     <span id="dirty" class="muted"></span>
@@ -51,6 +52,7 @@
       <button data-tab="lighting">Beleuchtung</button>
       <button data-tab="layout">Rollwege</button>
       <button data-tab="import">Import</button>
+      <button data-tab="region">Region</button>
       <button data-tab="route">Route &amp; Orthos</button>
       <button data-tab="landmarks">Landmarken</button>
       <button data-tab="changes">Änderungen <span id="ch-badge" class="badge hidden" title="Erzeugt, aber noch nicht importiert"></span></button>
@@ -336,6 +338,24 @@
       <div class="card"><div class="card-title">Weitere Quellen (selbst suchen)</div>
         <p class="muted small">Diese Seiten lassen keine automatische Abfrage zu. Ein Klick öffnet die Suche im Browser.</p>
         <ul id="scn-links" class="scn-links"></ul></div>
+    </section>
+
+    <section id="tab-region" class="tab">
+      <div class="card">
+        <div class="card-title">Region untersuchen <span id="rg-size" class="pill"></span></div>
+        <p id="rg-where" class="muted small"></p>
+        <button id="rg-scan" class="btn primary wide">Diesen Ausschnitt untersuchen</button>
+        <div id="rg-notes" class="small"></div>
+      </div>
+      <div id="rg-result" class="hidden">
+        <div class="card">
+          <div class="card-title">Vorschläge <span id="rg-tip-count" class="muted small"></span></div>
+          <ul id="rg-tips" class="rg-tips"></ul>
+        </div>
+        <details class="card" open><summary>Orthos <span id="rg-tile-count" class="muted small"></span></summary><ul id="rg-tiles" class="list lm-list"></ul></details>
+        <details class="card" open><summary>Airports <span id="rg-port-count" class="muted small"></span></summary><ul id="rg-ports" class="list lm-list"></ul></details>
+        <details class="card" open><summary>Landmarken <span id="rg-mark-count" class="muted small"></span></summary><ul id="rg-marks" class="list lm-list"></ul></details>
+      </div>
     </section>
 
     <section id="tab-landmarks" class="tab">
@@ -645,6 +665,7 @@
 <script src="/static/orthotiles.js"></script>
 <script type="module" src="/static/route3d.js"></script>
 <script src="/static/landmarks.js"></script>
+<script src="/static/region.js"></script>
 <script type="module" src="/static/viewer.js"></script>
 <script type="module" src="/static/fotobau.js"></script>
 <script type="module" src="/static/autobau.js"></script>

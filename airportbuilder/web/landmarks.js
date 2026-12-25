@@ -19,14 +19,16 @@ function frameBox() {
   return { bbox: [se.lat, nw.lng, nw.lat, se.lng], km: Math.max(map.distance([mid, nw.lng], [mid, se.lng]), map.distance(nw, [se.lat, nw.lng])) / 1000 };
 }
 function showFrame() {
-  const on = lmTab() && !LM.picking;
+  const region = $("#tab-region").classList.contains("active"), on = (lmTab() || region) && !LM.picking;
   lmFrame.classList.toggle("hidden", !on);
   if (!on) return;
   const f = frameBox(), big = f.km > LM_MAX_KM, km = `${f.km < 10 ? lmNum(f.km) : Math.round(f.km)} × ${f.km < 10 ? lmNum(f.km) : Math.round(f.km)} km`;
   lmFrame.classList.toggle("big", big);
   lmFrame.firstChild.textContent = big ? "Bitte näher heranzoomen" : km;
-  $("#lm-size").textContent = km;
-  $("#lm-scan").disabled = big;
+  $("#lm-size").textContent = $("#rg-size").textContent = km;
+  $("#lm-scan").disabled = $("#rg-scan").disabled = big;
+  $("#rg-where").textContent = big ? `Der Bereich ist zu groß, höchstens ${LM_MAX_KM} km. Bitte näher heranzoomen.`
+    : "Geprüft wird alles im Rahmen auf der Karte: Orthos, Landmarken und Airports. Mit Zoom und Verschieben der Karte legst du ihn fest.";
   $("#lm-where").textContent = big ? `Der Bereich ist zu groß, höchstens ${LM_MAX_KM} km. Bitte näher heranzoomen.`
     : f.km > 150 ? "Bei dieser Größe werden nur sehr hohe oder bekannte Bauwerke gesucht. Näher heranzoomen bringt mehr Vorschläge."
       : "Der Rahmen auf der Karte zeigt den Bereich. Mit Zoom und Verschieben der Karte legst du ihn fest.";
@@ -34,14 +36,17 @@ function showFrame() {
 map.on("move zoom resize", showFrame);
 
 // ------------------------------------------------------------------ Suche
-async function lmScan(body, title, change = "") {
-  const d = await withBusy("Landmarken und vorhandene Szenerie werden geprüft. Das kann eine Minute dauern …", () => api("/api/landmarks_scan", body));
-  if (!d) return;
+function lmTake(d, title, change = "") {
   LM.items = d.items; LM.title = title; LM.change = change || "";
   LM.on = new Set(d.items.filter((x) => x.status === "fehlt" || x.status === "einfach").map((x) => x.id));
   LM.notes = [d.note, d.more ? `${d.more} weniger auffällige Bauwerke sind nicht aufgeführt. Näher heranzoomen zeigt sie.` : ""].filter(Boolean);
-  if (!lmTab()) $$(".tabs button").find((b) => b.dataset.tab === "landmarks").click();
   LM.scanned = true;
+}
+async function lmScan(body, title, change = "") {
+  const d = await withBusy("Landmarken und vorhandene Szenerie werden geprüft. Das kann eine Minute dauern …", () => api("/api/landmarks_scan", body));
+  if (!d) return;
+  lmTake(d, title, change);
+  if (!lmTab()) $$(".tabs button").find((b) => b.dataset.tab === "landmarks").click();
   lmDraw();
   if (!body.bbox && d.items.length) map.fitBounds(L.latLngBounds(d.items.map((x) => [x.lat, x.lon])).pad(0.1));
   $("#lm-step2").scrollIntoView({ block: "start", behavior: "smooth" });
