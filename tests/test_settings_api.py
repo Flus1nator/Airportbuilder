@@ -87,6 +87,14 @@ def test_wrong_folder_keeps_the_valid_one(st, xplane, tmp_path, extra):  # noqa:
     assert settings.settings_path().read_bytes() == stored
 
 
+def test_unplugged_folder_does_not_block_other_settings(st, tmp_path):
+    gone = str(tmp_path / "abgezogen")
+    st.settings["xplane_root"] = gone           # war beim Speichern gültig, das Laufwerk fehlt gerade
+    d = server.api_settings(st, {"xplane_root": gone, "margin_m": 250})
+    assert not d["xplane_ok"] and settings.load_settings()["margin_m"] == 250
+    assert settings.load_settings()["xplane_root"] == gone
+
+
 def test_empty_folder_stays_allowed(st):
     d = server.api_settings(st, {"xplane_root": "", "margin_m": 250})
     assert not d["xplane_ok"] and settings.load_settings()["xplane_root"] == ""

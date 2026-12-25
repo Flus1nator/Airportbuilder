@@ -207,7 +207,7 @@ def api_settings(st: AppState, body: dict) -> dict:
         if k in body:
             new[k] = body[k]
     root = body.get("xplane_root")
-    if root and not is_xplane_root(root):
+    if root and root != st.settings.get("xplane_root") and not is_xplane_root(root):
         raise ValueError("Das ist kein X-Plane-12-Ordner. Der bisherige Ordner bleibt eingestellt.")
     changes.check_folders(new)
     st.settings.update(new)
