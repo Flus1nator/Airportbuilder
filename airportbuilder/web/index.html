@@ -22,7 +22,7 @@
     <span id="dirty" class="muted"></span>
     <button id="btn-3d" class="btn" title="So sieht X-Plane das Projekt: Facades, Objekte und importierte Modelle in 3D">3D-Vorschau</button>
     <button id="btn-save" class="btn">Speichern</button>
-    <button id="btn-build" class="btn accent">Szenerie bauen</button>
+    <button id="btn-build" class="btn accent" title="Erzeugt die Szenerie. In X-Plane kommt sie erst mit dem Import.">Szenerie erzeugen</button>
     <button id="btn-quit" class="btn hidden" title="Airportbuilder beenden">Beenden</button>
   </div>
 </header>
@@ -53,6 +53,7 @@
       <button data-tab="import">Import</button>
       <button data-tab="route">Route &amp; Orthos</button>
       <button data-tab="landmarks">Landmarken</button>
+      <button data-tab="changes">Änderungen <span id="ch-badge" class="badge hidden" title="Erzeugt, aber noch nicht importiert"></span></button>
       <button data-tab="sceneries">Szenerien <span id="scn-badge" class="badge hidden"></span></button>
       <button data-tab="settings" title="Einstellungen">⚙ Einstellungen</button>
     </nav>
@@ -69,7 +70,7 @@
         </div>
       </div>
       <div id="extra-card" class="card hidden">
-        <div class="card-title">Beim Bauen zusätzlich</div>
+        <div class="card-title">Beim Erzeugen zusätzlich</div>
         <label class="check" title="Wie bei Ortho4XP: Straßen, Wälder und Autogen der X-Plane-Standardszenerie als eigenes Paket über den Orthos"><input id="opt-overlays" type="checkbox"> Overlays für die Kachel des Airports erzeugen</label>
         <button id="btn-airport-ortho" class="btn">Orthos rund um den Airport …</button>
       </div>
@@ -229,23 +230,51 @@
     <section id="tab-route" class="tab">
       <div class="card">
         <div class="card-title"><span id="rt-title">Flugroute</span><span id="rt-length" class="pill hidden"></span></div>
-        <div id="rt-info" class="muted small">Unterstützt werden Pläne aus X-Plane (.fms), Little Navmap (.lnmpln), GPX, KML und MSFS (.pln).</div>
+        <form id="rt-find" class="rt-find">
+          <input id="rt-from" maxlength="7" placeholder="Start, z. B. LEPA" aria-label="Start (ICAO)" autocomplete="off" spellcheck="false">
+          <input id="rt-to" maxlength="7" placeholder="Ziel, z. B. LEIB" aria-label="Ziel (ICAO)" autocomplete="off" spellcheck="false">
+          <button type="submit" class="btn primary">Planen</button>
+        </form>
         <div class="row wrap">
-          <button id="rt-open" class="btn primary grow">Route öffnen …</button>
-          <button id="rt-draw" class="btn" title="Wegpunkte auf der Karte anklicken, Doppelklick beendet">Einzeichnen</button>
+          <button id="rt-draw" class="btn grow">Einzeichnen</button>
+          <button id="rt-open" class="btn grow" title=".fms, .lnmpln, .gpx, .kml, .pln">Datei öffnen …</button>
+          <button id="rt-sb" class="btn grow" aria-expanded="false">SimBrief</button>
           <input id="rt-file" type="file" accept=".fms,.lnmpln,.gpx,.kml,.pln" class="hidden">
         </div>
-        <div id="rt-options" class="hidden">
-          <div class="rt-rules" role="group" aria-label="Flugregeln">
-            <button type="button" class="btn" data-rules="vfr">VFR</button><button type="button" class="btn" data-rules="ifr">IFR</button>
-          </div>
-          <div id="rt-rules-note" class="muted small"></div>
-          <div class="grid2">
-            <label>Reiseflughöhe (ft) <input id="rt-alt" type="number" min="500" max="60000" step="500" value="5000"></label>
-            <label title="So weit links und rechts der Route gilt die volle Detailstufe. Mit jeder Verdopplung des Abstands sinkt sie um eins.">Breite je Seite (km) <input id="rt-width" type="number" min="0.5" max="15" step="0.5" value="3"></label>
-          </div>
-          <button id="rt-plan" class="btn primary wide">Route prüfen</button>
+        <div id="rt-sb-box" class="rt-sub hidden">
+          <label for="rt-sb-user">SimBrief-Benutzername oder Pilot-ID</label>
+          <div class="row wrap"><input id="rt-sb-user" type="text" class="grow" spellcheck="false" autocomplete="off">
+            <button id="rt-sb-load" class="btn primary">Letzten Plan laden</button></div>
+          <button id="rt-sb-plan" class="btn wide" title="Öffnet SimBrief im Browser mit Start, Ziel und Höhe. Danach hier den Plan laden.">In SimBrief planen ↗</button>
         </div>
+        <div class="rt-rules" role="group" aria-label="Flugregeln">
+          <button type="button" class="btn" data-rules="vfr">VFR</button><button type="button" class="btn" data-rules="ifr">IFR</button>
+        </div>
+        <label id="rt-alt-row">Reiseflughöhe (ft) <input id="rt-alt" type="number" min="500" max="60000" step="500" value="5000"></label>
+        <div id="rt-info" class="muted small"></div>
+        <div id="rt-edit" class="hidden">
+          <div class="muted small">Punkte ziehen zum Verschieben, anklicken zum Löschen. Auf ＋ klicken fügt einen Punkt ein. Rechtsklick auf einen Punkt bietet Zielflugplätze an.</div>
+          <div class="row wrap">
+            <button id="rt-opt" class="btn grow">Route optimieren</button>
+            <button id="rt-undo" class="btn" disabled>Rückgängig</button>
+            <button id="rt-clear" class="btn danger">Verwerfen</button>
+          </div>
+          <div class="row wrap">
+            <select id="rt-format" class="grow" aria-label="Exportformat">
+              <option value="fms">X-Plane FMS und GPS (.fms)</option><option value="lnmpln">Little Navmap (.lnmpln)</option>
+              <option value="pln">MSFS und FSX (.pln)</option><option value="fpl">Garmin, ForeFlight (.fpl)</option>
+              <option value="gpx">GPX (.gpx)</option><option value="kml">Google Earth (.kml)</option></select>
+            <button id="rt-export" class="btn">Exportieren</button>
+          </div>
+          <button id="rt-fms" class="btn wide" title="Speichert die Route in „Output/FMS plans“. Im Simulator lässt sie sich dann im FMS oder GPS laden.">In das FMS von X-Plane laden</button>
+        </div>
+      </div>
+      <div id="rt-options" class="card hidden">
+        <div class="card-title">Szenerie entlang der Route</div>
+        <div id="rt-quality" class="rt-quality" role="radiogroup" aria-label="Qualitätsstufe"></div>
+        <div id="rt-rules-note" class="muted small"></div>
+        <label id="rt-width-row" title="So weit links und rechts der Route gilt die volle Detailstufe. Mit jeder Verdopplung des Abstands sinkt sie um eins.">Breite je Seite (km) <input id="rt-width" type="number" min="0.5" max="15" step="0.5" value="3"></label>
+        <button id="rt-plan" class="btn primary wide">Route prüfen</button>
       </div>
       <div id="rt-result" class="hidden">
         <div class="card">
@@ -267,10 +296,29 @@
           <div class="card-title">Erzeugen</div>
           <div id="rt-size" class="small"></div>
           <label class="check"><input id="rt-overlays" type="checkbox" checked> Overlays mit erzeugen (Straßen, Wälder, Autogen)</label>
-          <button id="rt-build" class="btn accent wide">Orthos erzeugen und in X-Plane einbinden</button>
+          <label class="check"><input id="rt-landmarks" type="checkbox" checked> Danach Landmarken entlang der Route suchen</label>
+          <button id="rt-build" class="btn accent wide">Orthos erzeugen</button>
           <div id="rt-progress" class="hidden"><div class="ab-bar"><div></div></div>
             <div class="row"><span id="rt-step" class="muted small grow"></span><button id="rt-cancel" class="btn tiny">Abbrechen</button></div></div>
           <div id="rt-note" class="small"></div>
+          <button id="rt-import" class="btn primary wide hidden">In X-Plane importieren</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Orthos in X-Plane und im Backup</div>
+        <label class="check"><input id="ot-show" type="checkbox" checked> Kacheln auf der Karte zeigen</label>
+        <div class="ot-legend small"><span><i class="ot-on"></i>aktiv</span><span><i class="ot-off"></i>inaktiv oder im Backup</span>
+          <span><i class="ot-own"></i>mit Airportbuilder erzeugt</span><span><i class="ot-ext"></i>bereits vorhanden</span></div>
+        <div id="ot-hint" class="muted small">Zum Auswählen eine Kachel auf der Karte anklicken.</div>
+        <ul id="ot-list" class="rt-tiles"></ul>
+        <div id="ot-update" class="hidden">
+          <div class="grid2">
+            <label>Neue Detailstufe <select id="ot-zl"><option>18</option><option>17</option><option>16</option><option>15</option><option>14</option></select></label>
+            <label>Bereich <select id="ot-area"><option value="fine">bisher feinste Flächen</option><option value="all">ganze Kachel</option></select></label>
+          </div>
+          <button id="ot-plan" class="btn primary wide">Aktualisierung prüfen</button>
+          <button id="ot-lm" class="btn wide">Auf Landmarken prüfen</button>
+          <div id="ot-lm-info" class="small"></div>
         </div>
       </div>
     </section>
@@ -292,23 +340,37 @@
 
     <section id="tab-landmarks" class="tab">
       <div class="card">
-        <p class="muted small">Wahrzeichen als 3D-Modelle für X-Plane. Sie kommen in ein eigenes Paket in „Custom Scenery“.
-          Andere Pakete bleiben unverändert, Ersatzformen an derselben Stelle werden ausgeblendet.</p>
+        <div class="card-title">1. Bereich überprüfen <span id="lm-size" class="pill"></span></div>
+        <p id="lm-where" class="muted small">Der Rahmen auf der Karte zeigt den Bereich. Mit Zoom und Verschieben der Karte legst du ihn fest.</p>
         <div class="row wrap">
-          <button id="lm-build" class="btn accent grow">Landmarken bauen</button>
-          <button id="lm-unbuild" class="btn danger hidden" title="Das Paket aus „Custom Scenery“ löschen, die Auswahl bleibt">Paket entfernen</button>
-        </div>
-        <div class="row wrap">
-          <button id="lm-check" class="btn" title="Liest die eingeschalteten Pakete und zeigt, was an diesen Stellen schon steht">Szenerie prüfen</button>
+          <button id="lm-scan" class="btn primary grow">Bereich überprüfen</button>
           <button id="lm-add" class="btn" title="Ein beliebiges Gebäude auf der Karte anklicken und aus OpenStreetMap-Daten erzeugen">＋ Weiteres Gebäude</button>
         </div>
-        <div id="lm-pack" class="muted small"></div>
       </div>
       <div id="lm-found" class="card hidden">
         <div class="card-title">Gebäude an dieser Stelle <button id="lm-found-close" class="btn tiny">Schließen</button></div>
         <ul id="lm-found-list" class="list lm-list"></ul>
       </div>
-      <div id="lm-groups"></div>
+      <div id="lm-step2" class="card hidden">
+        <div class="card-title">2. Vorschläge auswählen <span id="lm-count" class="muted small"></span></div>
+        <div id="lm-notes" class="small"></div>
+        <div id="lm-groups"></div>
+        <button id="lm-build" class="btn accent wide">Landmarken erzeugen</button>
+      </div>
+      <div id="lm-step3"></div>
+    </section>
+
+    <section id="tab-changes" class="tab">
+      <div class="card">
+        <div class="card-title">Reihenfolge der Szenerien</div>
+        <div id="si-info" class="muted small">Prüft die scenery_packs.ini auf falsche Reihenfolge, doppelte und fehlende Pakete.</div>
+        <button id="si-check" class="btn wide">Szenerie-Check starten</button>
+        <ul id="si-list" class="rt-tiles"></ul>
+        <button id="si-fix" class="btn primary wide hidden">Korrektur übernehmen</button>
+      </div>
+      <p id="ch-empty" class="muted small hidden">Hier steht später alles, was der Airportbuilder erzeugt und in X-Plane geändert hat.</p>
+      <div id="ch-list"></div>
+      <div id="ch-foot" class="muted small"></div>
     </section>
 
     <section id="tab-settings" class="tab">
@@ -323,9 +385,17 @@
         <label for="set-library">Ordner der eigenen Bibliothek (leer = Standardordner)</label>
         <div class="turn"><input id="set-library" type="text" spellcheck="false">
           <button type="button" class="btn browse hidden" data-for="set-library">Durchsuchen …</button></div>
-        <label for="set-ortho">Ordner für neue Orthos und Overlays (leer = Custom Scenery)</label>
+        <label for="set-ortho">Ordner für importierte Orthos und Overlays (leer = Custom Scenery)</label>
         <div class="turn"><input id="set-ortho" type="text" spellcheck="false">
           <button type="button" class="btn browse hidden" data-for="set-ortho">Durchsuchen …</button></div>
+        <label for="set-work">Arbeitsordner für Erzeugtes vor dem Import (leer = „Output/Airportbuilder“ in X-Plane)</label>
+        <div class="turn"><input id="set-work" type="text" spellcheck="false">
+          <button type="button" class="btn browse hidden" data-for="set-work">Durchsuchen …</button></div>
+        <label for="set-backup">Backup-Verzeichnis</label>
+        <div class="turn"><input id="set-backup" type="text" spellcheck="false" placeholder="z. B. E:\X-Plane-Backup">
+          <button type="button" class="btn browse hidden" data-for="set-backup">Durchsuchen …</button></div>
+        <label class="check"><input id="set-backup-on" type="checkbox"> Backup beim Rückgängigmachen verwenden</label>
+        <div id="set-backup-note" class="muted small"></div>
         <div id="tools-status" class="muted small"></div>
         <label>Suchrand um den Airport (m) <input id="set-margin" type="number" min="0" max="3000" step="50"></label>
         <label class="check"><input id="set-nrw" type="checkbox"> Amtliche Gebäudedaten NRW (LoD2) nutzen</label>
@@ -356,6 +426,8 @@
   <button id="log-toggle" class="btn tiny">Protokoll</button>
   <pre id="log" class="log hidden"></pre>
 </footer>
+
+<dialog id="ask" class="ask"><h2 id="ask-title"></h2><div id="ask-text"></div><div id="ask-buttons" class="row wrap"></div></dialog>
 
 <div id="viewer" class="viewer hidden">
   <div class="viewer-bar">
@@ -568,7 +640,9 @@
 <script src="/static/texedit.js"></script>
 <script src="/static/replace.js"></script>
 <script src="/static/xpimport.js"></script>
+<script src="/static/changes.js"></script>
 <script src="/static/route.js"></script>
+<script src="/static/orthotiles.js"></script>
 <script type="module" src="/static/route3d.js"></script>
 <script src="/static/landmarks.js"></script>
 <script type="module" src="/static/viewer.js"></script>

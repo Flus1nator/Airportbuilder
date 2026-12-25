@@ -32,7 +32,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import changes, changes_api, ortho_api, ortho_tiles
+from . import changes, changes_api, ortho_api, ortho_tiles, route_api
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -617,7 +617,7 @@ POST_ROUTES = {
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
     **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES, **ortho_api.ROUTES,
-    **LANDMARK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES,
+    **LANDMARK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES, **route_api.ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,

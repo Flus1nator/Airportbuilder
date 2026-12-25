@@ -297,3 +297,124 @@ def test_tasks_run_one_after_the_other(xp):  # noqa: F811
     while not st.task.finished:
         time.sleep(0.01)
     assert json.loads(json.dumps(changes_api.api_status(st, {})))["error"] == "geht nicht"
+
+
+# ------------------------------------------------------------------ Routenplaner
+
+FIX = """I
+1200 Version - data cycle 2406, build 20251002, metadata FixXP1200
+
+ 50.200000000    7.500000000  AAAAA ENRT ED 1 A
+ 50.200000000    8.500000000  BBBBB ENRT ED 1 B
+ 50.900000000    8.500000000  CCCCC ENRT ED 1 C
+ 99
+"""
+NAV = """I
+1200 Version - data cycle 2406
+
+ 3  50.200000000    9.500000000     1191    11630   130     -0.000  VVV ENRT ED TEST VOR/DME
+ 99
+"""
+AWY = """I
+1100 Version - data cycle 2406
+
+AAAAA ED 11 BBBBB ED 11 N 1  95 245 L1-L2
+BBBBB ED 11   VVV ED  3 F 1  95 245 L1
+AAAAA ED 11 CCCCC ED 11 N 2 245 660 U9
+ 99
+"""
+
+
+@pytest.fixture
+def nav(root):
+    d = root / "Resources" / "default data"
+    d.mkdir(parents=True)
+    for n, t in (("fix", FIX), ("nav", NAV), ("awy", AWY)):
+        (d / f"earth_{n}.dat").write_text(t)
+    return root
+
+
+def wp(lat, lon, name="", airport=False):
+    from airportbuilder.route import Waypoint
+    return Waypoint(lat, lon, name, None, airport)
+
+
+def test_route_follows_airways_of_the_right_level_and_direction(nav):
+    from airportbuilder import navdata
+    a, b = wp(50.2, 7.3, "EDAA", True), wp(50.2, 9.7, "EDBB", True)
+    r = navdata.find(nav, a, b, 12000, False)
+    assert [(p.name, p.via, p.kind) for p in r.points[1:-1]] == [("AAAAA", "DCT", "fix"), ("BBBBB", "L1", "fix"), ("VVV", "L1", "vor")]
+    assert "2406" in r.notes[-1]
+    back = navdata.airway_route(navdata.load(nav), b, a, 12000)              # Einbahnstraße
+    assert "VVV" not in [p.name for p in back or []]
+    assert navdata.find(nav, a, b, 3000, True).points == [a, b]
+    custom = nav / "Custom Data"
+    custom.mkdir()
+    (custom / "earth_awy.dat").write_text("I\n1100 Version\n\n 99\n")       # eigene Daten gehen vor
+    assert not any(p.via.startswith("L") for p in navdata.find(nav, a, b, 12000, False).points)
+
+
+def test_shortest_order_keeps_the_ends():
+    from airportbuilder.navdata import shorten
+    from airportbuilder.route import Route
+    ring = [wp(39, 2, "A"), wp(39, 3, "B"), wp(40, 3, "C"), wp(40, 2, "D"), wp(39, 2, "A")]
+    mixed = [ring[0], ring[2], ring[1], ring[3], ring[4]]
+    best = shorten(mixed)
+    assert Route(best).length_m() == pytest.approx(Route(ring).length_m()) and best[0].name == best[-1].name == "A"
+
+
+@pytest.mark.parametrize("fmt", ["fms", "pln", "lnmpln", "gpx", "kml"])
+def test_exported_routes_can_be_read_again(fmt):
+    from airportbuilder import route_export
+    from airportbuilder.route import Route, Waypoint, parse_route
+    r = Route([wp(39.55, 2.73, "LEPA", True), Waypoint(-39.9, -3.1, "Cap <&> Süd", 1500), Waypoint(39.8, 3.0, "VVV", None, False, "vor", "L1"),
+               wp(39.55, 2.73, "LEPA", True)], cruise_ft=2500, vfr=True)
+    back = parse_route(f"x.{fmt}", route_export.write(r, fmt, "LEPALEPA01"))
+    assert [(p.lat, p.lon) for p in back.points] == [pytest.approx((p.lat, p.lon), abs=1e-5) for p in r.points]
+    if fmt in ("fms", "pln", "lnmpln"):
+        assert [p.airport for p in back.points] == [True, False, False, True] and back.points[0].name == "LEPA"
+    if fmt in ("pln", "lnmpln"):
+        assert back.vfr is True and back.cruise_ft == 2500
+
+
+def test_fms_file_matches_the_xplane_format():
+    from airportbuilder import route_export
+    from airportbuilder.route import Route, Waypoint
+    t = route_export.to_fms(Route([wp(50, 7, "EDAA", True), Waypoint(50.5, 7.25, "Schloss"), Waypoint(51, 8, "BAM", 4000, False, "vor", "L1"),
+                                   wp(51, 9, "EDBB", True)], cruise_ft=3000), "X", "2406").splitlines()
+    assert t[:6] == ["I", "1100 Version", "CYCLE 2406", "ADEP EDAA", "ADES EDBB", "NUMENR 4"]
+    assert t[6:] == ["1 EDAA ADEP 0.000000 50.000000 7.000000", "28 +50.500_+007.250 DRCT 3000.000000 50.500000 7.250000",
+                     "3 BAM L1 4000.000000 51.000000 8.000000", "1 EDBB ADES 0.000000 51.000000 9.000000"]
+
+
+def test_names_are_numbered_and_the_plan_can_be_undone(xp):  # noqa: F811
+    from airportbuilder import route_api
+    st = _state(xp)
+    st.task = None
+    r = {"points": [{"lat": 50.86, "lon": 7.14, "name": "EDXX", "airport": True}, {"lat": 50.9, "lon": 7.3, "name": "P"},
+                    {"lat": 50.861, "lon": 7.141, "name": "Ende"}]}
+    names = [route_api.api_save_fms(st, {"route": r})["name"] for _ in range(2)]
+    assert names == ["EDXXEDXX01", "EDXXEDXX02"]
+    f = xp / "Output" / "FMS plans" / "EDXXEDXX01.fms"
+    assert f.is_file()
+    c = next(c for c in changes.all_changes() if c["title"].startswith("Flugplan EDXXEDXX01"))
+    text = f.read_text()
+    f.write_text(text + "x")
+    with pytest.raises(ValueError, match="seither geändert"):
+        changes.undo_groups(c, ["flightplan"], "delete", {}, xp, lambda m: None)
+    f.write_text(text)
+    changes.undo_groups(c, ["flightplan"], "delete", {}, xp, lambda m: None)
+    assert not f.exists() and (f.parent / "EDXXEDXX02.fms").is_file()
+    near = route_api.api_nearest(st, {"lat": 50.9, "lon": 7.2})["airports"]
+    assert near[0]["icao"] == "EDXX" and len(near) <= 3
+
+
+def test_simbrief_plan():
+    from airportbuilder.route_api import parse_simbrief
+    fix = lambda i, t, via, lat: {"ident": i, "type": t, "via_airway": via, "pos_lat": str(lat), "pos_long": "8.0", "altitude_feet": "31000"}  # noqa: E731
+    r = parse_simbrief({"origin": {"icao_code": "EDDF", "pos_lat": "50.03", "pos_long": "8.57", "elevation": "364"},
+                        "destination": {"icao_code": "LSZH", "pos_lat": "47.46", "pos_long": "8.55", "elevation": "1416"},
+                        "general": {"initial_altitude": "31000"},
+                        "navlog": {"fix": [fix("ANEKI", "wpt", "ANEK1L", 49.3), fix("TOC", "ltlg", "Y163", 49.1), fix("NATOR", "wpt", "Y163", 48.5),
+                                           fix("LSZH", "apt", "DCT", 47.46)]}})
+    assert [(p.name, p.via) for p in r.points] == [("EDDF", ""), ("ANEKI", "DCT"), ("NATOR", "Y163"), ("LSZH", "")] and r.cruise_ft == 31000

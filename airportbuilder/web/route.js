@@ -11,47 +11,190 @@ const gb = (mb) => (mb >= 1000 ? `${(mb / 1000).toLocaleString("de", { maximumFr
 const minutes = (s) => (s < 90 ? "etwa 1 Minute" : s < 5400 ? `etwa ${Math.round(s / 60)} Minuten` : `etwa ${(s / 3600).toLocaleString("de", { maximumFractionDigits: 1 })} Stunden`);
 
 // ------------------------------------------------------------------ Route
-function setRoute(r) {
-  RT.route = r; RT.renew.clear();
+const isRound = () => { const p = RT.route?.points; return !!p && p.length > 2 && p[0].lat === p[p.length - 1].lat && p[0].lon === p[p.length - 1].lon; };
+const isSingle = () => RT.route?.points.length === 1;
+const nmOf = (pts) => pts.slice(1).reduce((s, p, i) => s + map.distance([pts[i].lat, pts[i].lon], [p.lat, p.lon]), 0) / 1852;
+const nmText = (v) => v.toLocaleString("de", { maximumFractionDigits: v < 100 ? 1 : 0 });
+
+function setRoute(r, keepView) {
+  RT.route = r; RT.renew.clear(); RT.undo = [];
   clearPlan();
-  const single = r.points.length === 1;
-  $("#rt-title").textContent = r.name || "Flugroute";
-  $("#rt-options").classList.remove("hidden");
-  const nm = r.points.slice(1).reduce((s, p, i) => s + map.distance([r.points[i].lat, r.points[i].lon], [p.lat, p.lon]), 0) / 1852;
-  $("#rt-length").textContent = `${Math.round(nm)} NM`;
-  $("#rt-length").classList.toggle("hidden", single);
-  const ends = [r.points[0], r.points[r.points.length - 1]].map((p) => p.name || "?");
-  $("#rt-info").textContent = single ? "Orthos im Umkreis von 5 km in höchster Stufe, nach außen gröber."
-    : [`${ends[0]} nach ${ends[1]}, ${r.points.length} Wegpunkte.`, ...(r.notes || [])].join(" ");
   if (r.cruise_ft) $("#rt-alt").value = Math.round(r.cruise_ft);
-  setRules(r.vfr === false ? "ifr" : r.vfr || single || !(r.cruise_ft > 9500) ? "vfr" : "ifr");
-  for (const el of [$(".rt-rules"), $("#rt-rules-note"), $("#rt-alt").closest(".grid2")]) el.classList.toggle("hidden", single);
-  drawRoute();
-  map.fitBounds(single ? L.latLng(r.points[0]).toBounds(16000) : RT.group.getBounds(), { padding: [40, 40] });
+  setRules(r.vfr === false ? "ifr" : r.vfr || isSingle() || !(r.cruise_ft > 9500) ? "vfr" : "ifr");
+  showRoute();
+  if (!keepView) map.fitBounds(isSingle() ? L.latLng(r.points[0]).toBounds(16000) : RT.group.getBounds(), { padding: [50, 50] });
+  if (!isSingle()) rename();
 }
+function showRoute() {
+  const r = RT.route, single = isSingle();
+  $("#rt-options").classList.toggle("hidden", !r);
+  $("#rt-edit").classList.toggle("hidden", !r || single);
+  $("#rt-width-row").classList.toggle("hidden", single);
+  $("#rt-length").classList.toggle("hidden", !r || single);
+  $("#rt-undo").disabled = !RT.undo.length;
+  if (!r) { $("#rt-title").textContent = "Flugroute"; $("#rt-info").textContent = ""; drawRoute(); return; }
+  $("#rt-title").textContent = r.name || "Flugroute";
+  $("#rt-length").textContent = `${nmText(nmOf(r.points))} NM`;
+  const ends = [r.points[0], r.points[r.points.length - 1]].map((p) => p.name || "?");
+  $("#rt-info").textContent = single ? "Orthos im Umkreis von 5 km, nach außen gröber."
+    : [isRound() ? `Rundkurs ab ${ends[0]}, ${r.points.length - 1} Punkte.` : `${ends[0]} nach ${ends[1]}, ${r.points.length} Punkte.`, ...(r.notes || [])].join(" ");
+  if (!single) { $("#rt-from").value = r.points[0].airport ? r.points[0].name : ""; $("#rt-to").value = r.points[r.points.length - 1].airport ? r.points[r.points.length - 1].name : ""; }
+  drawRoute();
+}
+// Änderung an den Punkten: merken, neu zeichnen, Plan verwerfen
+function editRoute(points, notes = []) {
+  RT.undo.push(RT.route);
+  RT.route = { ...RT.route, points, notes };
+  clearPlan(); map.closePopup(); showRoute(); rename();
+}
+async function rename() {
+  const r = RT.route;
+  try {
+    const { name } = await api("/api/route/name", { route: r });
+    if (RT.route === r) { r.name = name; $("#rt-title").textContent = name; }
+  } catch (_) { /* ohne Namen geht es auch */ }
+}
+$("#rt-undo").addEventListener("click", () => { RT.route = RT.undo.pop(); clearPlan(); map.closePopup(); showRoute(); });
+$("#rt-clear").addEventListener("click", () => { RT.route = null; RT.undo = []; clearPlan(); map.closePopup(); showRoute(); });
+
+const dot = (cls, text = "") => L.divIcon({ className: `rt-dot ${cls}`, iconSize: [16, 16], html: text });
 function drawRoute() {
   RT.group.clearLayers();
   if (!RT.route) return;
-  const pts = RT.route.points;
-  const ll = pts.map((p) => [p.lat, p.lon]);
-  if (ll.length > 1) {
-    L.polyline(ll, { color: "#10131a", weight: 7, opacity: .7, interactive: false }).addTo(RT.group);
-    L.polyline(ll, { color: "#ff4fd8", weight: 3, interactive: false }).addTo(RT.group);
+  const pts = RT.route.points, ll = pts.map((p) => [p.lat, p.lon]), round = isRound(), n = pts.length;
+  if (n > 1) {
+    RT.line = [L.polyline(ll, { color: "#10131a", weight: 7, opacity: .7, interactive: false }), L.polyline(ll, { color: "#ff4fd8", weight: 3, interactive: false })];
+    RT.line.forEach((l) => l.addTo(RT.group));
   }
+  const live = (i, pos) => {                     // Linie beim Ziehen mitführen
+    const q = ll.slice(); q[i] = [pos.lat, pos.lng];
+    if (round && i === 0) q[n - 1] = q[0];
+    RT.line?.forEach((l) => l.setLatLngs(q));
+  };
   pts.forEach((p, i) => {
-    if (i && i === pts.length - 1 && p.lat === pts[0].lat && p.lon === pts[0].lon) return;
-    L.circleMarker([p.lat, p.lon], { radius: p.airport ? 6 : 4, color: "#10131a", weight: 2, fillColor: p.airport ? "#fff" : "#ff4fd8", fillOpacity: 1 })
-      .bindTooltip(esc(p.name || `Punkt ${i + 1}`), { permanent: p.airport, direction: "right", offset: [6, 0], className: "rt-wp" }).addTo(RT.group);
+    if (round && i === n - 1) return;
+    const m = L.marker([p.lat, p.lon], { draggable: n > 1, icon: dot(p.airport ? "ap" : ""), zIndexOffset: 500, autoPan: true })
+      .bindTooltip(esc(p.name || `Punkt ${i + 1}`), { permanent: p.airport, direction: "right", offset: [8, 0], className: "rt-wp" });
+    m.on("drag", (e) => live(i, e.latlng));
+    m.on("dragend", () => {
+      const at = m.getLatLng(), q = pts.slice();
+      q[i] = { lat: at.lat, lon: at.lng, name: p.airport || p.kind ? "" : p.name, alt_ft: null, airport: false, kind: "", via: "" };
+      if (round && i === 0) q[n - 1] = { ...q[0] };
+      if (q[i + 1]) q[i + 1] = { ...q[i + 1], via: "" };
+      editRoute(q);
+    });
+    if (n > 1) {
+      m.on("click", () => pointPopup(i));
+      m.on("contextmenu", (e) => { L.DomEvent.stop(e); airportPopup(i); });
+    }
+    m.addTo(RT.group);
+  });
+  for (let i = 0; i + 1 < n; i++) {               // Griffe zum Einfügen
+    const a = map.project(ll[i]), b = map.project(ll[i + 1]);
+    if (a.distanceTo(b) < 46) continue;
+    const mid = map.unproject(a.add(b).divideBy(2));
+    const m = L.marker(mid, { draggable: true, icon: dot("mid", "+"), title: "Punkt einfügen: anklicken oder ziehen" });
+    const insert = (at) => { const q = pts.slice(); q.splice(i + 1, 0, { lat: at.lat, lon: at.lng, name: "", airport: false }); if (q[i + 2]) q[i + 2] = { ...q[i + 2], via: "" }; editRoute(q); };
+    m.on("drag", (e) => { const q = ll.slice(); q.splice(i + 1, 0, [e.latlng.lat, e.latlng.lng]); RT.line.forEach((l) => l.setLatLngs(q)); });
+    m.on("dragend", () => insert(m.getLatLng()));
+    m.on("click", () => insert(mid));
+    m.addTo(RT.group);
+  }
+}
+map.on("zoomend", () => { if (RT.route && !RT.drawing) drawRoute(); });
+
+function pointPopup(i) {
+  const pts = RT.route.points, p = pts[i], few = pts.length - (isRound() ? 1 : 0) <= 2;
+  const el = L.DomUtil.create("div", "rt-pop");
+  el.innerHTML = `<b>${esc(p.name || `Punkt ${i + 1}`)}</b><div class="muted small">${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}${p.via && p.via !== "DCT" ? `, über ${esc(p.via)}` : ""}</div>
+    <div class="row"><button class="btn tiny" data-a="ap">Zielflugplatz …</button><button class="btn tiny danger" data-a="del"${few ? " disabled" : ""}>Punkt löschen</button></div>`;
+  el.addEventListener("click", (e) => {
+    if (e.target.dataset.a === "ap") airportPopup(i);
+    if (e.target.dataset.a === "del") {
+      const round = isRound(), q = pts.filter((_, k) => k !== i);
+      if (round && i === 0) q[q.length - 1] = { ...q[0] };
+      editRoute(q);
+    }
+  });
+  L.popup({ offset: [0, -4] }).setLatLng([p.lat, p.lon]).setContent(el).openOn(map);
+}
+// Die drei nächsten Flugplätze als Ziel. Beim Zeichnen beendet die Wahl die Route.
+async function airportPopup(i, draw) {
+  const pts = draw ? RT.draft : RT.route.points, p = pts[i];
+  const el = L.DomUtil.create("div", "rt-pop");
+  el.innerHTML = '<b>Route hier beenden</b><div class="muted small">Flugplätze werden gesucht …</div>';
+  const pop = L.popup({ offset: [0, -4], minWidth: 230 }).setLatLng([p.lat, p.lon]).setContent(el).openOn(map);
+  let d;
+  try { d = await api("/api/route/nearest", { lat: p.lat, lon: p.lon }); } catch (e) { el.lastChild.textContent = e.message; return; }
+  el.innerHTML = '<b>Route hier beenden</b><div class="muted small">Nächste Flugplätze als Ziel:</div>'
+    + d.airports.map((a, k) => `<button class="btn rt-ap" data-k="${k}"><b>${esc(a.icao)}</b> ${esc(a.name)}<span class="muted small">${nmText(a.nm)} NM, Piste ${a.runway_m} m</span></button>`).join("");
+  pop.update();
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-k]");
+    if (!b) return;
+    const a = d.airports[b.dataset.k], end = { lat: a.lat, lon: a.lon, name: a.icao, alt_ft: a.elev, airport: true };
+    const keep = pts.slice(0, i + 1), last = keep[keep.length - 1];
+    if (keep.length > 1 && map.distance([last.lat, last.lon], [a.lat, a.lon]) < 1500) keep.pop();
+    map.closePopup();
+    if (draw) { RT.draft = [...keep, end]; finishDraw(); } else editRoute([...keep, end]);
   });
 }
+
 function setRules(v) {
   RT.rules = v;
   $$("[data-rules]").forEach((b) => { b.classList.toggle("active", b.dataset.rules === v); b.setAttribute("aria-pressed", b.dataset.rules === v); });
-  $("#rt-rules-note").textContent = v === "vfr" ? "Die ganze Route bekommt Detailstufe 18."
-    : "Detailstufe 18 an Start und Ziel, unterwegs je nach Höhe über Grund weniger, ab FL100 Stufe 14.";
+  $("#rt-opt").title = v === "vfr" ? "Bringt die Punkte in die kürzeste Reihenfolge" : "Sucht zwischen Start und Ziel den Weg über Luftstraßen";
+  drawQuality();
 }
 $$("[data-rules]").forEach((b) => b.addEventListener("click", () => { setRules(b.dataset.rules); clearPlan(); }));
 for (const id of ["#rt-alt", "#rt-width"]) $(id).addEventListener("change", clearPlan);
+const cruise = () => Number($("#rt-alt").value) || 5000;
+
+// ------------------------------------------------------------------ Planen, SimBrief, Optimieren, Export
+$("#rt-find").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const d = await withBusy("Route wird gesucht …", () => api("/api/route/find", { from: $("#rt-from").value, to: $("#rt-to").value, vfr: RT.rules === "vfr", cruise_ft: cruise() }));
+  if (d) setRoute(d);
+});
+$("#rt-sb").addEventListener("click", () => {
+  const open = $("#rt-sb-box").classList.toggle("hidden") === false;
+  $("#rt-sb").setAttribute("aria-expanded", open);
+  if (open && !$("#rt-sb-user").value) $("#rt-sb-user").value = S.settings.simbrief_user || "";
+});
+$("#rt-sb-load").addEventListener("click", async () => {
+  const d = await withBusy("SimBrief wird gefragt …", () => api("/api/route/simbrief", { user: $("#rt-sb-user").value }));
+  if (d) setRoute(d);
+});
+$("#rt-sb-plan").addEventListener("click", () => {
+  const q = new URLSearchParams({ orig: $("#rt-from").value.trim().toUpperCase(), dest: $("#rt-to").value.trim().toUpperCase(), fl: String(cruise()) });
+  const mid = RT.route && RT.rules === "ifr" ? RT.route.points.slice(1, -1).filter((p) => p.kind).map((p, i) => (i && p.via && p.via !== "DCT" ? `${p.via} ${p.name}` : `DCT ${p.name}`)).join(" ") : "";
+  if (mid) q.set("route", mid);
+  openExternal(`https://dispatch.simbrief.com/options/custom?${q}`);
+});
+$("#rt-opt").addEventListener("click", async () => {
+  const d = await withBusy("Route wird optimiert …", () => api("/api/route/optimize", { route: RT.route, vfr: RT.rules === "vfr", cruise_ft: cruise() }));
+  if (!d) return;
+  const same = JSON.stringify(d.route.points.map((p) => [p.lat, p.lon])) === JSON.stringify(RT.route.points.map((p) => [p.lat, p.lon]));
+  if (same) { RT.route.notes = [d.note]; showRoute(); } else editRoute(d.route.points, [`${d.note} Vorher ${nmText(d.before_nm)} NM, jetzt ${nmText(d.after_nm)} NM.`]);
+});
+const withPlan = () => ({ ...RT.route, vfr: RT.rules === "vfr", cruise_ft: cruise() });
+$("#rt-export").addEventListener("click", async () => {
+  let d;
+  try { d = await api("/api/route/export", { route: withPlan(), format: $("#rt-format").value }); } catch (e) { alert(e.message); return; }
+  if (d.saved) { logLine(`Route gespeichert: ${d.saved}`); return; }
+  if (d.text == null) return;                    // Ordnerauswahl abgebrochen
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([d.text], { type: "application/octet-stream" })); a.download = d.file; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  logLine(`Route exportiert: ${d.file}`);
+});
+$("#rt-fms").addEventListener("click", async () => {
+  try {
+    const d = await api("/api/route/save_fms", { route: withPlan() });
+    refreshChanges(); rename();
+    await ask(`${d.name} liegt im FMS`, `<p>Im Simulator im FMS oder GPS den Flugplan <b>${esc(d.name)}</b> laden.</p><p class="muted small">${esc(d.file)}</p>`, [["ok", "Schließen", "primary"]]);
+  } catch (e) { alert(e.message); }
+});
 
 $("#rt-open").addEventListener("click", () => $("#rt-file").click());
 $("#rt-file").addEventListener("change", async (e) => {
@@ -61,23 +204,93 @@ $("#rt-file").addEventListener("change", async (e) => {
   try { setRoute(await api("/api/route/import", { name: f.name, text: await f.text() })); }
   catch (err) { alert(err.message); }
 });
-$("#rt-draw").addEventListener("click", () => {
-  hint("Wegpunkte anklicken, auf den letzten Punkt klicken beendet die Route.");
-  map.pm.enableDraw("Line", { snappable: false, finishOn: "dblclick" });
-  RT.drawing = true;
-});
-map.on("pm:create", (e) => {
+
+// ------------------------------------------------------------------ Einzeichnen
+RT.draft = []; RT.undo = []; RT.pen = L.layerGroup().addTo(map);
+function startDraw() {
+  RT.route = null; RT.undo = []; clearPlan(); showRoute();
+  RT.draft = []; RT.drawing = true;
+  map.doubleClickZoom.disable();
+  $("#rt-draw").textContent = "Fertig";
+  hint("Wegpunkte anklicken. Doppelklick oder Enter beendet die Route, Klick auf den ersten Punkt schließt sie als Rundkurs, Rechtsklick auf einen Punkt zeigt Zielflugplätze.");
+  penDraw();
+}
+function stopDraw() {
+  RT.drawing = false; RT.pen.clearLayers(); RT.rubber = null; hint(""); $("#rt-draw").textContent = "Einzeichnen";
+  setTimeout(() => map.doubleClickZoom.enable(), 300);
+}
+function penDraw() {
+  RT.pen.clearLayers();
+  const ll = RT.draft.map((p) => [p.lat, p.lon]);
+  L.polyline(ll, { color: "#ff4fd8", weight: 3, interactive: false }).addTo(RT.pen);
+  RT.rubber = L.polyline([], { color: "#ff4fd8", weight: 2, dashArray: "5 6", interactive: false }).addTo(RT.pen);
+  RT.draft.forEach((p, i) => {
+    const first = i === 0 && ll.length > 2;
+    const m = L.marker(ll[i], { icon: dot(first ? "first" : ""), zIndexOffset: 500 }).addTo(RT.pen);
+    if (first) m.bindTooltip("Route beenden und als Rundkurs schließen", { direction: "top", offset: [0, -8] });
+    m.on("click", (e) => { L.DomEvent.stop(e); if (first) { RT.draft.push({ ...RT.draft[0] }); finishDraw(); } });
+    m.on("contextmenu", (e) => { L.DomEvent.stop(e); airportPopup(i, true); });
+  });
+}
+async function finishDraw() {
+  const pts = RT.draft;
+  stopDraw();
+  if (pts.length < 2) return;
+  const round = pts.length > 2 && pts[0].lat === pts[pts.length - 1].lat && pts[0].lon === pts[pts.length - 1].lon;
+  for (const i of round ? [0] : [0, pts.length - 1]) {       // Enden nahe an einem Flugplatz einrasten
+    if (pts[i].airport) continue;
+    try {
+      const [a] = (await api("/api/route/nearest", pts[i])).airports;
+      if (a && a.nm < 1.6) pts[i] = { lat: a.lat, lon: a.lon, name: a.icao, alt_ft: a.elev, airport: true };
+    } catch (_) { /* ohne X-Plane-Ordner bleibt der gesetzte Punkt */ }
+  }
+  if (round) pts[pts.length - 1] = { ...pts[0] };
+  setRoute({ name: "", points: pts, notes: [], vfr: RT.rules === "vfr", cruise_ft: cruise() }, true);
+}
+map.on("click", (e) => {
   if (!RT.drawing) return;
-  const ll = e.layer.getLatLngs();
-  map.removeLayer(e.layer);
-  if (ll.length > 1) setRoute({ name: "Eigene Route", points: ll.map((p, i) => ({ lat: p.lat, lon: p.lng, name: `Punkt ${i + 1}`, alt_ft: null, airport: false })), cruise_ft: null, vfr: null, notes: [] });
+  const last = RT.draft[RT.draft.length - 1];
+  if (last && map.latLngToContainerPoint([last.lat, last.lon]).distanceTo(e.containerPoint) < 5) return;   // zweiter Klick des Doppelklicks
+  RT.draft.push({ lat: e.latlng.lat, lon: e.latlng.lng, name: "", airport: false });
+  penDraw();
 });
-map.on("pm:drawend", () => { if (RT.drawing) { hint(""); setTimeout(() => { RT.drawing = false; }, 0); } });
+map.on("mousemove", (e) => { const p = RT.draft[RT.draft.length - 1]; if (RT.drawing && p) RT.rubber.setLatLngs([[p.lat, p.lon], e.latlng]); });
+map.on("dblclick", () => { if (RT.drawing) finishDraw(); });
+document.addEventListener("keydown", (e) => { if (!RT.drawing) return; if (e.key === "Enter") finishDraw(); if (e.key === "Escape") stopDraw(); });
+$("#rt-draw").addEventListener("click", () => { if (RT.drawing) finishDraw(); else startDraw(); });
 $("#btn-airport-ortho").addEventListener("click", async () => {
   if (!S.project) return;
   rtTab();
   try { setRoute(await api("/api/route/airport", { icao: S.project.icao })); } catch (err) { alert(err.message); }
 });
+
+// ------------------------------------------------------------------ Qualitätsstufen
+const QUALITY = [[18, "Hoch"], [16, "Mittel"], [14, "Niedrig"], [0, "Nur Landmarken"]];
+RT.zl = 18;
+function drawQuality() {
+  const sizes = Object.fromEntries((RT.plan?.qualities || []).map((q) => [q.zl, q]));
+  const list = RT.plan?.single_tiles ? RT.plan.qualities.map((q) => [q.zl, `ZL${q.zl}`]) : QUALITY;
+  $("#rt-quality").innerHTML = list.map(([zl, name]) => {
+    const q = sizes[zl], sub = !zl ? "keine Orthos" : q ? `${gb(q.disk_mb)}, ${q.textures.toLocaleString("de")} Texturen` : "Größe nach der Prüfung";
+    return `<button type="button" role="radio" aria-checked="${RT.zl === zl}" class="btn${RT.zl === zl ? " active" : ""}" data-zl="${zl}"><b>${name}</b>${zl && !RT.plan?.single_tiles ? `<span>bis ZL${zl}</span>` : ""}<span class="muted small">${sub}</span></button>`;
+  }).join("");
+  $("#rt-rules-note").textContent = !RT.zl ? "Es werden nur Landmarken im Umkreis der Route gesucht."
+    : RT.rules === "vfr" ? `Die ganze Route bekommt Detailstufe ${RT.zl}.`
+      : RT.zl === 14 ? "Überall Detailstufe 14." : `Detailstufe ${RT.zl} an Start und Ziel, unterwegs je nach Höhe über Grund weniger, ab FL100 Stufe 14.`;
+  $("#rt-plan").textContent = RT.zl ? "Route prüfen" : "Landmarken entlang der Route suchen";
+}
+$("#rt-quality").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-zl]");
+  if (!b) return;
+  RT.zl = Number(b.dataset.zl);
+  if (!RT.zl) { clearPlan(); return; }
+  if (!RT.plan) { drawQuality(); return; }
+  try { showPlan(await api("/api/route/quality", { version: RT.plan.version, zl: RT.zl })); } catch (x) { alert(x.message); }
+});
+function routeLandmarks() {
+  const pts = RT.route.points.map((p) => [p.lat, p.lon]);
+  return lmScan({ route: pts, width_m: Math.max(2, Number($("#rt-width").value) || 3) * 1000 }, `Entlang ${RT.route.name || "der Route"}`, RT.built);
+}
 
 // ------------------------------------------------------------------ Plan
 function clearPlan() {
@@ -85,17 +298,24 @@ function clearPlan() {
   $("#rt-result").classList.add("hidden");
   RT.grid.clearLayers();
   if (RT.img) { map.removeLayer(RT.img); RT.img = null; }
+  drawQuality();
+}
+function showPlan(d) {
+  clearPlan();
+  RT.plan = d; RT.zl = d.max_zl;
+  if (d.single_tiles) $("#rt-options").classList.remove("hidden");
+  for (const id of ["#rt-width-row", "#rt-plan", "#rt-rules-note"]) $(id).classList.toggle("hidden", d.single_tiles || (id === "#rt-width-row" && isSingle()));
+  $("#rt-landmarks").closest("label").classList.toggle("hidden", d.single_tiles);
+  $("#rt-result").classList.remove("hidden");
+  drawQuality(); renderProfile(); renderTiles(); renderSize(); drawPlan();
 }
 async function makePlan() {
   if (!RT.route) return;
+  if (!RT.zl) return routeLandmarks();
   const d = await withBusy("Route wird geprüft, Gelände und Luftbildquellen werden abgefragt …", () => api("/api/route/plan", {
     route: RT.route, renew: [...RT.renew],
-    options: { vfr: RT.rules === "vfr", cruise_ft: Number($("#rt-alt").value) || 5000, corridor_m: (Number($("#rt-width").value) || 3) * 1000 } }));
-  if (!d) return;
-  clearPlan();
-  RT.plan = d;
-  $("#rt-result").classList.remove("hidden");
-  renderProfile(); renderTiles(); renderSize(); drawPlan();
+    options: { vfr: RT.rules === "vfr", cruise_ft: cruise(), max_zl: RT.zl, corridor_m: (Number($("#rt-width").value) || 3) * 1000 } }));
+  if (d) showPlan(d);
 }
 $("#rt-plan").addEventListener("click", makePlan);
 
@@ -134,12 +354,12 @@ $("#rt-tiles").addEventListener("click", (e) => {
 function renderSize() {
   const t = RT.plan.total, tight = t.disk_mb * 1.05 > RT.plan.free_mb;
   $("#rt-size").innerHTML = t.textures
-    ? `${t.textures} Texturen, rund ${gb(t.disk_mb)} auf der Festplatte (frei: ${gb(RT.plan.free_mb)}) und ${gb(t.download_mb)} Download.<br>Ordner: ${esc(RT.plan.folder)}`
-      + (tight ? `<div class="rt-warn">Der Platz reicht nicht. In den Einstellungen lässt sich ein anderer Ordner wählen.</div>` : "")
+    ? `${t.textures} Texturen, rund ${gb(t.disk_mb)} auf der Festplatte (frei: ${gb(RT.plan.free_mb)}) und ${gb(t.download_mb)} Download.<br>Arbeitsordner: ${esc(RT.plan.folder)}`
+      + (tight ? `<div class="rt-warn">Der Platz reicht nicht. Eine niedrigere Qualitätsstufe hilft, oder ein anderer Arbeitsordner in den Einstellungen.</div>` : "")
     : "Entlang der Route gibt es nichts zu erzeugen.";
   $("#rt-build").disabled = !t.textures || tight;
   $("#rt-3d").disabled = !t.textures;
-  $("#rt-note").textContent = "";
+  $("#rt-note").textContent = ""; $("#rt-import").classList.add("hidden");
 }
 function renderProfile() {
   const p = RT.plan.profile, svg = $("#rt-profile");
@@ -207,15 +427,31 @@ async function followJob() {
   await pollLog();
   if (!j.finished) { RT.timer = setTimeout(followJob, 1200); return; }
   const r = j.result;
+  RT.built = r?.change || "";
+  $("#rt-import").classList.toggle("hidden", !r);
   $("#rt-note").textContent = j.error === "abgebrochen" ? "Abgebrochen. Fertige Texturen bleiben erhalten, beim nächsten Start geht es dort weiter."
     : j.error ? `Fehler: ${j.error}`
-    : r ? ["Fertig. Die Orthos sind in X-Plane eingetragen und erscheinen beim nächsten Start.", ...r.warnings].join(" ") : "";
+    : r ? [`Erzeugt als „${r.title}“. In X-Plane ist noch nichts geändert.`, ...r.warnings].join(" ") : "";
+  refreshChanges(); loadTiles();
+  if (r && RT.wantLandmarks && RT.route && !RT.plan?.single_tiles) routeLandmarks();
 }
+$("#rt-import").addEventListener("click", async () => {
+  const c = CH.list.find((x) => x.id === RT.built);
+  if (!c) return;
+  if (await importChange(c.id, c.groups.filter((g) => g.state === "erzeugt").map((g) => g.key), c.title)) {
+    $("#rt-import").classList.add("hidden");
+    $("#rt-note").textContent = `„${c.title}“ ist importiert und erscheint beim nächsten Start von X-Plane.`;
+  }
+});
 $("#rt-build").addEventListener("click", async () => {
   if (!RT.plan) return;
   $("#rt-note").textContent = "";
-  S.logNext = 0;
-  try { showJob(await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked })); followJob(); }
+  S.logNext = 0; RT.wantLandmarks = $("#rt-landmarks").checked;
+  try { showJob(await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, title: RT.plan.single_tiles ? "" : `Route ${RT.route?.name || ""}` })); followJob(); }
   catch (err) { alert(err.message); }
 });
 $("#rt-cancel").addEventListener("click", () => { $("#rt-step").textContent = "Wird abgebrochen …"; api("/api/route/cancel", {}); });
+
+// Beim Verlassen des Reiters bleibt die Route sichtbar, das Zeichnen endet
+$$(".tabs button").forEach((b) => b.addEventListener("click", () => { if (RT.drawing && b.dataset.tab !== "route") stopDraw(); }));
+setRules("vfr");

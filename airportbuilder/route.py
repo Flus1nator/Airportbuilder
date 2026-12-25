@@ -20,6 +20,8 @@ class Waypoint:
     name: str = ""
     alt_ft: float | None = None             # geplante Höhe über Meer, falls die Datei eine nennt
     airport: bool = False
+    kind: str = ""                          # fix | vor | ndb, sonst ein frei gesetzter Punkt
+    via: str = ""                           # Luftstraße, die zu diesem Punkt führt
 
 
 @dataclass
@@ -36,7 +38,8 @@ class Route:
     @classmethod
     def from_json(cls, d: dict) -> "Route":
         pts = [Waypoint(float(p["lat"]), float(p["lon"]), str(p.get("name") or ""),
-                        None if p.get("alt_ft") is None else float(p["alt_ft"]), bool(p.get("airport")))
+                        None if p.get("alt_ft") is None else float(p["alt_ft"]), bool(p.get("airport")),
+                        str(p.get("kind") or ""), str(p.get("via") or ""))
                for p in d.get("points") or []]
         cruise = d.get("cruise_ft")
         return cls(_checked(pts), str(d.get("name") or ""), None if cruise is None else float(cruise), d.get("vfr"))
@@ -86,7 +89,8 @@ def _fms(text: str) -> Route:
         if None in nums:
             continue
         alt, lat, lon = nums
-        pts.append(Waypoint(lat, lon, t[1], alt if alt > 0 else None, t[0] == "1"))
+        pts.append(Waypoint(lat, lon, t[1], alt if alt > 0 else None, t[0] == "1", {"2": "ndb", "3": "vor", "11": "fix"}.get(t[0], ""),
+                            t[2] if len(t) > 6 or (len(t) == 6 and _num(t[2]) is None and t[2] not in ("ADEP", "ADES", "DRCT")) else ""))
     return Route(pts)
 
 

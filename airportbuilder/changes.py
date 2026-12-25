@@ -188,6 +188,14 @@ def set_merge(change: Change, group: str, new: Path, pack: Path, count: str = ""
     change.save()
 
 
+def set_file(change: Change, group: str, f: Path, target: Path) -> None:
+    """Einzelne Datei (Flugplan) aufnehmen."""
+    size = f.stat().st_size
+    change["groups"][group] = {"state": READY, "size": size, "count": f.name, "note": "", "items": [
+        {"kind": "file", "name": f.name, "where": str(f), "target": str(target), "size": size, "sha": _sha(f)}]}
+    change.save()
+
+
 def discard(change: Change) -> None:
     """Eine nie importierte Änderung samt Arbeitsordner entfernen."""
     if any(g["state"] not in (READY, OPEN) for g in change["groups"].values()):
@@ -327,6 +335,8 @@ def _check_ours(item: dict, change: Change) -> Path:
     if p.name != item["name"] or p.is_symlink():
         raise ValueError(f"„{p}“ ist nicht der protokollierte Ordner und bleibt unverändert.")
     if item["kind"] == "file":
+        if _sha(p) != item["sha"]:
+            raise ValueError(f"„{p.name}“ wurde seither geändert (zum Beispiel im FMS gespeichert) und bleibt unverändert.")
         return p
     try:
         ok = json.loads((p / MARK).read_text(encoding="utf-8")).get("change") == change["id"]

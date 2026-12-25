@@ -1076,14 +1076,13 @@ $("#btn-save").addEventListener("click", async () => {
 $("#btn-build").addEventListener("click", async () => {
   if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
   stopEditing();
-  const r = await withBusy("Szenerie wird gebaut …", () => api("/api/build", { project: S.project, overlays: $("#opt-overlays").checked }));
+  const r = await withBusy("Szenerie wird erzeugt …", () => api("/api/build", { project: S.project, overlays: $("#opt-overlays").checked }));
   if (!r) return;
   setDirty(false);
+  logLine(`Erzeugt: ${r.change.title}, ${r.buildings} Gebäude`);
+  const notes = [...(r.compiled ? [] : ["DSFTool fehlt, Gebäude liegen nur als Text vor."]), ...r.warnings];
+  await offerImport(r.change, `${r.buildings} Gebäude sind erzeugt. In X-Plane ist noch nichts geändert.`, notes);
   loadAirports();                        // Markierung „Custom Scenery“ auffrischen
-  const msg = `Fertig: ${r.buildings} Gebäude → ${r.output_dir}` + (r.compiled ? "" : "\n\nHinweis: DSFTool fehlt, Gebäude liegen nur als Text vor.")
-    + (r.warnings.length ? "\n\n" + r.warnings.join("\n") : "");
-  logLine(msg.split("\n")[0]);
-  alert(msg);
 });
 // ------------------------------------------------------------------ 3D-Vorschau (viewer.js)
 async function open3D(focusId) {
@@ -1158,6 +1157,13 @@ $$(".tabs button").forEach((b) => b.addEventListener("click", () => {
 }));
 $("#log-toggle").addEventListener("click", () => $("#log").classList.toggle("hidden"));
 
+function backupNote() {
+  const on = $("#set-backup-on").checked, dir = $("#set-backup").value.trim();
+  $("#set-backup-note").textContent = !on ? "Das Backup ist aus: Beim Rückgängigmachen werden die Daten gelöscht und müssen bei Bedarf neu erzeugt werden."
+    : dir ? "Beim Rückgängigmachen lassen sich Pakete hierhin verschieben und später wieder importieren. Endgültig löschen bleibt immer möglich."
+      : "Ohne Verzeichnis lassen sich Änderungen nur löschen. Am besten einen Ordner auf einer anderen Festplatte wählen.";
+}
+for (const ev of ["input", "change"]) { $("#set-backup").addEventListener(ev, backupNote); $("#set-backup-on").addEventListener(ev, backupNote); }
 function fillSettings() {
   const s = S.settings;
   $("#set-root").value = s.xplane_root || "";
@@ -1166,6 +1172,10 @@ function fillSettings() {
   $("#set-library").placeholder = S.libraryDefault || "";
   $("#set-openaip").value = s.openaip_key || "";
   $("#set-ortho").value = s.ortho_dir || "";
+  $("#set-work").value = s.work_dir || "";
+  $("#set-backup").value = s.backup_dir || "";
+  $("#set-backup-on").checked = s.backup_on ?? true;
+  backupNote();
   $("#set-margin").value = s.margin_m ?? 400;
   $("#set-nrw").checked = s.use_nrw ?? true;
   $("#set-inside").checked = s.only_inside_aerodrome ?? true;
@@ -1173,12 +1183,14 @@ function fillSettings() {
   $("#set-updates").checked = s.check_updates ?? true;
 }
 $("#btn-settings").addEventListener("click", async () => {
-  const d = await api("/api/settings", {
+  let d;
+  try { d = await api("/api/settings", {
     xplane_root: $("#set-root").value.trim(), dsftool: $("#set-dsftool").value.trim(),
     margin_m: Number($("#set-margin").value) || 400, use_nrw: $("#set-nrw").checked,
     only_inside_aerodrome: $("#set-inside").checked, exclude_autogen: $("#set-excl").checked,
     check_updates: $("#set-updates").checked, openaip_key: $("#set-openaip").value.trim(), ortho_dir: $("#set-ortho").value.trim(),
-  });
+    work_dir: $("#set-work").value.trim(), backup_dir: $("#set-backup").value.trim(), backup_on: $("#set-backup-on").checked,
+  }); } catch (e) { $("#set-status").textContent = "✗ " + e.message; return; }
   const moved = S.settings.xplane_root !== d.settings.xplane_root;
   S.settings = d.settings;
   if (moved) { checkTools(); loadAirports(); }

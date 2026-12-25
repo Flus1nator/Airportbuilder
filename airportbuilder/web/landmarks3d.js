@@ -46,7 +46,7 @@ function resize() {
 function loop() { W.raf = requestAnimationFrame(loop); W.controls.update(); W.renderer.render(W.scene, W.camera); }
 function close() { $("#lm-viewer").classList.add("hidden"); cancelAnimationFrame(W.raf); W.raf = 0; W.no++; }
 function step(d) {
-  const ids = [...document.querySelectorAll("#lm-groups li[data-id]")].map((x) => x.dataset.id);
+  const ids = [...document.querySelectorAll("#tab-landmarks li[data-id]")].map((x) => x.dataset.id).filter((x, i, a) => a.indexOf(x) === i);
   if (ids.length) open(ids[(ids.indexOf(W.id) + d + ids.length) % ids.length]);
 }
 function status(t) { $("#lm-status").textContent = t; $("#lm-status").classList.toggle("hidden", !t); }
