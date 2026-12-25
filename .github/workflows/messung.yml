@@ -1,0 +1,19 @@
+name: Messung
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["tests/messung/**"]
+jobs:
+  messen:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults: {run: {shell: bash}}
+    env: {PYTHONUTF8: "1", PYTHONPATH: "."}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: requirements*.txt}
+      - run: python -m pip install -r requirements-test.txt && python -m playwright install chromium
+      - run: python tests/messung/lauf.py last
+      - run: python -m coverage run --branch --source airportbuilder tests/messung/lauf.py
+      - run: python -m pytest -q tests --ignore tests/e2e --ignore tests/live -n auto --durations 25
