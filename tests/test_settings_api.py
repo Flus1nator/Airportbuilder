@@ -158,3 +158,12 @@ def test_file_errors_are_readable(error, text):
 def test_web_errors_keep_their_details():
     from urllib.error import HTTPError
     assert "HTTP Error 500" in server.error_text(HTTPError("https://dienst.example", 500, "kaputt", {}, None))
+
+
+def test_only_the_three_ways_to_claude():
+    st = server.AppState()
+    for way in ("prompt", "desktop", "api"):
+        assert server.api_settings(st, {"claude_way": way})["settings"]["claude_way"] == way
+    with pytest.raises(ValueError, match="gibt es nicht"):
+        server.api_settings(st, {"claude_way": "fax"})
+    assert settings.load_settings()["claude_way"] == "api"

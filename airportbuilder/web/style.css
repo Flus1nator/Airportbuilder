@@ -462,7 +462,7 @@ input[type=range] { padding: 0; }
 .setg > summary { padding: 13px 0; font-weight: 600; cursor: pointer; }
 .setg > summary small { font-weight: 400; color: var(--muted); margin-left: 8px; }
 .setg[open] > div { padding-bottom: 14px; }
-.setg input:not([type=checkbox]), .setg select { background: var(--panel); }
+.setg input:not([type=checkbox]):not([type=radio]), .setg select { background: var(--panel); }
 .set-sub { border-top: 1px solid var(--line); padding: 9px 0; }
 .set-sub > summary { cursor: pointer; }
 .ch-title { margin: 18px 0 8px; font-size: 14px; }
@@ -497,3 +497,9 @@ input[type=range] { padding: 0; }
 .ch-card .card-title { justify-content: flex-start; gap: 10px; }
 .ch-card .card-title .ch-name { flex: 1; }
 .ch-mark { width: auto; margin: 0; flex: none; }
+
+/* Auswahl genau eines Wegs (Einstellungen, Claude) */
+.radio { display: flex; gap: 9px; align-items: flex-start; padding: 8px 10px; margin: 0 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); font-size: 13px; cursor: pointer; }
+.radio input { width: auto; margin: 2px 0 0; flex: none; }
+.radio b { display: block; font-size: 14px; }
+.radio:has(input:checked) { border-color: var(--accent); background: #1c2d45; }

@@ -22,6 +22,7 @@
     <button type="button" data-area="route">Route</button>
   </nav>
   <div class="top-actions">
+    <button type="button" id="btn-restart" class="btn" title="Airportbuilder beenden und neu starten">Neu starten</button>
     <button type="button" data-area="changes" class="btn">Änderungen <span id="ch-badge" class="badge hidden" title="Erzeugt, aber noch nicht importiert"></span></button>
     <button type="button" data-area="settings" class="btn">Einstellungen</button>
     <button id="btn-quit" class="btn hidden" title="Airportbuilder beenden">Beenden</button>
@@ -296,6 +297,8 @@
           <div class="step-body" id="body-tiles">
             <label class="check"><input id="ot-show" type="checkbox" checked> Kacheln auf der Karte zeigen</label>
             <div id="ot-hint" class="muted small">Zum Auswählen eine Kachel auf der Karte anklicken.</div>
+            <form id="ot-tile-form" class="turn"><input id="ot-tile" type="text" placeholder="+39+002" aria-label="Kachel eingeben" autocomplete="off" spellcheck="false"><button type="submit" id="ot-tile-add" class="btn">Hinzufügen</button></form>
+            <button type="button" id="ot-clear" class="btn tiny" disabled>Auswahl aufheben</button>
             <ul id="ot-list" class="rt-tiles"></ul>
             <div class="acts"><button type="button" class="btn primary" data-go="scope">Weiter zur Detailstufe</button></div>
             <div id="tab-region">
@@ -307,13 +310,13 @@
         <div id="rg-notes" class="small"></div>
       </div>
       <div id="rg-result" class="hidden">
+        <details class="card" open><summary>Orthos <span id="rg-tile-count" class="muted small"></span></summary><ul id="rg-tiles" class="list lm-list"></ul></details>
+        <details class="card" open><summary>Landmarken <span id="rg-mark-count" class="muted small"></span></summary><ul id="rg-marks" class="list lm-list"></ul></details>
+        <details class="card" open><summary>Airports <span id="rg-port-count" class="muted small"></span></summary><ul id="rg-ports" class="list lm-list"></ul></details>
         <div class="card">
           <div class="card-title">Vorschläge <span id="rg-tip-count" class="muted small"></span></div>
           <ul id="rg-tips" class="rg-tips"></ul>
         </div>
-        <details class="card" open><summary>Orthos <span id="rg-tile-count" class="muted small"></span></summary><ul id="rg-tiles" class="list lm-list"></ul></details>
-        <details class="card" open><summary>Airports <span id="rg-port-count" class="muted small"></span></summary><ul id="rg-ports" class="list lm-list"></ul></details>
-        <details class="card" open><summary>Landmarken <span id="rg-mark-count" class="muted small"></span></summary><ul id="rg-marks" class="list lm-list"></ul></details>
       </div>
             </div>
           </div>
@@ -390,6 +393,7 @@
             <ul id="lm-made" class="list lm-list"></ul>
             <div class="acts"><button type="button" id="lm-3d" class="btn">3D-Vorschau</button><button type="button" id="lm-change" class="btn primary">Landmarke ändern</button>
               <button type="button" id="lm-photos" class="btn">Aus Fotos bauen</button><button type="button" class="btn" data-go="lm-import">Weiter zum Import</button></div>
+            <button type="button" id="lm-clear" class="btn wide danger" disabled>Liste leeren</button>
           </div>
         </section>
         <section class="step" id="step-lm-import">
@@ -574,12 +578,20 @@
           <div class="muted small">Automatisch nimmt die Quelle mit den meisten Bildern in der Kachel. An Landesgrenzen ergänzen sich die eingeschalteten Quellen. Weitere Anbieter füllen nur Lücken, außer einer davon ist hier bevorzugt.</div>
         </div></details>
         <details class="setg" id="setg-claude"><summary>Claude<small id="setg-claude-sub">Noch kein Schlüssel hinterlegt</small></summary><div>
-        <p class="muted small">Für „Claude um Hilfe bitten“ im Baukasten braucht das Programm deinen eigenen API-Schlüssel von Anthropic. Er bleibt auf diesem Rechner und wird nur zum Abruf bei Anthropic verwendet. Abgerechnet wird dort nach Nutzung, unabhängig von einem Claude-Abo.</p>
+        <p class="muted small">So kommt „Claude um Hilfe bitten“ zu Claude. Es gilt immer genau ein Weg.</p>
+        <div id="claude-ways" role="radiogroup" aria-label="Weg zu Claude">
+          <label class="radio"><input type="radio" name="claude-way" value="prompt" checked><span><b>Prompt kopieren</b><span class="muted">Ohne Schlüssel. Du siehst den Text vorher und fügst ihn selbst bei Claude ein.</span></span></label>
+          <label class="radio"><input type="radio" name="claude-way" value="desktop"><span><b>Claude Desktop</b><span class="muted">Du schreibst in Claude Desktop, der Vorschlag erscheint im Baukasten. Für Windows und macOS.</span></span></label>
+          <label class="radio"><input type="radio" name="claude-way" value="api"><span><b>API-Schlüssel</b><span class="muted">Chat direkt im Baukasten. Abrechnung bei Anthropic nach Nutzung.</span></span></label>
+        </div>
+        <div id="claude-key-box">
+        <p class="muted small">Dafür braucht das Programm deinen eigenen API-Schlüssel von Anthropic. Er bleibt auf diesem Rechner und wird nur zum Abruf bei Anthropic verwendet. Abgerechnet wird dort nach Nutzung, unabhängig von einem Claude-Abo.</p>
         <label for="set-claude">API-Schlüssel</label>
         <div class="turn"><input id="set-claude" type="password" autocomplete="off" spellcheck="false" placeholder="Schlüssel einfügen"><button type="button" id="set-claude-test" class="btn">Testen</button></div>
         <button type="button" id="set-claude-clear" class="btn hidden">Schlüssel entfernen</button>
         <div id="set-claude-status" class="small" role="status"></div>
         <div class="muted small">Einen Schlüssel gibt es in der <a href="#" data-ext="https://platform.claude.com/">Claude Console</a>.</div>
+        </div>
         </div></details>
         <details class="setg" id="setg-photos"><summary>Fotosuche<small id="setg-photos-sub">Freie Bildarchive</small></summary><div>
         <p class="muted small">Hier sucht das Programm nach frei lizenzierten Fotos für Gebäude und Landmarken. Urheber und Lizenz werden mitgespeichert.</p>
@@ -870,6 +882,7 @@
 <script src="/static/changes.js"></script>
 <script src="/static/route.js"></script>
 <script src="/static/orthotiles.js"></script>
+<script src="/static/tilegrid.js"></script>
 <script type="module" src="/static/route3d.js"></script>
 <script src="/static/photos.js"></script>
 <script src="/static/drafts.js"></script>

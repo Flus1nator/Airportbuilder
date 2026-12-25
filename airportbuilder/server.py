@@ -213,12 +213,14 @@ def api_settings(st: AppState, body: dict) -> dict:
     new = dict(st.settings)
     for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
               "check_updates", "openaip_key", "ortho_dir", "work_dir", "backup_dir", "backup_on", "simbrief_user",
-              "ortho_sources", "ortho_source", "photo_sources", "port"):
+              "ortho_sources", "ortho_source", "photo_sources", "port", "claude_way"):
         if k in body:
             new[k] = body[k]
     root = body.get("xplane_root")
     if root and root != st.settings.get("xplane_root") and not is_xplane_root(root):
         raise ValueError("Das ist kein X-Plane-12-Ordner. Der bisherige Ordner bleibt eingestellt.")
+    if new.get("claude_way") not in (None, "prompt", "desktop", "api"):
+        raise ValueError("Diesen Weg zu Claude gibt es nicht.")
     if new.get("port") is not None and not instance.valid(new["port"]):
         raise ValueError("Der Port muss zwischen 1024 und 65535 liegen.")
     changes.check_folders(new)
