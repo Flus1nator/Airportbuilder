@@ -28,6 +28,7 @@ from .osm import USER_AGENT
 Log = Callable[[str], None]
 MIRRORS = ("https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
            "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter")
+STATES = ("importiert", "vorhanden", "einfach", "fehlt")   # jeder Status, den die Oberfläche beschriften muss
 MAX_KM = 650.0
 LIMIT = 60
 SITE_LIMIT = 40

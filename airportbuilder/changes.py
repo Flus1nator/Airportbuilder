@@ -29,6 +29,7 @@ LABELS = {"airport": "Airport", "orthos": "Orthos", "overlays": "Overlays (Stra√
 PLACE = {"airport": "top", "landmarks": "top", "overlays": "overlay", "orthos": "ortho"}
 # Zustand einer Gruppe
 OPEN, READY, ACTIVE, SAVED, GONE = "unfertig", "erzeugt", "importiert", "backup", "geloescht"
+STATES = (OPEN, READY, ACTIVE, SAVED, GONE)   # jeder Status, den die Oberfl√§che beschriften muss
 LEGACY = "alt"
 _OLD_MARKS = ("airportbuilder_ortho.json", "airportbuilder_landmarken.json", "airportbuilder_report.json",
               "README_Airportbuilder.txt")

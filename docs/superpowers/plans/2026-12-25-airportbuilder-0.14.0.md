@@ -150,15 +150,74 @@ Abdeckung zeigt nur, was gelaufen ist. Ob die Tests Fehler finden, zeigen die ab
 | Create `airportbuilder/claude_desktop.py`, `airportbuilder/data/claude_desktop/` | Erweiterung für Claude Desktop |
 | Modify `.github/workflows/release.yml`, `tests/check_program.py` | Sperre vor der Veröffentlichung |
 
-## Reihenfolge und Modelle
+## Team, Reihenfolge und Modelle
 
-0 → 1 → 1a → 1b → 1c → 2 → 3 → 4 → 5 → 6 → 7 → 8a → 8 → 9. 8a braucht nur Aufgabe 1 und kann früher laufen. Aufgabe 6 ist unabhängig und kann neben 4 laufen, sonst teilen sich die Aufgaben Dateien.
+Von Robin am 25.12.2026 freigegeben.
 
-| Aufgabe | Umsetzung | Durchsicht |
-|---|---|---|
-| 0, 1, 1a, 2, 5, 8a, 9 | Opus 5.6 | Sonnet 5.6 |
-| 1b, 1c, 3, 4, 6, 7, 8 | Sonnet 5.6 | Opus 5.6 |
-| Testläufe, Screenshots | Haiku 5.5 | Opus 5.6 |
+### Wer macht was
+
+| Rolle | Modell | Aufgaben | Durchsicht durch |
+|---|---|---|---|
+| Leitung (Thread selbst) | Opus 5.6 | 1, 1a, 2, 5, Gerüst, Auswertung in 8, 9, Zusammenführen | Prüfer |
+| Kern | Sonnet 5.6 | 1c Server-Teil, danach 7 | Leitung |
+| Oberfläche | Sonnet 5.6 | 1b, 1c Browser-Teil, danach 3 und 6, Abläufe Route, Änderungen, Einstellungen, Landmarken | Leitung |
+| Karte | Sonnet 5.6 | 0 (Mockup), danach 4, Abläufe Flughafen, Baukasten, Orthos | Leitung |
+| Absicherung | Opus 5.6 | 8a | Prüfer |
+| Prüfer | Sonnet 5.6 | liest Änderungen von Leitung und Absicherung, ändert nichts | |
+| Testläufer | Haiku 5.5 | Testläufe, Durchspielen, Screenshots, ändert nichts | |
+
+Höchstens drei Helfer gleichzeitig. Ein Helfer bleibt für seine Folgeaufgaben derselbe und wird nicht neu gestartet.
+
+### Etappen
+
+| Etappe | Leitung | Helfer gleichzeitig | Weiter, wenn |
+|---|---|---|---|
+| A | 1 Testumgebung, dazu die Konstanten `STATES` aus 1b | Kern: 1c Server. Karte: 0 Mockup | `tests/e2e` grün, 387 alte Tests grün, Mockup liegt vor |
+| B | 1a, 2 fester Port | Oberfläche: 1b, 1c Browser, Feld `#set-port`. Absicherung: 8a | Prüfung unter Windows und Linux grün |
+| Freigabe | Robins OK zum Mockup, danach Gerüst | keine | OK liegt vor |
+| C | Durchsicht, Zusammenführen | Oberfläche: 3, dann 6. Karte: 4. Kern: 7 | Tests von 3, 4, 6 und 7 grün |
+| D | 5 Auswahl der Region | Karte: Abläufe Flughafen und Baukasten. Oberfläche: Abläufe Route und Änderungen | Tests von 5 grün, gefundene Fehler behoben |
+| E | 8: `gate.py`, `mutants.py`, `wishes.py` | Karte: Orthos. Oberfläche: Landmarken, Einstellungen. Testläufer: drei volle Läufe | `gate` ohne Fund, jeder absichtliche Fehler entdeckt |
+| F | 9 bis zur Freigabe | Prüfer: ganzer Zweig. Testläufer: Screenshots | Robins OK, erst dann `main` |
+
+A und B brauchen kein OK zum Mockup.
+
+### Dateien ohne Überschneidung
+
+Im Plan ändern mehrere Aufgaben dieselben Dateien. Damit trotzdem parallel gearbeitet werden kann, gilt:
+
+| Datei | Regel |
+|---|---|
+| `web/index.html` | Nur die Leitung. Im Gerüst legt sie nach dem Mockup-OK alle neuen Elemente für 3 bis 7 auf einmal an: `#btn-restart`, `#ot-tile`, `#ot-tile-add`, `#ot-clear`, `#lm-clear`, `claude-way`, `tilegrid.js`. Ausnahme Etappe B: Oberfläche ergänzt `#set-port` |
+| `web/app.js` | B und C nur Oberfläche |
+| `web/landmarks.js`, `landmarks_api.py` | B und C Oberfläche, D Leitung |
+| `web/route.js` | B Oberfläche, D Leitung |
+| `web/orthotiles.js`, `ortho_api.py` | C Karte, D Leitung |
+| `server.py` | A Kern, B Leitung, C Oberfläche. Aufgabe 7 bringt eigene `ROUTES` mit, die Leitung trägt sie ein |
+| `changes.py` | A Kern (`save`) nach den Konstanten der Leitung, B Absicherung |
+| `tests/e2e/conftest.py` | Nur die Leitung. Helfer der Klasse `Ui` liegen je Bereich in `tests/e2e/ui_<bereich>.py`, `Ui` erbt von allen. Sonst änderten sieben Aufgaben dieselbe Klasse |
+| `tests/test_landmark_sites.py` | 1c legt sie an, 8a ergänzt sie. Im Plan steht zweimal „Create“ |
+| `gate.EXEMPT` | Nur die Leitung. Ein Helfer schlägt eine Ausnahme vor und begründet sie |
+
+Jeder Helfer arbeitet in einem eigenen Git-Arbeitsordner. Die Leitung führt nach jeder Aufgabe zusammen, veröffentlicht und spricht mit Robin.
+
+### Prüfung jeder Aufgabe
+
+1. Der Helfer zeigt den Test zuerst rot, dann grün, und nennt die geänderten Dateien.
+2. Die Leitung vergleicht die Dateien mit der Tabelle oben und lässt die Tests der Aufgabe selbst laufen.
+3. Die Durchsicht macht nie, wer den Code geschrieben hat.
+4. Reicht das Ergebnis einmal nicht, übernimmt das nächstgrößere Modell.
+5. Findet ein Ablauf aus Aufgabe 8 einen Fehler, meldet der Helfer ihn. Behoben wird er von dem, dem die Datei gehört.
+
+### Wenn es zu lang wird
+
+Der Wochenabgleich mit den echten Diensten (9, Schritt 6) und der Lauf in Firefox (1a, Schritt 2) können in die nächste Version. An der Sperre, an Aufgabe 8a und an den Fehlern F1 bis F9 wird nicht gekürzt.
+
+### Vorab geprüft (25.12.2026)
+
+- 387 Tests von 0.13.0 bestehen hier, 24 Sekunden mit vier Prozessen.
+- Playwright für Python 1.66.1 startet den vorhandenen Browser, auch die Messung gelaufener JavaScript-Funktionen lässt sich einschalten.
+- pywebview lässt sich hier nicht installieren. Das eigene Fenster ist nur im Windows-Lauf auf GitHub prüfbar.
 
 ---
 

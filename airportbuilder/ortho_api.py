@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .server import AppState
 
 
+STATES = ("neu", "vorhanden", "meer", "ohne_quelle", "ohne_gelaende")   # jeder Status, den die Oberfläche beschriften muss
 PROFILE = -1                                # „Flugprofil optimiert“: Detailstufe nach Flughöhe
 QUALITIES = (PROFILE, 19, 18, 16, 14)       # dazu Sehr hoch, Hoch, Mittel, Niedrig: ganze Route in dieser Stufe
 

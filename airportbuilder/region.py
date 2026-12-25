@@ -16,6 +16,7 @@ from .ortho_sources import available
 if TYPE_CHECKING:
     from .server import AppState
 
+STATES = ("custom", "aus", "3d", "leer")   # jeder Status, den die Oberfläche beschriften muss
 MAX_PLAN = 6                    # so viele Kacheln nimmt eine Aktualisierung auf einmal
 NEW_ZL, BETTER_ZL = 16, 17
 MAX_AIRPORTS = 60

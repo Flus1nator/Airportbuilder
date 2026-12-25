@@ -18,6 +18,7 @@ from .ortho_plan import OVERLAY_PACK, LandMask, existing_overlay, own_pack, scen
 if TYPE_CHECKING:
     from .server import AppState
 
+STATES = ("aktiv", "verdeckt", "inaktiv", "backup", "erzeugt")   # jeder Status, den die Oberfläche beschriften muss
 OFF = ".inaktiv"                                # Overlay-Kachel, deren Orthos ausgeschaltet sind
 _seen: dict[str, tuple[float, dict]] = {}
 
