@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .geo import LonLat
-from .net import urlopen
+from .net import reason, urlopen
 
 OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
@@ -54,11 +54,14 @@ def _fetch(query: str, timeout: float = 180) -> dict:
             try:
                 req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
                 with urlopen(req, timeout=timeout) as resp:
-                    return json.loads(resp.read().decode("utf-8"))
+                    d = json.loads(resp.read().decode("utf-8"))
+                if "error" in str(d.get("remark", "")).lower():         # abgebrochene Abfrage: unvollständig und nichts zum Aufheben
+                    raise ValueError(d["remark"])
+                return d
             except Exception as e:  # noqa: BLE001 - Netzwerkfehler sammeln, nächsten Server probieren
                 last_err = e
                 time.sleep(2 + attempt * 3)
-    raise RuntimeError(f"Overpass-Abfrage fehlgeschlagen: {last_err}")
+    raise RuntimeError(f"Die Gebäude ließen sich nicht laden: OpenStreetMap {reason(last_err)}")
 
 
 def fetch_overpass(south: float, west: float, north: float, east: float,
@@ -69,7 +72,10 @@ def fetch_overpass(south: float, west: float, north: float, east: float,
         key = hashlib.sha1(query.encode()).hexdigest()[:16]
         cache_file = Path(cache_dir) / f"overpass_{key}.json"
         if cache_file.is_file() and time.time() - cache_file.stat().st_mtime < max_age_days * 86400:
-            return json.loads(cache_file.read_text(encoding="utf-8"))
+            try:
+                return json.loads(cache_file.read_text(encoding="utf-8"))
+            except ValueError:                  # beim Schreiben abgebrochen
+                pass
     result = _fetch(query)
     if cache_file:
         cache_file.parent.mkdir(parents=True, exist_ok=True)

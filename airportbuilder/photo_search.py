@@ -22,7 +22,7 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-from .net import ssl_context, urlopen
+from .net import reason, ssl_context, urlopen
 from .osm import USER_AGENT
 
 if TYPE_CHECKING:
@@ -81,7 +81,7 @@ def _reason(ex: Exception) -> str:
         if ex.code in (429, 503):
             return "ist gerade überlastet (zu viele Anfragen). Bitte später noch einmal versuchen."
         return f"antwortet mit Fehler {ex.code}."
-    return "ist nicht erreichbar."
+    return reason(ex)
 
 
 def _json(source: str, base: str, params: dict, cache: Path, log: Log) -> dict:
@@ -103,7 +103,7 @@ def _json(source: str, base: str, params: dict, cache: Path, log: Log) -> dict:
         if not isinstance(d, dict):
             raise ValueError("unerwartete Antwort")
     except (OSError, ValueError) as ex:
-        log(f"  {urllib.parse.urlsplit(base).hostname}: {ex}")
+        log(f"  {urllib.parse.urlsplit(base).hostname} {_reason(ex)}")
         raise _Down(f"{NAMES[source]} {_reason(ex)}") from ex
     if "error" not in d:                        # Fehlermeldungen der Schnittstelle nicht aufheben
         _store(f, d)
@@ -321,7 +321,10 @@ def fetch(photo: str | dict, store: "PhotoStore", cache: Path) -> dict:
     if len(data) > MAX_BYTES:
         raise ValueError(f"„{title}“ ist größer als 40 MB.")
     with _SAVE:
-        added = store.add(data)
+        try:
+            added = store.add(data)
+        except ValueError as ex:                # nicht der Fehler des Nutzers: kein Hinweis auf Dateiformate
+            raise ValueError(f"„{title}“: Der Bildserver hat kein brauchbares Bild geschickt.") from ex
     return {**added, "name": title[:80], "author": hit["author"], "license": hit["license"],
             "page": hit["page"]}
 

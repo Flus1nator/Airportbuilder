@@ -11,6 +11,7 @@ from . import safefile
 from .aptdat import Airport
 from .buildings import Building, DEFAULT_HEIGHTS, categorize, estimate_height, from_osm, refine_category
 from .geo import centroid, clean_ring, expand_bbox, oriented_dims, point_in_ring, signed_area_m2
+from .net import reason
 from .osm import fetch_overpass, parse_overpass
 from . import nrw
 
@@ -205,7 +206,7 @@ def collect_buildings(airport: Airport, cache_dir: Path, margin_m: float = 400.0
         try:
             data = fetch_overpass(s, w, n, e, cache_dir=cache_dir)
         except Exception as ex:  # noqa: BLE001
-            log(f"  OSM nicht erreichbar: {ex}")
+            log(f"  {ex}" if isinstance(ex, RuntimeError) else f"  Die Gebäude ließen sich nicht laden: OpenStreetMap {reason(ex)}")
             data = {"elements": []}
     osm_feats, aerodromes = parse_overpass(data)
 
@@ -230,7 +231,7 @@ def collect_buildings(airport: Airport, cache_dir: Path, margin_m: float = 400.0
             sources.append("Geobasis NRW LoD2 (dl-de/zero-2-0)")
             log(f"  {len(result)} Gebäude aus NRW-LoD2")
         except Exception as ex:  # noqa: BLE001
-            log(f"  NRW-LoD2 nicht verfügbar ({ex}), nutze OSM")
+            log(f"  NRW-LoD2 nicht verfügbar: Der Server {reason(ex)} Nutze OSM.")
             result = []
 
     if result:

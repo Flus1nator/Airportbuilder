@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import __version__
-from .net import urlopen
+from .net import reason, urlopen
 
 Log = Callable[[str], None]
 
@@ -190,10 +190,13 @@ def download(log: Log = print) -> dict:
         if missing:
             log(f"Lade {url} …")
             req = urllib.request.Request(url, headers={"User-Agent": f"Airportbuilder/{__version__}"})
-            with urlopen(req, timeout=60) as r:
-                data = r.read(50_000_000)
+            try:
+                with urlopen(req, timeout=60) as r:
+                    data = r.read(50_000_000)
+            except OSError as ex:
+                raise ValueError(f"Die Werkzeuge ließen sich nicht laden: Der Server von X-Plane {reason(ex)}") from ex
             if hashlib.sha256(data).hexdigest() != digest:
-                raise ValueError("Der Download ist beschädigt oder wurde verändert (Prüfsumme stimmt nicht).")
+                raise ValueError("Der Download der Werkzeuge ist beschädigt oder wurde verändert (Prüfsumme stimmt nicht).")
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 for t in missing:
                     p = _place(z.read(f"tools/{file_name(t)}"), t)

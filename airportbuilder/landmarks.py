@@ -20,7 +20,7 @@ from .dsf import compile_dsf, dsf_text, find_dsftool, tile_name, tile_of, tile_f
 from .dsfread import DsfError, DsfItem, read_dsf
 from .geo import centroid, offset_point, point_in_ring, to_local
 from .landmesh import Mesh, color, write
-from .net import urlopen
+from .net import reason, urlopen
 from .osm import USER_AGENT, join_rings
 from .settings import settings_path
 
@@ -426,8 +426,11 @@ def fetch_osm(lat: float, lon: float, radius: float = 130.0, cache: Path | None 
         with urlopen(req, timeout=60) as r:
             raw = r.read()
     except OSError as ex:
-        raise ValueError(f"OpenStreetMap ist nicht erreichbar: {ex}") from ex
-    data = json.loads(raw)
+        raise ValueError(f"OpenStreetMap {reason(ex)}") from ex
+    try:
+        data = json.loads(raw)
+    except ValueError as ex:
+        raise ValueError(f"OpenStreetMap {reason(ex)} Bitte später noch einmal versuchen.") from ex
     if f:
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(raw)

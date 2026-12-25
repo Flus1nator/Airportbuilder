@@ -194,7 +194,7 @@ def choose(store: "TileStore", tile: tuple[int, int], points: list[tuple[float, 
         try:
             data = store.get(src, 14, int(x), int(y))
         except RuntimeError:
-            if src.extern:
+            if not src.parts:
                 store.outages.add(src)
             return False
         return bool(data) and not blank(Image.open(io.BytesIO(data)))
@@ -228,7 +228,7 @@ class TileStore:
         self.folder = Path(folder)
         self.pool = ThreadPoolExecutor(THREADS, thread_name_prefix="kachel")
         self.failed = 0
-        self.outages: set[Source] = set()                   # ausgefallene Quellen aus der Anbieterdatei
+        self.outages: set[Source] = set()                   # ausgefallene Quellen, die keine Teile haben
         self._lock = threading.Lock()
         self._blocks: dict[tuple, threading.Lock] = {}
         self._down: dict[str, tuple[float, str]] = {}       # ausgefallener Dienst: bis wann, Meldung
@@ -265,8 +265,17 @@ class TileStore:
             pass
         if src.layer:
             return self._from_wms(src, z, x, y)
-        data = self._external(src, z, x, y) if src.extern else self._fetch(tile_url(src, z, x, y))
+        data = self._external(src, z, x, y) if src.extern else self._plain(src, z, x, y)
         self._keep(p, data)
+        return data
+
+    def _plain(self, src: Source, z: int, x: int, y: int) -> bytes | None:
+        try:
+            data = self._fetch(tile_url(src, z, x, y))
+        except RuntimeError as ex:                      # nur merken, damit failures() den Dienst nennen kann
+            self._down[src.key] = time.monotonic() + PAUSE_S, f"{src.title}: {ex}"
+            raise
+        self._down.pop(src.key, None)
         return data
 
     def _external(self, src: Source, z: int, x: int, y: int) -> bytes | None:

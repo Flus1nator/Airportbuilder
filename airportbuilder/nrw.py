@@ -67,10 +67,20 @@ def tile_filename(e_km: int, n_km: int) -> str:
     return f"LoD2_32_{e_km}_{n_km}_1_NW.gml"
 
 
+def _complete(path: Path) -> bool:
+    """Ganze CityGML-Datei? Eine Wartungsseite oder ein abgebrochener Abruf ist keine."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, path.stat().st_size - 200))
+            return f.read().rstrip().endswith(b"CityModel>")
+    except OSError:
+        return False
+
+
 def fetch_tile(e_km: int, n_km: int, cache_dir: os.PathLike | str, max_age_days: float = 180) -> Path | None:
     name = tile_filename(e_km, n_km)
     path = Path(cache_dir) / "nrw_lod2" / name
-    if path.is_file() and time.time() - path.stat().st_mtime < max_age_days * 86400:
+    if path.is_file() and time.time() - path.stat().st_mtime < max_age_days * 86400 and _complete(path):
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(BASE_URL + name, headers={"User-Agent": USER_AGENT})
@@ -83,6 +93,9 @@ def fetch_tile(e_km: int, n_km: int, cache_dir: os.PathLike | str, max_age_days:
         raise
     tmp = path.with_suffix(".part")
     tmp.write_bytes(data)
+    if not _complete(tmp):
+        tmp.unlink()
+        raise ValueError(f"{name} ist unvollständig")
     tmp.replace(path)
     return path
 

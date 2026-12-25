@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
-from .net import urlopen
+from .net import reason, urlopen
 
 UA = f"Airportbuilder/{__version__} (X-Plane scenery tool)"
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
@@ -53,7 +53,10 @@ def _get(url: str, data: bytes | None = None, browser: bool = False, timeout: fl
         "User-Agent": BROWSER_UA if browser else UA,
         "Accept-Language": "de,en;q=0.8"})
     with urlopen(req, timeout=timeout) as r:
-        return r.read().decode("utf-8", errors="replace")
+        text = r.read().decode("utf-8", errors="replace")
+    if not text.strip():
+        raise ValueError("leere Antwort")
+    return text
 
 
 def _norm(s: str) -> str:
@@ -340,14 +343,15 @@ def search(xplane_root: Path | str | None, icao: str, airport_name: str, cache_d
                 try:
                     found += fu.result()
                 except Exception as e:  # noqa: BLE001 – eine Quelle darf ausfallen
-                    errors[name] = str(e)[:200]
-                    log(f"Szenerie-Suche: {name} nicht erreichbar ({e})")
+                    errors[name] = f"{name} {reason(e)}"
+                    log(f"Szenerie-Suche: {errors[name]}")
         raw = {"found": found, "errors": errors, "time": time.time()}
-        try:
-            cp.parent.mkdir(parents=True, exist_ok=True)
-            cp.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
-        except OSError:
-            pass
+        if not errors:                          # einen Ausfall nicht einen Tag lang aufheben
+            try:
+                cp.parent.mkdir(parents=True, exist_ok=True)
+                cp.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+            except OSError:
+                pass
     gw = next((f for f in raw["found"] if f["kind"] == "gateway"), None)
     base_rank, base_label = baseline(installed, gw.get("installed_type3d") if gw else None)
     results, hidden = [], []
