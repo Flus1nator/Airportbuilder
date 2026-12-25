@@ -188,7 +188,21 @@ function drawMade() {
       ${it.draft ? '<span class="pill noted">gemerkt</span>' : ""}<button type="button" class="btn tiny lm-drop" title="Verwerfen" aria-label="${esc(it.name)} verwerfen">✕</button></li>`).join("")
     || '<li class="muted">Noch nichts erzeugt.</li>';
   for (const id of ["lm-3d", "lm-change", "lm-photos"]) $("#" + id).disabled = !LM.sel;
+  $("#lm-clear").disabled = !LM.made.length;
 }
+$("#lm-clear").addEventListener("click", async () => {
+  const n = LM.made.length, drafts = LM.made.filter((x) => x.draft).length;
+  const lines = [n === 1 ? "1 erzeugte Landmarke wird aus dieser Liste entfernt." : `${n} erzeugte Landmarken werden aus dieser Liste entfernt.`,
+    !drafts ? "" : drafts === 1 ? "1 davon hast du geändert, diese Änderung geht verloren." : `${drafts} davon hast du geändert, diese Änderungen gehen verloren.`,
+    "In Bibliothek und X-Plane ändert sich nichts."].filter(Boolean);
+  if (await ask("Liste leeren?", lines.map((t) => `<p>${t}</p>`).join(""), [["", "Abbrechen"], ["go", "Liste leeren", "primary"]]) !== "go") return;
+  try {
+    LM.made = (await api("/api/landmarks_drop", { ids: LM.made.map((x) => x.id) })).made;
+    LM.off.clear(); await loadLibrary();
+    logLine(n === 1 ? "1 Landmarke aus der Liste entfernt." : `${n} Landmarken aus der Liste entfernt.`);
+  } catch (x) { alert(x.message); }
+  lmDraw();
+});
 $("#lm-made").addEventListener("click", async (e) => {
   const id = e.target.closest("li")?.dataset.id;
   if (!id) return;
