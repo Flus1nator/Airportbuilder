@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-22.04]
-        part: [Programm, Oberfläche]
+        part: [Programm, Oberfläche 1, Oberfläche 2, Oberfläche 3, Oberfläche 4]
         include:
           # Unter Linux öffnet sich die Oberfläche im Standardbrowser, oft ist das Firefox
           - os: ubuntu-22.04
@@ -54,11 +54,13 @@ jobs:
         # --with-deps lädt unter Windows minutenlang Medienpakete, die hier niemand braucht
         run: python -m playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} ${{ matrix.part == 'Firefox' && 'firefox' || 'chromium' }}
       - name: Tests der Oberfläche
-        if: matrix.part == 'Oberfläche'
+        if: startsWith(matrix.part, 'Oberfläche')
         env:
           AB_LEDGER_DIR: build/buch
+          PART: ${{ matrix.part }}
           AB_WAIT: 60                          # die Windows-Rechner brauchen zum Laden der Seite manchmal über 20 Sekunden
-        run: python -m pytest -q tests/e2e -n 3 --durations 10 --dist loadfile --cov=airportbuilder --cov-branch --cov-report=
+        # Vier Rechner teilen sich die Tests, jeder nimmt jeden vierten
+        run: AB_SHARD="${PART##* }/4" python -m pytest -q tests/e2e -n 3 --durations 10 --dist worksteal --cov=airportbuilder --cov-branch --cov-report=
       - name: Oberfläche öffnet sich in Firefox
         if: matrix.part == 'Firefox'
         env:

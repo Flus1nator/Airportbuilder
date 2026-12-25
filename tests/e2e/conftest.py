@@ -53,6 +53,9 @@ def pytest_collection_modifyitems(items):
     for i in mine:
         if not i.get_closest_marker("timeout"):
             i.add_marker(pytest.mark.timeout(max(60, WAIT * 6)))
+    if shard := os.environ.get("AB_SHARD"):              # „2/4“: dieser Rechner macht jeden vierten Test ab dem zweiten
+        n, of = map(int, shard.split("/"))
+        items[:] = [i for i in items if i not in mine] + mine[n - 1::of]
 
 
 @pytest.hookimpl(wrapper=True)

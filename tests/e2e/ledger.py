@@ -123,7 +123,7 @@ class Report:
     def write(self) -> None:
         folder = os.environ.get("AB_LEDGER_DIR")
         if folder:
-            f = Path(folder) / f"lauf_{os.getpid()}.json"
+            f = Path(folder) / f"lauf_{os.environ.get('AB_SHARD', '1/1')[0]}_{os.getpid()}.json"
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(json.dumps({"collected": self.collected, "passed": self.passed, "failed": self.failed, "skipped": self.skipped,
                                      "ledger": self.ledger.to_json()}, ensure_ascii=False), encoding="utf-8")
