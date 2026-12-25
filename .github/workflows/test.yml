@@ -1,0 +1,64 @@
+name: Tests
+
+# Prüft jeden Stand eines Arbeitszweigs unter Windows und Linux, auch vor einer Veröffentlichung.
+on:
+  push:
+    branches: ["claude/**"]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Zweige dieses Repos hat schon der Push geprüft
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+        part: [Programm, Oberfläche]
+        include:
+          # Unter Linux öffnet sich die Oberfläche im Standardbrowser, oft ist das Firefox
+          - os: ubuntu-22.04
+            part: Firefox
+    name: ${{ matrix.part }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Pakete
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-test.txt
+      - name: Tests des Programms
+        if: matrix.part == 'Programm'
+        run: python -m pytest -q tests --ignore tests/e2e --ignore tests/live --cov=airportbuilder --cov-branch --cov-report=xml:build/coverage.xml
+      - name: Browser
+        if: matrix.part != 'Programm'
+        run: python -m playwright install --with-deps ${{ matrix.part == 'Firefox' && 'firefox' || 'chromium' }}
+      - name: Tests der Oberfläche
+        if: matrix.part == 'Oberfläche'
+        run: python -m pytest -q tests/e2e -n 4 --dist loadfile
+      - name: Oberfläche öffnet sich in Firefox
+        if: matrix.part == 'Firefox'
+        env:
+          AB_BROWSER: firefox
+        run: python -m pytest -q tests/e2e/test_smoke.py
+      - name: Bilder und Protokolle gescheiterter Tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fehler ${{ matrix.part }} ${{ matrix.os }}
+          path: build/
+          if-no-files-found: ignore
