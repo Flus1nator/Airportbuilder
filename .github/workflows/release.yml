@@ -3,6 +3,8 @@ name: Release
 # Bei jedem Push auf main: Für die Version in airportbuilder/__init__.py die Windows- und die
 # Linux-Ausgabe bauen und als GitHub-Release v<Version> veröffentlichen. Fehlt einem bestehenden
 # Release eine der beiden Dateien, wird nur diese nachgebaut und ergänzt.
+# Gebaut wird erst, wenn alle Tests und die Auswertung grün sind. Von einem Arbeitszweig aus gestartet
+# (workflow_dispatch) läuft alles bis zum fertigen Paket, veröffentlicht wird nur von main.
 on:
   push:
     branches: [main]
@@ -15,8 +17,14 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.ver.outputs.version }}
       exists: ${{ steps.ver.outputs.exists }}
@@ -40,9 +48,10 @@ jobs:
           grep -qx "$lin" <<< "$assets" && echo "need_linux=false" >> "$GITHUB_OUTPUT" || echo "need_linux=true" >> "$GITHUB_OUTPUT"
 
   windows:
-    needs: prepare
+    needs: [test, prepare]
     if: needs.prepare.outputs.need_windows == 'true'
     runs-on: windows-latest
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -51,11 +60,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Tests
+      - name: Pakete
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pytest pyinstaller
-          python -m pytest -q tests --ignore tests/e2e
+          python -m pip install -r requirements.txt pyinstaller
       - name: exe bauen
         run: |
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name Airportbuilder --icon assets/airportbuilder.ico \
@@ -102,20 +110,20 @@ jobs:
           path: Airportbuilder-*-windows.zip
 
   linux:
-    needs: prepare
+    needs: [test, prepare]
     if: needs.prepare.outputs.need_linux == 'true'
     # ältere Ubuntu-Basis, damit die Binärdatei auch auf älteren Distributionen läuft (glibc)
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Tests
+      - name: Pakete
         run: |
           python -m pip install --upgrade pip
-          python -m pip install Pillow certifi numpy "opencv-python-headless>=5.0,<6" "anthropic>=1.0" pytest pyinstaller
-          python -m pytest -q tests --ignore tests/e2e
+          python -m pip install Pillow certifi numpy "opencv-python-headless>=5.0,<6" "anthropic>=1.0" pyinstaller
       - name: Bildanbieter von GitHub laden (nur Hinweis, ein Ausfall hält das Release nicht auf)
         continue-on-error: true
         run: python -c "from airportbuilder import ortho4xp_import as o; s, p = o.from_github(); print(s, [e['key'] for e in p])"
@@ -152,12 +160,16 @@ jobs:
           path: Airportbuilder-*-linux-x86_64.tar.gz
 
   publish:
-    needs: [prepare, windows, linux]
+    needs: [test, prepare, windows, linux]
+    # Ein übersprungener Bau zählt nur, wenn seine Datei schon am Release hängt. Abgebrochen zählt nie.
     if: >-
-      always() && needs.prepare.result == 'success' &&
-      (needs.windows.result == 'success' || needs.linux.result == 'success') &&
-      needs.windows.result != 'failure' && needs.linux.result != 'failure'
+      always() && github.ref == 'refs/heads/main' &&
+      needs.test.result == 'success' && needs.prepare.result == 'success' &&
+      (needs.windows.result == 'success' || (needs.windows.result == 'skipped' && needs.prepare.outputs.need_windows == 'false')) &&
+      (needs.linux.result == 'success' || (needs.linux.result == 'skipped' && needs.prepare.outputs.need_linux == 'false')) &&
+      (needs.windows.result == 'success' || needs.linux.result == 'success')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
