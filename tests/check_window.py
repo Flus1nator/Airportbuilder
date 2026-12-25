@@ -52,7 +52,7 @@ def drive(page, copied=clipboard) -> None:
     page.locator("#pb-claude").click()
     page.locator("#cl-wish").fill("Tor nach links – größer")
     page.locator("#cl-show").click()
-    page.wait_for_function("() => document.querySelector('#cl-prompt').value.includes('Tor nach links')")
+    page.wait_for_function("() => document.querySelector('#cl-prompt')?.value.includes('Tor nach links')")
     text = page.locator("#cl-prompt").input_value()
     page.locator("#cl-copy").click()
     page.locator(".cl-log", has_text="Der Prompt ist kopiert.").wait_for()

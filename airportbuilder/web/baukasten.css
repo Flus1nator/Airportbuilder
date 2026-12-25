@@ -14,7 +14,7 @@
 #pb-root details .grid2, #pb-root details .check { margin-top: 6px; }
 #pb-fotos.active { border-color: var(--accent); color: var(--accent); }
 .pb-3d .pb-tools { position: absolute; left: 10px; top: 10px; z-index: 2; display: flex; gap: 6px; }
-#pb-status.viewer-status { left: auto; bottom: auto; right: 10px; top: 10px; max-width: calc(100% - 230px); }
+#pb-status.viewer-status { left: auto; bottom: auto; right: 10px; top: 10px; max-width: max(100px, calc(100% - 230px)); }
 #pb-status:empty { display: none; }
 .pb-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 2; display: flex; gap: 10px; align-items: center;
   width: max-content; max-width: calc(100% - 20px); background: rgba(22, 26, 33, .9); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px 5px 12px; }
