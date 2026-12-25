@@ -294,13 +294,16 @@ def test_simbrief(ui, app, monkeypatch):
     query = parse_qs(urlsplit(opened[-1]).query)
     assert query == {"orig": ["EDXX"], "dest": ["EDYY"], "fl": ["15000"], "route": ["DCT MITTE"]}
 
-    ui.page.reload()                                        # der Name steht beim nächsten Mal schon da
-    ui.idle()
+    ui.click("#rt-sb")
+    assert not ui.page.locator("#rt-sb-box").is_visible()
+
+
+def test_simbrief_name_is_remembered(ui, app):
+    app.state.settings["simbrief_user"] = "Uebung"
+    ui.open()
     ui.route_step("plan")
     ui.click("#rt-sb")
     assert ui.page.locator("#rt-sb-user").input_value() == "Uebung"
-    ui.click("#rt-sb")
-    assert not ui.page.locator("#rt-sb-box").is_visible()
 
 
 def test_orthos_around_an_airport(ui):
