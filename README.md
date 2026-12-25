@@ -159,12 +159,14 @@ die Originalfotos nicht.
 1. Reiter *Route & Orthos*: Start und Ziel (ICAO) eingeben und *Planen*, die Route einzeichnen, einen Flugplan öffnen (.fms, .lnmpln, .gpx, .kml, .pln) oder den letzten Plan aus SimBrief laden.
 2. Punkte auf der Karte ziehen oder anklicken und löschen, mit ＋ einfügen, per Rechtsklick einen der drei nächsten Flugplätze als Ziel wählen. *Optimieren* sucht bei IFR den Weg über Luftstraßen und ordnet bei VFR die Punkte.
 3. *In das FMS von X-Plane laden* speichert die Route in `Output/FMS plans`, *Exportieren* schreibt .fms, .lnmpln, .pln, .fpl, .gpx oder .kml. Der Name besteht aus Start, Ziel und laufender Nummer (`LEPALEIB01`).
-4. Qualitätsstufe wählen und *Route prüfen*. Danach steht bei jeder Stufe die Datenmenge, und die neuen Luftbilder lassen sich auf der Karte und in 3D ansehen, samt Landmarken.
+4. Qualitätsstufe wählen und *Route prüfen*. *Flugprofil optimiert* (Vorgabe bei IFR) senkt die Detailstufe mit steigender Flughöhe, *Hoch*, *Mittel* und *Niedrig* gelten für die ganze Route. Danach steht bei jeder Stufe die Datenmenge, und die neuen Luftbilder lassen sich auf der Karte und in 3D ansehen, samt Landmarken.
 5. *Orthos erzeugen* schreibt die Pakete in den Arbeitsordner, erst *In X-Plane importieren* ändert den Simulator.
 
 - **Vorhandene Kacheln:** grün = aktiv, orange = inaktiv oder im Backup, durchgezogen = vom Airportbuilder, gestrichelt = schon vorher da. Nach dem Anklicken lassen sie sich schalten, in einer anderen Detailstufe neu erzeugen und auf Landmarken prüfen.
 - **Navigationsdaten:** aus deiner X-Plane-Installation (`Custom Data` vor `Resources/default data`). Nur für den Simulator, nicht für echte Flüge.
-- **Detailstufe:** nach Höhe über Grund, 18 an Start und Ziel, 14 ab etwa FL100. *VFR* nimmt für die ganze Route Stufe 18. Abseits der Route sinkt die Stufe mit dem Abstand.
+- **Detailstufe:** bei *Flugprofil optimiert* nach Höhe über Grund, 18 an Start und Ziel, 14 ab etwa FL100.
+- **Landmarken:** bei *VFR* entlang der ganzen Route, bei *IFR* nur im Umkreis von 15 km um Start und Ziel.
+- **Breite:** Abseits der Route sinkt die Stufe mit dem Abstand.
 - **Gelände:** Netz, Höhen und Wasser stammen aus deiner X-Plane-Standardszenerie, nur die Texturen werden ersetzt. Die Pakete enthalten deshalb Daten von Laminar und dürfen nicht weitergegeben werden.
 - **Overlays:** Straßen, Wälder und Autogen der Standardszenerie als `yAirportbuilder_Overlays`. Sie entstehen nur, wo Orthos liegen und kein anderes Overlay-Paket die Kachel abdeckt.
 - **Gebiete:** Spanien, Österreich, Schweiz, Niederlande, Frankreich.

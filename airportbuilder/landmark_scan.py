@@ -138,14 +138,16 @@ SELECT ?i ?a ?o ?h ?c ?w ?de ?en WHERE {{ hint:Query hint:optimizer "None".
     return list(out.values())
 
 
-def _query(where: str, km: float) -> str:
+def _query(areas: list[str], km: float) -> str:
     """Je größer der Ausschnitt, desto auffälliger müssen die Bauwerke sein."""
     tall = '[height~"^([89][0-9]|[1-9][0-9][0-9])"]' if km > 150 else '[height~"^([4-9][0-9]|[1-9][0-9][0-9])"]' if km > 60 else "[height]"
     known = "[wikidata]" if km > 150 else ""
-    parts = [f'nwr[man_made~"^(tower|communications_tower|chimney|cooling_tower)$"]{tall}{where};',
-             f"nwr[man_made=lighthouse]{known}{where};", f"nwr[building][wikidata]{tall}{where};"]
-    if km <= 150:
-        parts.append(f'nwr[man_made~"^(water_tower|windmill)$"]{"[wikidata]" if km > 60 else ""}{where};')
+    parts = []
+    for where in areas:
+        parts += [f'nwr[man_made~"^(tower|communications_tower|chimney|cooling_tower)$"]{tall}{where};',
+                  f"nwr[man_made=lighthouse]{known}{where};", f"nwr[building][wikidata]{tall}{where};"]
+        if km <= 150:
+            parts.append(f'nwr[man_made~"^(water_tower|windmill)$"]{"[wikidata]" if km > 60 else ""}{where};')
     return f"[out:json][timeout:60];({''.join(parts)});out center tags 1500;"
 
 
@@ -302,9 +304,15 @@ def _near_route(e: Entry, route: list[tuple[float, float]], width: float) -> boo
 
 
 def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, float]] | None = None, width_m: float = 5000,
-         log: Log = print) -> dict:
-    """Vorschläge samt Prüfung der vorhandenen Szenerie: {items, more}"""
-    if route:
+         log: Log = print, ends_only: bool = False) -> dict:
+    """Vorschläge samt Prüfung der vorhandenen Szenerie: {items, more}. ends_only: nur im Umkreis von Start und Ziel."""
+    if route and ends_only:
+        ends = list(dict.fromkeys((route[0], route[-1])))
+        boxes = [(la - width_m / 111_000, lo - width_m / 111_000 / k, la + width_m / 111_000, lo + width_m / 111_000 / k)
+                 for la, lo in ends for k in [max(0.2, math.cos(math.radians(la)))]]
+        areas = [f"(around:{width_m:.0f},{la:.4f},{lo:.4f})" for la, lo in ends]
+        km = width_m * 2 / 1000
+    elif route:
         la, lo = [p[0] for p in route], [p[1] for p in route]
         pad = width_m / 111_000
         k = max(0.2, math.cos(math.radians(sum(la) / len(la))))
@@ -312,7 +320,7 @@ def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, floa
         length = sum(distance_m((a[1], a[0]), (b[1], b[0])) for a, b in zip(route, route[1:])) / 1000
         step = max(1, len(route) // 200)
         line = route[::step] + ([route[-1]] if (len(route) - 1) % step else [])
-        where = f"(around:{width_m:.0f}," + ",".join(f"{a:.4f},{b:.4f}" for a, b in line) + ")"
+        areas, boxes = [f"(around:{width_m:.0f}," + ",".join(f"{a:.4f},{b:.4f}" for a, b in line) + ")"], [box]
         km = min(149.0, length * 0.2) if length < 1000 else 200.0
     else:
         s, w, n, e = box
@@ -321,15 +329,20 @@ def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, floa
         km = span_km(box)
         if km > MAX_KM:
             raise ValueError(f"Der Ausschnitt ist mit rund {km:.0f} km zu groß. Bitte näher heranzoomen (höchstens {MAX_KM:.0f} km).")
-        where = f"({s:.3f},{w:.3f},{n:.3f},{e:.3f})"
-    inside = lambda x: not route or _near_route(x, route, width_m)  # noqa: E731
-    own = [{**e, "kind": "katalog"} for e in landmarks.find_landmarks(box) if inside(e)]
+        areas, boxes = [f"({s:.3f},{w:.3f},{n:.3f},{e:.3f})"], [box]
+
+    def inside(x: Entry) -> bool:
+        if ends_only and route:
+            return any(distance_m((x["lon"], x["lat"]), (lo, la)) <= width_m for la, lo in ends)
+        return not route or _near_route(x, route, width_m)
+
+    own = [{**e, "kind": "katalog"} for e in {x["id"]: x for b in boxes for x in landmarks.find_landmarks(b)}.values() if inside(e)]
     log("Suche Landmarken in OpenStreetMap und Wikidata …")
     note = ""
     with ThreadPoolExecutor(1) as pool:         # Wikidata ist die zweite Quelle, falls die OpenStreetMap-Server überlastet sind
-        second = pool.submit(_wikidata, cache, box, log)
+        second = pool.submit(lambda: [x for b in boxes for x in _wikidata(cache, b, log)])
         try:
-            data = _cached(cache, _query(where, km), log, 35 if km > 60 else 50).get("elements", [])
+            data = _cached(cache, _query(areas, km), log, 35 if km > 60 else 50).get("elements", [])
         except ValueError as ex:
             data, first = [], ex
         else:

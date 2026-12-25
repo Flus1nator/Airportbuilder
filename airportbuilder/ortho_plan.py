@@ -29,7 +29,7 @@ OVERLAY_PACK = "yAirportbuilder_Overlays"
 
 @dataclass
 class Options:
-    vfr: bool = False                       # ganze Route in höchster Stufe
+    vfr: bool = False                       # ganze Route in höchster Stufe, sonst sinkt sie mit der Flughöhe
     cruise_ft: float = 5000.0
     corridor_m: float = 3000.0              # beiderseits der Route in voller Stufe
     airport_m: float = 5000.0               # um Start und Ziel in höchster Stufe

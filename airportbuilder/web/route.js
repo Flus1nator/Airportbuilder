@@ -1,6 +1,7 @@
 /* Flugroute: einlesen, vorhandene Orthos prüfen, Detailstufen und Luftbilder zeigen, Orthos erzeugen. */
 "use strict";
 
+const PROFILE = -1;          // Qualitätsstufe „Flugprofil optimiert“
 const RT = { route: null, rules: "vfr", plan: null, renew: new Set(), group: L.featureGroup().addTo(map), grid: L.layerGroup(), img: null, timer: null };
 // Detailstufen von grob nach fein
 const ZL_COLORS = { 14: "#6a6fc9", 15: "#4a93d4", 16: "#2fb3ad", 17: "#7fcb5b", 18: "#f5d442" };
@@ -141,6 +142,7 @@ async function airportPopup(i, draw) {
 }
 
 function setRules(v) {
+  if (v !== RT.rules) RT.zl = v === "ifr" ? PROFILE : 18;
   RT.rules = v;
   $$("[data-rules]").forEach((b) => { b.classList.toggle("active", b.dataset.rules === v); b.setAttribute("aria-pressed", b.dataset.rules === v); });
   $("#rt-opt").title = v === "vfr" ? "Bringt die Punkte in die kürzeste Reihenfolge" : "Sucht zwischen Start und Ziel den Weg über Luftstraßen";
@@ -270,19 +272,20 @@ $("#btn-airport-ortho").addEventListener("click", async () => {
 });
 
 // ------------------------------------------------------------------ Qualitätsstufen
-const QUALITY = [[18, "Hoch"], [16, "Mittel"], [14, "Niedrig"], [0, "Nur Landmarken"]];
-RT.zl = 18;
+const QUALITY = [[PROFILE, "Flugprofil optimiert"], [18, "Hoch"], [16, "Mittel"], [14, "Niedrig"], [0, "Nur Landmarken"]];
 function drawQuality() {
+  if (!RT.plan && !QUALITY.some(([q]) => q === RT.zl)) RT.zl = RT.rules === "ifr" ? PROFILE : 18;      // Rest einer Kachel-Aktualisierung
   const sizes = Object.fromEntries((RT.plan?.qualities || []).map((q) => [q.zl, q]));
   const list = RT.plan?.single_tiles ? RT.plan.qualities.map((q) => [q.zl, `ZL${q.zl}`]) : QUALITY;
   $("#rt-quality").innerHTML = list.map(([zl, name]) => {
     const q = sizes[zl], sub = !zl ? "keine Orthos" : q && !q.textures ? "nichts zu erzeugen" : q ? `${gb(q.disk_mb)}, ${q.textures.toLocaleString("de")} Texturen` : "Größe nach der Prüfung";
-    return `<button type="button" role="radio" aria-checked="${RT.zl === zl}" class="btn${RT.zl === zl ? " active" : ""}" data-zl="${zl}"><b>${name}</b>${zl && !RT.plan?.single_tiles ? `<span>bis ZL${zl}</span>` : ""}<span class="muted small">${sub}</span></button>`;
+    return `<button type="button" role="radio" aria-checked="${RT.zl === zl}" class="btn${RT.zl === zl ? " active" : ""}" data-zl="${zl}"><b>${name}</b>${RT.plan?.single_tiles ? "" : zl === PROFILE ? "<span>ZL18 am Boden bis ZL14 ab FL100</span>" : zl ? `<span>ganze Route ZL${zl}</span>` : `<span>${RT.rules === "ifr" ? "um Start und Ziel" : "entlang der Route"}</span>`}<span class="muted small">${sub}</span></button>`;
   }).join("");
-  $("#rt-rules-note").textContent = !RT.zl ? "Es werden nur Landmarken im Umkreis der Route gesucht."
-    : RT.rules === "vfr" ? `Die ganze Route bekommt Detailstufe ${RT.zl}.`
-      : RT.zl === 14 ? "Überall Detailstufe 14." : `Detailstufe ${RT.zl} an Start und Ziel, unterwegs je nach Höhe über Grund weniger, ab FL100 Stufe 14.`;
-  $("#rt-plan").textContent = RT.zl ? "Route prüfen" : "Landmarken entlang der Route suchen";
+  $("#rt-rules-note").textContent = !RT.zl ? (RT.rules === "ifr" ? "Es werden nur Landmarken um Start und Ziel gesucht." : "Es werden nur Landmarken entlang der Route gesucht.")
+    : RT.zl === PROFILE ? "Detailstufe 18 an Start und Ziel. Mit steigender Flughöhe über Grund sinkt sie, ab etwa FL100 gilt Stufe 14."
+      : `Die ganze Route bekommt Detailstufe ${RT.zl}, unabhängig von der Flughöhe.`;
+  $("#rt-plan").textContent = RT.zl ? "Route prüfen" : RT.rules === "ifr" ? "Landmarken um Start und Ziel suchen" : "Landmarken entlang der Route suchen";
+  $("#rt-landmarks-text").textContent = RT.rules === "ifr" ? "Danach Landmarken um Start und Ziel suchen" : "Danach Landmarken entlang der Route suchen";
 }
 $("#rt-quality").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-zl]");
@@ -293,8 +296,10 @@ $("#rt-quality").addEventListener("click", async (e) => {
   const d = await withBusy("Qualitätsstufe wird gewechselt …", () => api("/api/route/quality", { version: RT.plan.version, zl: RT.zl }));
   if (d) showPlan(d);
 });
+// VFR: entlang der ganzen Route. IFR: nur um Start und Ziel, unterwegs ist man dafür zu hoch.
 function routeLandmarks() {
-  const pts = RT.route.points.map((p) => [p.lat, p.lon]);
+  const pts = RT.route.points.map((p) => [p.lat, p.lon]), ends = [RT.route.points[0], RT.route.points[pts.length - 1]].map((p) => p.name || "freiem Punkt");
+  if (RT.rules === "ifr" && pts.length > 1) return lmScan({ route: pts, ends_only: true, width_m: 15000 }, `15 km um ${[...new Set(ends)].join(" und ")}`, RT.built);
   return lmScan({ route: pts, width_m: Math.max(2, Number($("#rt-width").value) || 3) * 1000 }, `Entlang ${RT.route.name || "der Route"}`, RT.built);
 }
 
@@ -309,7 +314,7 @@ function clearPlan() {
 }
 function showPlan(d) {
   clearPlan();
-  RT.plan = d; RT.zl = d.max_zl;
+  RT.plan = d; RT.zl = d.quality;
   if (d.single_tiles) $("#rt-options").classList.remove("hidden");
   $("#rt-tiles-title").textContent = d.single_tiles ? "Ausgewählte Kacheln" : "Kacheln entlang der Route";
   for (const id of ["#rt-width-row", "#rt-plan", "#rt-rules-note"]) $(id).classList.toggle("hidden", d.single_tiles || (id === "#rt-width-row" && isSingle()));
@@ -322,7 +327,7 @@ async function makePlan() {
   if (!RT.zl) return routeLandmarks();
   const d = await withBusy("Route wird geprüft, Gelände und Luftbildquellen werden abgefragt …", () => api("/api/route/plan", {
     route: RT.route, renew: [...RT.renew],
-    options: { vfr: RT.rules === "vfr", cruise_ft: cruise(), max_zl: RT.zl, corridor_m: (Number($("#rt-width").value) || 3) * 1000 } }));
+    options: { vfr: RT.zl !== PROFILE, cruise_ft: cruise(), max_zl: RT.zl === PROFILE ? 18 : RT.zl, corridor_m: (Number($("#rt-width").value) || 3) * 1000 } }));
   if (d) showPlan(d);
 }
 $("#rt-plan").addEventListener("click", makePlan);

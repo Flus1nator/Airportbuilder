@@ -359,6 +359,7 @@ input[type=range] { padding: 0; }
 .rt-sub { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 8px 0; margin: 8px 0; }
 .rt-quality { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .rt-quality .btn { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; padding: 8px 10px; }
+.rt-quality [data-zl="-1"] { grid-column: 1 / -1; }
 .rt-quality .btn.active { border-color: var(--accent); background: #1c2d45; }
 .rt-dot { display: grid; place-items: center; border-radius: 50%; background: #ff4fd8; border: 2px solid #10131a; box-shadow: 0 0 0 1px rgba(255, 255, 255, .5); cursor: grab; }
 .rt-dot.ap { background: #fff; }

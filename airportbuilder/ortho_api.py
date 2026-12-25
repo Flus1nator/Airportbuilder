@@ -29,7 +29,8 @@ if TYPE_CHECKING:
     from .server import AppState
 
 
-QUALITIES = (18, 16, 14)                    # Hoch, Mittel, Niedrig
+PROFILE = -1                                # „Flugprofil optimiert“: Detailstufe nach Flughöhe
+QUALITIES = (PROFILE, 18, 16, 14)           # dazu Hoch, Mittel, Niedrig: ganze Route in dieser Stufe
 
 
 @dataclass
@@ -60,6 +61,7 @@ class Plan:
         self.route, self.options, self.samples = route, options, samples
         self.tiles: dict[Tile, TilePlan] = {}
         self.version = str(time.time_ns())
+        self.by_quality: dict[int, Samples] = {}
         self.wishes: dict[str, tuple] = {}  # nur beim Aktualisieren einzelner Kacheln
 
     def leaf(self, zl: int, x: int, y: int) -> tuple[TilePlan, Cell] | None:
@@ -149,8 +151,12 @@ def make_plan(st: "AppState", route: Route, opt: Options, renew: set[str]) -> Pl
         m = meshes.get((math.floor(lat), math.floor(lon)))
         return m.ground_ft(lat, lon) if m else 0.0
 
-    s = sample_route(route, replace(opt, max_zl=MAX_ZL), ground)       # begrenzt wird erst je Qualitätsstufe
-    plan = Plan(route, opt, s)
+    full = sample_route(route, replace(opt, vfr=True, max_zl=MAX_ZL), ground)
+    now = opt.max_zl if opt.vfr else PROFILE
+    levels = {q: full.capped(q) for q in {*QUALITIES, now} if q != PROFILE}
+    levels[PROFILE] = sample_route(route, replace(opt, vfr=False, max_zl=MAX_ZL), ground)
+    plan = Plan(route, opt, levels[now])
+    plan.by_quality = levels
     for t in tiles:
         mesh = meshes[t]
         tp = plan.tiles[t] = TilePlan(t, "neu", mesh=mesh)
@@ -164,8 +170,8 @@ def make_plan(st: "AppState", route: Route, opt: Options, renew: set[str]) -> Pl
         if not tp.mask.land.any():
             tp.state = "meer"
             continue
-        tp.choices = {zl: plan_cells(t, s.capped(zl), tp.mask, zl) for zl in {*QUALITIES, opt.max_zl}}
-        tp.cells = tp.choices[opt.max_zl]
+        tp.choices = {q: plan_cells(t, s, tp.mask, MAX_ZL if q == PROFILE else q) for q, s in levels.items()}
+        tp.cells = tp.choices[now]
         if ex is not None and tile_name(t) not in renew:
             tp.state = "vorhanden"
             want = max(c.zl for c in tp.cells)
@@ -242,12 +248,16 @@ def api_plan(st: "AppState", body: dict) -> dict:
     return _plan_json(st, plan)
 
 
+def _quality(plan: Plan) -> int:
+    return PROFILE if plan.samples is not None and not plan.options.vfr else plan.options.max_zl
+
+
 def _plan_json(st: "AppState", plan: Plan) -> dict:
     new = [t for t in plan.tiles.values() if t.state == "neu"]
     folder = changes.work_dir(st.settings, st.root)
     return {"version": plan.version, "tiles": [t.to_json() for t in plan.tiles.values()], "total": summary([c for t in new for c in t.cells]),
             "profile": _profile(plan), "length_nm": round(plan.route.length_m() / 1852, 1), "folder": str(folder),
-            "free_mb": ortho_build.free_mb(folder), "single_tiles": plan.samples is None, "max_zl": plan.options.max_zl,
+            "free_mb": ortho_build.free_mb(folder), "single_tiles": plan.samples is None, "quality": _quality(plan),
             "qualities": [{**summary([c for t in new for c in t.choices.get(zl, ())]), "zl": zl}
                           for zl in (QUALITIES if plan.samples is not None else range(MAX_ZL, MIN_ZL - 1, -1))]}
 
@@ -261,7 +271,9 @@ def api_quality(st: "AppState", body: dict) -> dict:
             raise ValueError("Der Plan ist nicht mehr aktuell. Bitte noch einmal prüfen.")
         if o.job is not None and not o.job.finished:
             raise ValueError("Es werden gerade Orthos erzeugt.")
-        new = Plan(plan.route, replace(plan.options, max_zl=zl), plan.samples)
+        new = Plan(plan.route, replace(plan.options, vfr=zl != PROFILE, max_zl=MAX_ZL if zl == PROFILE else zl),
+                   plan.by_quality.get(zl, plan.samples))
+        new.by_quality = plan.by_quality
         new.wishes = plan.wishes
         for k, t in plan.tiles.items():
             if zl not in t.choices and t.state == "neu":

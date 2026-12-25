@@ -59,7 +59,8 @@ def api_scan(st: AppState, body: dict) -> dict:
     box = tuple(float(v) for v in body["bbox"]) if body.get("bbox") else None
     if not route and (box is None or len(box) != 4):
         raise ValueError("Es fehlt der Ausschnitt.")
-    d = landmark_scan.scan(st.root, st.cache_dir, box, route, min(15000.0, max(500.0, float(body.get("width_m") or 5000))), st.log)
+    d = landmark_scan.scan(st.root, st.cache_dir, box, route, min(15000.0, max(500.0, float(body.get("width_m") or 5000))), st.log,
+                           bool(body.get("ends_only")))
     if not body.get("quiet"):                   # Prüfung einer einzelnen Kachel lässt die Vorschlagsliste in Ruhe
         st.scan = {e["id"]: e for e in d["items"]}
     return {**d, "items": [_public(e) for e in d["items"]]}

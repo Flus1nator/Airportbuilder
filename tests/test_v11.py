@@ -452,3 +452,24 @@ def test_scan_prefers_openstreetmap_position(tmp_path, monkeypatch):
     monkeypatch.setattr(ls, "judge", lambda e, s, have: {"status": "fehlt"})
     d = ls.scan(tmp_path, tmp_path, (46.5, 7.0, 47.0, 8.0), log=lambda t: None)
     assert [e["name"] for e in d["items"]] == ["Sender"] and not d["note"]
+
+
+def test_landmarks_only_around_start_and_destination(tmp_path, monkeypatch):
+    from airportbuilder import landmark_scan as ls
+    asked = []
+
+    def tower(n, lat, lon):
+        return {"type": "node", "id": n, "lat": lat, "lon": lon, "tags": {"man_made": "communications_tower", "height": "90", "name": f"T{n}"}}
+
+    def answer(cache, query, ask):
+        asked.append(query)
+        return {"results": {"bindings": []}} if "wikibase" in query else {"elements": [tower(1, 47.05, 7.0), tower(2, 47.0, 8.5), tower(3, 47.0, 10.05)]}
+    monkeypatch.setattr(ls, "_keep", answer)
+    monkeypatch.setattr(ls.landmarks, "check", lambda root, items, cache, log: {e["id"]: {} for e in items})
+    monkeypatch.setattr(ls.landmarks, "installed", lambda root: {})
+    monkeypatch.setattr(ls, "judge", lambda e, s, have: {"status": "fehlt"})
+    route = [(47.0, 7.0), (47.0, 8.5), (47.0, 10.0)]
+    names = lambda **k: sorted(e["name"] for e in ls.scan(tmp_path, tmp_path, None, route, 15000, lambda t: None, **k)["items"])  # noqa: E731
+    assert names(ends_only=True) == ["T1", "T3"]
+    assert sum("around:15000,47.0000,8.5" in q for q in asked) == 0
+    assert names() == ["T1", "T2", "T3"]
