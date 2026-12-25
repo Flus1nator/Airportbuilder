@@ -84,3 +84,41 @@ class AirportUi(BaseUi):
         box = self.page.locator(selector).bounding_box()
         x, y = box["x"] + box["width"] * .3, box["y"] + box["height"] * .6
         self.drag((x, y), (x + 250, y - 40))
+
+    # -------------------------------------------------------------- Bibliothek
+
+    def library_view(self) -> None:
+        self.step("buildings")
+        self.click('#body-buildings [data-view="library"]')
+        self.idle()
+
+    def imported_hall(self, folder) -> None:
+        """MSFS-Paket mit gemustertem Modell importieren, damit es eine Textur zum Bearbeiten gibt."""
+        from PIL import Image
+
+        from ..msfs_fixture import make_package
+        package = make_package(folder, 50.864, 7.146)
+        picture = Image.new("RGB", (64, 64), (200, 50, 50))
+        for x in range(64):
+            for y in range(64):
+                if (x // 8 + y // 8) % 2:
+                    picture.putpixel((x, y), (40, 60, 200))
+        picture.save(package / "scenery" / "world" / "scenery" / "TEXTURE" / "HALLE.PNG.DDS", "PNG")
+        self.step("buildings")
+        self.click('#body-buildings [data-view="import"]')
+        self.change("#imp-path", str(package))
+        self.check("#imp-enhance", False)
+        self.click("#btn-import")
+        self.job_done()
+
+    def store_hall(self, folder, name: str) -> None:
+        """Importiertes Modell in 3D anklicken und unter diesem Namen in die Bibliothek legen."""
+        self.imported_hall(folder)
+        self.click('#imp-list li[data-obj="0"]')
+        self.click("#io-3d")
+        self.wait3d()
+        self.accept_next(name)
+        self.click("#v-info-store")
+        self.idle()
+        self.dialog()
+        self.click("#v-close")
