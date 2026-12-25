@@ -44,11 +44,11 @@ def test_runways_and_taxiways(ui):
     assert ui.page.evaluate("() => highlightGroup.getLayers().length") == 1
     assert "selected" in ui.page.locator('#twy-list li[data-name="A"]').get_attribute("class")
     ui.look_at(39.521, 2.514, 17)
-    assert ui.page.locator(".twy-label").count() >= 1 and ui.page.locator(".sign-label").count() == 1
     def labels(twy: str, signs: int):
         """Leaflet blendet entfernte Schilder erst aus."""
         ui.page.wait_for_function(f"() => document.querySelectorAll('.twy-label').length {twy} && document.querySelectorAll('.sign-label').length === {signs}")
 
+    labels(">= 1", 1)
     ui.check("#opt-labels", False)
     labels("=== 0", 1)
     ui.check("#opt-signs", False)
@@ -144,3 +144,52 @@ def test_step_numbers_and_surroundings(ui):
     assert ui.page.locator("#area-route").is_visible() and ui.text("#sub-airport") == "Noch kein Flughafen geöffnet"
     assert ui.text("#rt-title") != "Flugroute" and "Umkreis" in ui.text("#rt-info")
     assert "LEXX" in ui.page.evaluate("() => JSON.stringify(RT.route)")
+
+
+def test_legend_step_buttons_and_lists(ui):
+    lexx(ui)
+    assert ui.page.locator("#map-legend-rows").is_visible()
+    ui.click("#map-legend > summary")
+    assert ui.page.locator("#map-legend-rows").is_hidden()
+    ui.click("#map-legend > summary")
+    ui.step("layout")
+    ui.check("#opt-labels", False)
+    ui.check("#opt-labels")
+    ui.check("#opt-signs", False)
+    ui.check("#opt-signs")
+    ui.step("lighting")
+    ui.click('#body-lighting [data-add="21"]')
+    ui.look_at(39.5212, 2.5142, 17)
+    ui.click_map(39.5212, 2.5142)
+    ui.step("layout")
+    ui.click('#body-layout [data-proxy="btn-save"]')
+    ui.idle()
+    assert load_project("LEXX").layout_edits["added"]
+    ui.step("surroundings")
+    ui.click('#body-surroundings [data-proxy="btn-build"]')
+    ui.job_done()
+    if ui.page.locator("#ask[open]").count():
+        ui.answer("Schließen")
+    ui.step("ap-import")
+    ui.click('#body-ap-import [data-proxy="btn-ap-import"]')
+    ui.job_done()
+    if ui.page.locator("#ask[open]").count():
+        ui.answer("Schließen")
+    assert any("LEXX" in p for p in ui.app.packs())
+    ui.click('#body-ap-import [data-proxy="btn-build"]')
+    ui.job_done()
+    if ui.page.locator("#ask[open]").count():
+        ui.answer("Schließen")
+    assert [c for c in ui.app.changes() if c.get("icao") == "LEXX"]
+
+
+def test_a_model_without_preview(ui):
+    ui.expect_error(r"Antwort 404 von /api/(mesh|preview)")
+    ui.open_airport("EDXX")
+    ui.buildings_view()
+    ui.building("Terminal 1")
+    ui.page.locator("#be-facade-search").fill("lib/airport/gibt/es/nicht.obj")
+    ui.page.locator("#be-facade-search").press("Tab")
+    ui.idle()
+    ui.page.wait_for_function("() => !document.querySelector('#be-preview-none').classList.contains('hidden')")
+    assert ui.page.locator("#be-preview").is_hidden()

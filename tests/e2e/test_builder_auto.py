@@ -12,6 +12,9 @@ from ..test_v09 import scene, truth
 from .conftest import GREY
 
 
+pytestmark = pytest.mark.timeout(180)                  # Rechnen und 3D ohne Grafikkarte
+
+
 @pytest.fixture(autouse=True)
 def quick_computing(monkeypatch):
     """Ohne Prozesspool und mit Klassen aus den Farben des künstlichen Fotos statt aus dem Netz."""
@@ -38,7 +41,6 @@ def open_from_library(ui):
     ui.auto_ready()
 
 
-@pytest.mark.timeout(180)
 def test_from_photos_into_the_library_and_onto_the_map(ui, tmp_path):
     open_from_library(ui)
     assert ui.page.locator("#ab-run").is_disabled()

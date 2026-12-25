@@ -4,7 +4,7 @@ from PIL import Image
 
 from airportbuilder import userlib
 
-pytestmark = pytest.mark.timeout(180)                  # 3D ohne Grafikkarte ist langsam
+pytestmark = pytest.mark.timeout(300)                  # 3D ohne Grafikkarte ist langsam
 
 CANVAS = "#pb-3d canvas"
 

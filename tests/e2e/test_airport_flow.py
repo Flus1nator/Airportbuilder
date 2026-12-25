@@ -63,8 +63,15 @@ def test_scenery_search(ui, monkeypatch):
     ui.idle()
     ui.page.wait_for_function("() => document.querySelector('#scn-list li') !== null")
     assert len(searches) == 2
-    if ui.page.locator("#scn-hidden-box").is_visible():
-        ui.click("#scn-hidden-sum")
+    # Eine Szenerie, die nicht neuer ist, steht unter „Ausgeblendet“
+    GATEWAY_OLD = {"airport": {**GATEWAY["airport"], "scenery": [{**GATEWAY["airport"]["scenery"][0], "dateApproved": "2020-01-01T00:00:00Z"}]}}
+    monkeypatch.setattr(ui.app.net, "_gateway", lambda url, q, form: Answer(url, json.dumps(GATEWAY_OLD).encode(), "application/json"))
+    ui.click("#btn-scn-refresh")
+    ui.idle()
+    ui.page.locator("#scn-hidden-sum").wait_for()
+    assert ui.page.locator("#scn-hidden li").is_hidden()
+    ui.click("#scn-hidden-sum")
+    assert "Gateway-Szenerie #7" in ui.text("#scn-hidden") and ui.page.locator("#scn-hidden li").is_visible()
 
 
 def installed(app) -> list[str]:

@@ -58,6 +58,7 @@ class AirportUi(BaseUi):
         self.idle()
 
     def look_at(self, lat: float, lon: float, zoom: float = 18) -> None:
+        self.page.wait_for_function("() => !map._animatingZoom")     # sonst überholt ein laufender Flug die Ansicht
         self._view(lat, lon, zoom)
 
     # -------------------------------------------------------------- 3D
