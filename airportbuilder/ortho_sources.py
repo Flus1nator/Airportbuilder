@@ -1,7 +1,7 @@
 """Luftbildquellen und Kachel-Zwischenspeicher.
 
 Mitgeliefert werden nur Dienste, die der Herausgeber ausdrücklich zur freien Nutzung bereitstellt. Weitere kann der
-Nutzer aus seiner Ortho4XP-Installation einschalten (ortho4xp_sources.py). Alle liefern
+Nutzer mit einer Anbieterdatei ergänzen (provider_file.py). Alle liefern
 Bilder im selben Raster (Web Mercator), so passen sie ohne Umrechnen zu vorhandenen Ortho4XP-Kacheln.
 Wie bei den kombinierten Anbietern von Ortho4XP („EUR“) ergänzen sich mehrere Quellen an Landesgrenzen."""
 
@@ -46,7 +46,7 @@ class Source:
     info_url: str = ""          # WMS-Abfrage des Aufnahmedatums
     layer: str = ""             # gesetzt: url ist ein WMS-Dienst
     first_zl: int = 0           # darunter zeigt der WMS-Dienst nichts, gröbere Stufen entstehen aus dieser
-    extern: bool = False        # aus Ortho4XP: nur nach Einschalten, füllt sonst höchstens Lücken
+    extern: bool = False        # aus der Anbieterdatei: nur nach Einschalten, füllt sonst höchstens Lücken
     parts: tuple["Source", ...] = ()    # gesetzt: zusammengesetzte Quelle, die Teile ergänzen sich
 
     def covers(self, s: float, w: float, n: float, e: float) -> bool:
@@ -135,16 +135,16 @@ def allowed(settings: dict) -> list[Source]:
 
 
 def catalog(settings: dict) -> list[Source]:
-    """Alle wählbaren Quellen: die mitgelieferten und die aus der Ortho4XP-Installation."""
-    from .ortho4xp_sources import external
+    """Alle wählbaren Quellen: die mitgelieferten und die aus der Anbieterdatei."""
+    from .provider_file import external
     return [*SOURCES, *external(settings)]
 
 
 def tile_url(src: Source, z: int, x: int, y: int) -> str:
-    """Adresse einer Kachel; kennt auch die Platzhalter von Ortho4XP."""
+    """Adresse einer Kachel; {switch:...} verteilt die Abrufe auf mehrere Server."""
     quad = "".join(str((x >> i & 1) + 2 * (y >> i & 1)) for i in range(z - 1, -1, -1))
     url = re.sub(r"\{switch:([^{}]+)\}", lambda m: (o := m[1].split(","))[(x + y) % len(o)].strip(), src.url)
-    for k, v in (("{zoom}", z), ("{z}", z), ("{x}", x), ("{y}", y), ("{quadkey}", quad)):
+    for k, v in (("{z}", z), ("{x}", x), ("{y}", y), ("{quadkey}", quad)):
         url = url.replace(k, str(v))
     return url
 
@@ -228,7 +228,7 @@ class TileStore:
         self.folder = Path(folder)
         self.pool = ThreadPoolExecutor(THREADS, thread_name_prefix="kachel")
         self.failed = 0
-        self.outages: set[Source] = set()                   # ausgefallene Quellen aus Ortho4XP
+        self.outages: set[Source] = set()                   # ausgefallene Quellen aus der Anbieterdatei
         self._lock = threading.Lock()
         self._blocks: dict[tuple, threading.Lock] = {}
         self._down: dict[str, tuple[float, str]] = {}       # ausgefallener Dienst: bis wann, Meldung
@@ -270,7 +270,7 @@ class TileStore:
         return data
 
     def _external(self, src: Source, z: int, x: int, y: int) -> bytes | None:
-        """Kachel eines Anbieters aus Ortho4XP. Endet dort die Auflösung, wird die nächstgröbere Stufe vergrößert."""
+        """Kachel eines Anbieters aus der Anbieterdatei. Endet dort die Auflösung, wird die nächstgröbere Stufe vergrößert."""
         until, why = self._down.get(src.key, (0.0, ""))
         if time.monotonic() < until:
             raise RuntimeError(why)
@@ -349,7 +349,7 @@ class TileStore:
         lat, lon = (n + s) / 2, (w + e) / 2
         area = (math.floor(lat * 10), math.floor(lon * 10))
         last = self._last.get(area)
-        lead = src.parts[0].extern                          # Quellen aus Ortho4XP füllen nur Lücken, außer sie sind bevorzugt
+        lead = src.parts[0].extern                          # Quellen aus der Anbieterdatei füllen nur Lücken, außer sie sind bevorzugt
         parts = sorted((p for p in src.parts if p.covers(s, w, n, e)), key=lambda p: (p.extern != lead, p.key != last, -_inside(p, lat, lon)))
         owner = max(parts, key=lambda p: (p.extern == lead, _inside(p, lat, lon)), default=None)
         out, gaps, error = None, None, None

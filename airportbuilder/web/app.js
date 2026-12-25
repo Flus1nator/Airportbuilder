@@ -1196,9 +1196,12 @@ function fillSources() {
   const box = (q) => `<label class="check" title="${esc(q.credit)}"><input type="checkbox" data-source="${esc(q.key)}"${on[q.key] ?? !q.extern ? " checked" : ""}> ${esc(q.title)}</label>`;
   const ext = list.filter((q) => q.extern);
   $("#set-sources").innerHTML = list.filter((q) => !q.extern).map(box).join("");
-  $("#set-extern").innerHTML = ext.map(box).join("") || (S.settings.ortho4xp_dir ? '<p class="muted small">Dort stehen keine passenden Anbieter.</p>' : "");
+  $("#set-extern").innerHTML = ext.map(box).join("");
   $("#set-source").innerHTML = `<option value="">Automatisch</option>${list.map((q) => `<option value="${esc(q.key)}">${esc(q.title)}</option>`).join("")}`;
   $("#set-source").value = S.settings.ortho_source || "";
+  $("#set-extern-note").textContent = ext.length ? "Auf diesem Rechner gespeichert, Ortho4XP wird dafür nicht mehr gebraucht." + (S.settings.ortho_provider_file ? ` Deine Anbieterdatei: ${S.settings.ortho_provider_file}` : "") : "Noch keine vorhanden. Einmal den Ordner von Ortho4XP angeben, danach geht es ohne Ortho4XP.";
+  $("#set-extern-new").open = !ext.length;
+  $("#set-extern-clear").classList.toggle("hidden", !ext.length);
   $("#set-credits").textContent = list.filter((q) => !q.extern || on[q.key]).map((q) => q.credit).join(", ");
 }
 function fillSettings() {
@@ -1213,8 +1216,7 @@ function fillSettings() {
   $("#set-work").value = s.work_dir || "";
   $("#set-backup").value = s.backup_dir || "";
   $("#set-backup-on").checked = s.backup_on ?? true;
-  $("#set-ortho4xp").value = s.ortho4xp_dir || S.ortho4xpFound || "";
-  $("#set-extern-box").open = !!s.ortho4xp_dir;
+  $("#set-ortho4xp").value = S.ortho4xpFound || "";
   backupNote();
   $("#set-margin").value = s.margin_m ?? 400;
   $("#set-nrw").checked = s.use_nrw ?? true;
@@ -1222,7 +1224,28 @@ function fillSettings() {
   $("#set-excl").checked = s.exclude_autogen ?? true;
   $("#set-updates").checked = s.check_updates ?? true;
 }
-$("#set-ortho4xp-load").addEventListener("click", () => $("#btn-settings").click());
+// Anbieterdatei: Inhalt prüfen und in den Einstellungen merken, alles andere bleibt dabei unverändert
+async function setProviders(body) {
+  const on = Object.fromEntries($$("#set-sources input, #set-extern input").map((x) => [x.dataset.source, x.checked])), first = $("#set-source").value;
+  let d;
+  try { d = await api("/api/settings", body); } catch (e) { $("#set-extern-status").textContent = "✗ " + e.message; return; }
+  S.settings = d.settings; S.orthoSources = d.ortho_sources; fillSources();
+  for (const b of $$("#set-sources input, #set-extern input")) if (b.dataset.source in on) b.checked = on[b.dataset.source];
+  $("#set-source").value = d.ortho_sources.some((q) => q.key === first) ? first : "";
+  const n = d.ortho_sources.filter((q) => q.extern).length;
+  $("#set-extern-status").textContent = n ? `✓ ${n} Anbieter geladen. Gewünschte ankreuzen und auf „Übernehmen“ klicken.` : "Anbieter entfernt.";
+}
+$("#set-extern-load").addEventListener("click", () => $("#set-extern-file").click());
+$("#set-extern-file").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (f) await setProviders({ provider_file: await f.text() });
+});
+$("#set-extern-clear").addEventListener("click", () => setProviders({ provider_file: "" }));
+$("#set-ortho4xp-load").addEventListener("click", () => {
+  const dir = $("#set-ortho4xp").value.trim();
+  if (dir) setProviders({ ortho4xp_import: dir }); else $("#set-extern-status").textContent = "✗ Bitte zuerst den Ordner von Ortho4XP angeben.";
+});
 // Eine bevorzugte Quelle muss auch eingeschaltet sein
 $("#set-source").addEventListener("change", (e) => { const b = $$("#set-sources input, #set-extern input").find((x) => x.dataset.source === e.target.value); if (b) b.checked = true; });
 $("#btn-settings").addEventListener("click", async () => {
@@ -1233,7 +1256,7 @@ $("#btn-settings").addEventListener("click", async () => {
     only_inside_aerodrome: $("#set-inside").checked, exclude_autogen: $("#set-excl").checked,
     check_updates: $("#set-updates").checked, openaip_key: $("#set-openaip").value.trim(), ortho_dir: $("#set-ortho").value.trim(),
     work_dir: $("#set-work").value.trim(), backup_dir: $("#set-backup").value.trim(), backup_on: $("#set-backup-on").checked,
-    ortho_sources: Object.fromEntries($$("#set-sources input, #set-extern input").map((x) => [x.dataset.source, x.checked])), ortho_source: $("#set-source").value, ortho4xp_dir: $("#set-ortho4xp").value.trim(),
+    ortho_sources: Object.fromEntries($$("#set-sources input, #set-extern input").map((x) => [x.dataset.source, x.checked])), ortho_source: $("#set-source").value,
   }); } catch (e) { $("#set-status").textContent = "✗ " + e.message; return; }
   const moved = S.settings.xplane_root !== d.settings.xplane_root;
   S.settings = d.settings; S.orthoSources = d.ortho_sources; fillSources();

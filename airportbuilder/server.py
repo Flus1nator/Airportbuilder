@@ -32,7 +32,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import changes, changes_api, ortho4xp_sources, ortho_api, ortho_sources, ortho_tiles, region, route_api
+from . import changes, changes_api, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, provider_file, region, route_api
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -150,7 +150,7 @@ def api_state(st: AppState, _: dict) -> dict:
             "detected_roots": [str(p) for p in detect_xplane_roots()],
             "categories": CATEGORY_LABELS, "default_heights": DEFAULT_HEIGHTS, "subtypes": for_ui(),
             "library_default": str(userlib.default_dir()), "can_pick_folder": st.pick_folder is not None,
-            **_sources(st), "ortho4xp_found": ortho4xp_sources.detect(Path(st.settings["xplane_root"]) if st.settings.get("xplane_root") else None)}
+            **_sources(st), "ortho4xp_found": ortho4xp_import.detect(Path(st.settings["xplane_root"]) if st.settings.get("xplane_root") else None)}
 
 
 def _sources(st: AppState) -> dict:
@@ -162,12 +162,18 @@ def api_settings(st: AppState, body: dict) -> dict:
     new = dict(st.settings)
     for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
               "check_updates", "openaip_key", "ortho_dir", "work_dir", "backup_dir", "backup_on", "simbrief_user",
-              "ortho_sources", "ortho_source", "ortho4xp_dir"):
+              "ortho_sources", "ortho_source"):
         if k in body:
             new[k] = body[k]
     changes.check_folders(new)
-    if body.get("ortho4xp_dir") and body["ortho4xp_dir"] != st.settings.get("ortho4xp_dir") and not ortho4xp_sources.providers_dir(body["ortho4xp_dir"]):
-        raise ValueError("Im Ortho4XP-Ordner fehlt der Unterordner „Providers“.")
+    if "provider_file" in body:                         # Inhalt einer Anbieterdatei; leer entfernt die Anbieter wieder
+        new["ortho_providers"] = provider_file.read(body["provider_file"]) if body["provider_file"] else []
+        new["ortho_provider_file"] = ""
+    if body.get("ortho4xp_import"):                     # Anbieterdatei aus Ortho4XP erzeugen, sie liegt neben den Einstellungen
+        new["ortho_providers"] = ortho4xp_import.read_providers(body["ortho4xp_import"])
+        path = settings_path().with_name("Bildanbieter.json")
+        provider_file.write(new["ortho_providers"], path)
+        new["ortho_provider_file"] = str(path)
     st.settings.update(new)
     save_settings(st.settings)
     ok = bool(st.settings.get("xplane_root")) and is_xplane_root(st.settings["xplane_root"])
