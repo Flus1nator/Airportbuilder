@@ -41,7 +41,7 @@ def _sites() -> tuple[list[dict], list[dict]]:
     way((39.52, 2.47), [(-100, 0), (100, 0)], {"lock": "yes", "waterway": "canal", "maxwidth": "12"}, LOCK)
     way((39.52, 2.47), box(0, 25, 12, 8), {"building": "yes", "height": "7"})
     way((39.48, 2.47), box(0, 0, 160, 130), {"leisure": "stadium"}, STADIUM)
-    way((39.48, 2.47), box(0, 50, 100, 20), {"building": "grandstand", "height": "18"})
+    way((39.48, 2.47), box(0, 0, 150, 110), {"building": "stadium", "height": "20"})
     way((39.48, 2.47), box(0, 0, 90, 60), {"leisure": "pitch"})
     way((39.52, 2.53), box(0, 0, 300, 220), {"landuse": "industrial"}, WORKS)
     way((39.52, 2.53), box(-60, 0, 60, 40), {"building": "industrial", "height": "24"})

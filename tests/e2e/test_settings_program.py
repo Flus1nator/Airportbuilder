@@ -20,6 +20,8 @@ def test_values_survive_a_reload(app, ui):
         ui.check(box, False)
     ui.open_settings("photos")
     ui.check("#set-photo-openverse", False)
+    ui.check("#set-photo-commons", False)
+    ui.check("#set-photo-commons")
     ui.open_settings("program")
     ui.check("#set-updates", False)
     ui.fill("#set-openaip", "uebung-schluessel")

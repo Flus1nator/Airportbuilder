@@ -214,3 +214,26 @@ def test_only_to_xplane(app, ui):
     assert app.library() == []
     ui.scan_frame("sights")                                             # danach gilt der Turm als vorhanden
     assert "in X-Plane" in ui.text('#lm-groups li:has-text("Leuchtturm Nord")')
+
+
+def test_own_building_is_built_and_opens_in_the_builder(app, ui):
+    ui.fake_sites()
+    ui.area("landmarks")
+    ui.step("lm-area")
+    ui._view(*HOUSE_AT, 16)
+    ui.click("#lm-add")
+    ui.click_map(*HOUSE_AT)
+    ui.accept_next()                                                    # vorgeschlagenen Namen behalten
+    ui.click("#lm-found-list li[data-osm] button")
+    ui.idle()
+    ui.dialog()
+    assert ui.found() == [HOUSE]
+    ui.click("#lm-check")
+    ui.idle()
+    ui.click("#lm-build")
+    ui.page.locator("#lm-made li[data-id]").first.wait_for()
+    ui.idle()
+    assert "Vorlage" in ui.text("#lm-made") and "24 m hoch" in ui.text("#lm-made")
+    ui.edit_landmark(0)
+    ui.step("lm-view")
+    assert "Eigenes Modell" in ui.text("#lm-made") and "gemerkt" in ui.text("#lm-made")
