@@ -115,3 +115,5 @@ async function open(id) {
   if (no === W.no) status("");
 }
 window.AB_landmark3d = open;
+// In einem anderen Bereich würde die Vorschau dessen Inhalt verdecken
+window.addEventListener("ab-nav", () => { if (!inArea("landmarks")) close(); });

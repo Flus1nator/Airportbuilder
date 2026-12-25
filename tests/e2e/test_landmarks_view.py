@@ -105,3 +105,9 @@ def test_failed_preview_says_why(ui, monkeypatch):
     ui.click("#lm-3d")
     ui.page.locator("#lm-status", has_text="Fehler: Netz kaputt").wait_for()
     ui.idle()
+
+def test_leaving_the_area_closes_the_preview(ui):
+    ui.make_landmarks(1)
+    ui.view_3d()
+    ui.area("orthos")
+    assert not _shown(ui) and ui.page.locator("#step-tiles").is_visible()
