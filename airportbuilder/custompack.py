@@ -175,6 +175,34 @@ def apply(folder: Path, tool: Path, icao: str, drop: list[BaseItem], add: dict[T
     return [folder / rel for rel in rels]
 
 
+def shadow(folder: Path, to: Path, rels: set[str]) -> Path:
+    """Nebenkopie der Dateien, die apply() anfasst. Damit lässt sich alles vorbereiten, ohne das Paket zu ändern."""
+    shutil.rmtree(to, ignore_errors=True)
+    to.mkdir(parents=True)
+    if (folder / BACKUP).is_dir():
+        shutil.copytree(folder / BACKUP, to / BACKUP)
+    for rel in sorted(rels | set(_state(folder))):
+        if (folder / rel).is_file():
+            (to / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(folder / rel, to / rel)
+    return to
+
+
+def differences(folder: Path, new: Path) -> dict[str, str]:
+    """Dateien, die sich zwischen Paket und Nebenkopie unterscheiden: {Pfad: Prüfsumme im Paket, "" = neu}."""
+    rels = {f.relative_to(new).as_posix() for f in new.rglob("*") if f.is_file()} | set(_state(folder))
+    for sub in (BACKUP, IMPORTS, userlib.PREFIX):
+        if (folder / sub).is_dir():
+            rels |= {f.relative_to(folder).as_posix() for f in (folder / sub).rglob("*") if f.is_file()}
+    out = {}
+    for rel in sorted(rels):
+        a = _sha(folder / rel) if (folder / rel).is_file() else ""
+        b = _sha(new / rel) if (new / rel).is_file() else ""
+        if a != b:
+            out[rel] = a
+    return out
+
+
 def _restore_one(folder: Path, rel: str, state: dict[str, str]) -> None:
     target, backup = folder / rel, folder / BACKUP / rel
     want = state.pop(rel, None)

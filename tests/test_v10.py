@@ -1,11 +1,13 @@
 """Landmarken: Netze, Katalog, OSM-3D-Teile, Prüfung der Szenerie, eigenes Paket, Reiter."""
 import json
 import re
+import time
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from airportbuilder import builder, landmark_models, landmarks, landmarks_api, landmesh
+from airportbuilder import builder, changes, changes_api, landmark_models, landmark_scan, landmarks, landmarks_api, landmesh
 from airportbuilder.dsf import dsf_text, tile_relpath
 from airportbuilder.dsfread import read_dsf
 from airportbuilder.geo import offset_point
@@ -107,15 +109,20 @@ def test_every_landmark_builds(e):
     assert p[:, 1].min() <= -1.0                                            # Fundament unter dem Einsetzpunkt
 
 
-def test_estimated_height_can_be_changed(st):
-    a = landmarks_api.api_state(st, {"heights": {"consolidation": 60, "tetraeder_bottrop": 99}})
-    h = {i["id"]: i["height"] for i in a["items"]}
-    assert h["consolidation"] == 60 and h["tetraeder_bottrop"] == 58        # belegte Höhe bleibt
+def scan_catalog(st, monkeypatch, elements=(), box=(51.0, 6.0, 52.0, 8.5)):
+    monkeypatch.setattr(landmark_scan, "_race", lambda q, log: {"elements": list(elements)})
+    return landmarks_api.api_scan(st, {"bbox": box})
+
+
+def test_estimated_height_can_be_changed(st, monkeypatch):
+    scan_catalog(st, monkeypatch)
+    assert landmarks_api.api_height(st, {"id": "consolidation", "height": 60})["item"]["height"] == 60
     e = next(x for x in landmarks.entries() if x["id"] == "consolidation")
     assert landmarks.build_mesh(e).points()[:, 1].max() == pytest.approx(60, abs=0.5)
     with pytest.raises(ValueError):
-        landmarks_api.api_state(st, {"heights": {"consolidation": 1000}})
-    assert {i["id"]: i["height"] for i in landmarks_api.api_state(st, {"heights": {"consolidation": None}})["items"]}["consolidation"] == 48
+        landmarks_api.api_height(st, {"id": "consolidation", "height": 1000})
+    with pytest.raises(ValueError, match="belegt"):
+        landmarks_api.api_height(st, {"id": "tetraeder_bottrop", "height": 99})
 
 
 # ------------------------------------------------------------------ OSM
@@ -144,6 +151,7 @@ def test_parts_from_osm_become_a_landmark(st, monkeypatch):
     found = landmarks_api.api_osm(st, {"lat": 51.0, "lon": 7.0})["buildings"]
     assert [(b["name"], b["height"], b["parts"], b["detailed"]) for b in found] == [("Turm", 40.5, 2, True)]
     d = landmarks_api.api_add(st, {"osm": "way/1", "name": "Mein Turm"})
+    assert any(i["id"] == d["added"] for i in d["items"])
     e = next(x for x in landmarks.entries() if x["id"] == d["added"])
     p = landmarks.build_mesh(e).points()
     assert e["name"] == "Mein Turm" and p[:, 1].max() == pytest.approx(40.5)
@@ -176,12 +184,22 @@ def test_bad_osm_values_are_harmless():
 
 # ------------------------------------------------------------------ Paket und Szenerie
 
-def test_pack_has_models_and_small_exclusions(st):
-    keep = {"gasometer_oberhausen", "bergbau_museum", "tetraeder_bottrop"}
-    landmarks_api.api_state(st, {"off": [e["id"] for e in landmarks.catalog() if e["id"] not in keep]})
-    res = landmarks_api.api_build(st, {})
-    out = landmarks.pack_dir(st.root)
-    assert res["count"] == 3 and res["tiles"] == ["+51+006", "+51+007"]
+def finish(st):
+    while not st.task.finished:
+        time.sleep(0.01)
+    assert not st.task.error, st.task.error
+
+
+def test_pack_has_models_and_small_exclusions(st, monkeypatch):
+    keep = ["gasometer_oberhausen", "bergbau_museum", "tetraeder_bottrop"]
+    scan_catalog(st, monkeypatch)
+    res = landmarks_api.api_build(st, {"ids": keep, "title": "Region Ruhr"})
+    cs = st.root / "Custom Scenery"
+    assert res["count"] == 3 and not list(cs.glob("b_*"))                    # erzeugt, aber noch nicht im Simulator
+    assert [e["id"] for e in res["built"][0]["items"]] == keep
+    landmarks_api.api_import(st, {"change": res["change"], "ids": keep})
+    finish(st)
+    out = cs / landmarks.PACK
     dsf = read_dsf(out / tile_relpath((51, 6)))
     assert {i.path for i in dsf.items} == {"objects/landmarken/gasometer_oberhausen.obj", "objects/landmarken/tetraeder_bottrop.obj"}
     zones = [v for k, v in dsf.properties if k.startswith("sim/exclude_")]
@@ -191,34 +209,88 @@ def test_pack_has_models_and_small_exclusions(st):
     for i in dsf.items:
         mesh = parse_obj8(out / i.path)
         assert mesh.texture and len(mesh.idx) // 3 == landmarks.build_mesh(entry(i.path[19:-4])).triangles
-    # erneut bauen mit weniger Auswahl: alte Dateien verschwinden, Neben-Ordner auch
-    landmarks_api.api_state(st, {"off": [e["id"] for e in landmarks.catalog() if e["id"] != "bergbau_museum"]})
-    landmarks_api.api_build(st, {})
+    assert scan_catalog(st, monkeypatch)["items"][0]["status"] == "importiert"
+    # dieselbe Landmarke aus einer zweiten Änderung stünde doppelt
+    again = landmarks_api.api_build(st, {"ids": keep[:1]})
+    with pytest.raises(ValueError, match="Schon in X-Plane"):
+        landmarks_api.api_import(st, {"change": again["change"], "ids": keep[:1]})
+
+
+def test_import_takes_only_the_ticked_landmarks(st, monkeypatch):
+    scan_catalog(st, monkeypatch)
+    res = landmarks_api.api_build(st, {"ids": ["gasometer_oberhausen", "bergbau_museum"]})
+    landmarks_api.api_import(st, {"change": res["change"], "ids": ["bergbau_museum"]})
+    finish(st)
+    out = st.root / "Custom Scenery" / landmarks.PACK
     assert [p.name for p in out.glob("objects/landmarken/*.obj")] == ["bergbau_museum.obj"]
-    assert not list(out.parent.glob(out.name + ".*"))
-    assert landmarks_api.api_unbuild(st, {})["removed"] and not out.exists()
+    changes_api.api_undo(st, {"id": res["change"], "groups": ["landmarks"], "mode": "delete"})
+    finish(st)
+    assert not out.exists() and landmarks.PACK not in (out.parent / "scenery_packs.ini").read_text()
 
 
 def test_failed_build_keeps_the_old_pack(st, monkeypatch):
-    landmarks_api.api_build(st, {})
-    before = sorted(p.name for p in landmarks.pack_dir(st.root).rglob("*"))
+    scan_catalog(st, monkeypatch)
+    res = landmarks_api.api_build(st, {"ids": ["bergbau_museum"]})
+    out = Path(changes.load(res["change"])["groups"]["landmarks"]["items"][0]["where"])
+    before = sorted(p.name for p in out.rglob("*"))
 
     def broken(*a, **k):
         raise RuntimeError("DSFTool-Fehler")
 
     monkeypatch.setattr(landmarks, "compile_dsf", broken)
     with pytest.raises(RuntimeError):
-        landmarks_api.api_build(st, {})
-    assert sorted(p.name for p in landmarks.pack_dir(st.root).rglob("*")) == before
+        landmarks_api.api_build(st, {"ids": ["bergbau_museum"], "change": res["change"]})
+    assert sorted(p.name for p in out.rglob("*")) == before
+    n = len(changes.all_changes())
+    with pytest.raises(RuntimeError):
+        landmarks_api.api_build(st, {"ids": ["bergbau_museum"]})
+    assert len(changes.all_changes()) == n                                  # kein leerer Eintrag im Protokoll
 
 
-def test_foreign_folder_is_never_touched(st):
-    out = st.root / "Custom Scenery" / landmarks.PACK
-    out.mkdir(parents=True)
-    (out / "wichtig.txt").write_text("x")
-    with pytest.raises(ValueError, match="nicht überschrieben"):
-        landmarks_api.api_build(st, {})
-    assert (out / "wichtig.txt").is_file() and not landmarks_api.api_unbuild(st, {})["removed"]
+# ------------------------------------------------------------------ Suche im Ausschnitt
+
+def node(i, lat, lon, **tags):
+    return {"type": "node", "id": i, "lat": lat, "lon": lon, "tags": {k.replace("__", ":"): v for k, v in tags.items()}}
+
+
+def test_scan_offers_templates_and_never_stadiums(st, monkeypatch):
+    found = scan_catalog(st, monkeypatch, [
+        node(1, 47.01, 8.01, man_made="lighthouse", name="Leuchtturm A"),
+        node(2, 47.02, 8.02, man_made="tower", tower__type="communication", height="120 m"),
+        node(3, 47.03, 8.03, man_made="chimney", height="95"), node(4, 47.04, 8.04, man_made="chimney", height="12"),
+        node(5, 47.05, 8.05, man_made="windmill"), node(6, 47.06, 8.06, man_made="tower", tower__type="cooling", height="150"),
+        node(7, 47.07, 8.07, man_made="tower", tower__type="observation", material="wood", height="33"),
+        node(8, 47.08, 8.08, building="stadium", height="60", name="Arena"), node(9, 47.09, 8.09, man_made="water_tower"),
+        node(10, 47.02001, 8.02001, man_made="communications_tower", height="118")], (46.9, 7.9, 47.2, 8.2))["items"]
+    assert sorted(int(e["id"].rsplit("_", 1)[1]) for e in found) == [1, 2, 3, 5, 6, 7, 9]      # 10 ist derselbe Turm wie 2
+    for e in found:
+        top = landmarks.build_mesh(st.scan[e["id"]]).points()[:, 1].max()
+        assert top >= e["height"] - 1 and (e["kind"] == "windmill" or top == pytest.approx(e["height"], abs=1))
+        assert e["status"] == "fehlt"
+    assert next(e for e in found if e["kind"] == "lighthouse")["estimated"]
+    e = landmarks_api.api_height(st, {"id": "osm_node_1", "height": 30})["item"]
+    assert landmarks.build_mesh(st.scan[e["id"]]).points()[:, 1].max() == pytest.approx(30)
+
+
+def test_scan_along_a_route_and_limits(st, monkeypatch):
+    asked = []
+    monkeypatch.setattr(landmark_scan, "_race", lambda q, log: asked.append(q) or {"elements": [
+        node(1, 47.0, 8.5, man_made="lighthouse"), node(2, 47.2, 8.5, man_made="lighthouse")]})
+    d = landmarks_api.api_scan(st, {"route": [[47.0, 8.0], [47.0, 9.0]], "width_m": 5000})
+    assert [e["id"] for e in d["items"]] == ["osm_node_1"] and "around:5000" in asked[0]
+    with pytest.raises(ValueError, match="näher heranzoomen"):
+        landmarks_api.api_scan(st, {"bbox": [40, 0, 50, 15]})
+
+
+def test_existing_models_are_recognised():
+    e = {"id": "x", "kind": "lighthouse"}
+    none = {"replaced": [], "objects": []}
+    assert landmark_scan.judge(e, none, {})["status"] == "fehlt"
+    assert landmark_scan.judge(e, none, {"x": "Paket"})["status"] == "importiert"
+    obj = {"path": "simHeaven/landmarks/lighthouse_12.obj", "pack": "simHeaven", "dist": 8}
+    assert landmark_scan.judge(e, {"replaced": [], "objects": [obj]}, {})["status"] == "vorhanden"
+    fac = {"path": "lib/tower.fac", "pack": "simHeaven", "height": 20}
+    assert landmark_scan.judge(e, {"replaced": [fac], "objects": []}, {})["status"] == "einfach"
 
 
 def test_check_reads_active_packs_only(st, monkeypatch):
@@ -236,7 +308,7 @@ def test_check_reads_active_packs_only(st, monkeypatch):
     (cs / "scenery_packs.ini").write_text("I\n1000 Version\nSCENERY\n\nSCENERY_PACK Custom Scenery/simHeaven_Test/\n"
                                           "SCENERY_PACK_DISABLED Custom Scenery/Aus/\nSCENERY_PACK *GLOBAL_AIRPORTS*\n")
     for _ in range(2):                                                      # zweiter Lauf aus dem Zwischenspeicher
-        s = landmarks_api.api_check(st, {})["status"]
+        s = landmarks.check(st.root, landmarks.entries(), st.cache_dir, st.log)
         assert [(r["path"], r["pack"]) for r in s["gasometer_oberhausen"]["replaced"]] == [("lib/tank.obj", "simHeaven_Test")]
         assert s["gasometer_oberhausen"]["around"] == 1 and not s["bergbau_museum"]["replaced"]
 
@@ -252,4 +324,4 @@ def test_preview_answer_is_plain_json(st):
 def test_damaged_state_file_is_ignored(st):
     landmarks.state_path().parent.mkdir(parents=True, exist_ok=True)
     landmarks.state_path().write_text("{kaputt")
-    assert len(landmarks_api.api_list(st, {})["items"]) == len(landmarks.catalog())
+    assert len(landmarks.entries()) == len(landmarks.catalog())

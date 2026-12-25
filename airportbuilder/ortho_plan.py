@@ -247,9 +247,9 @@ def existing_ortho(packs: list[Path], tile: Tile) -> Existing | None:
 
 
 def existing_overlay(packs: list[Path], tile: Tile) -> Path | None:
-    """Fremdes Overlay-Paket (z. B. yOrtho4XP_Overlays), das diese Kachel schon abdeckt."""
+    """Aktives Overlay-Paket (eigenes oder z. B. yOrtho4XP_Overlays), das diese Kachel schon abdeckt."""
     for p in packs:
-        if "overlay" in p.name.lower() and p.name != OVERLAY_PACK and (p / tile_relpath(tile)).is_file():
+        if "overlay" in p.name.lower() and (p / tile_relpath(tile)).is_file():
             return p
     return None
 

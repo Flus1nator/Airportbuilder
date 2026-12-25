@@ -32,7 +32,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import ortho_api
+from . import changes, changes_api, ortho_api, ortho_tiles
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -70,7 +70,9 @@ class AppState:
         self.meshes = MeshStore(self.cache_dir, self.textures)
         self.photos = PhotoStore(self.cache_dir / "fotos")
         self.orthos = ortho_api.Orthos(self.cache_dir)
+        self.scan: dict[str, dict] = {}               # Vorschläge der letzten Untersuchung (landmarks_api)
         self.landmark_choices: dict[str, dict] = {}   # zuletzt gefundene OSM-Gebäude (landmarks_api)
+        self.task = None                     # laufender Import oder Rückbau (changes_api.Task)
         self.auto = None                     # laufende Erzeugung aus Fotos (auto_api.Job)
 
     def names(self) -> dict[str, str]:
@@ -151,10 +153,13 @@ def api_state(st: AppState, _: dict) -> dict:
 
 
 def api_settings(st: AppState, body: dict) -> dict:
+    new = dict(st.settings)
     for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
-              "check_updates", "openaip_key", "ortho_dir"):
+              "check_updates", "openaip_key", "ortho_dir", "work_dir", "backup_dir", "backup_on", "simbrief_user"):
         if k in body:
-            st.settings[k] = body[k]
+            new[k] = body[k]
+    changes.check_folders(new)
+    st.settings.update(new)
     save_settings(st.settings)
     ok = bool(st.settings.get("xplane_root")) and is_xplane_root(st.settings["xplane_root"])
     return {"settings": st.settings, "xplane_ok": ok}
@@ -502,12 +507,28 @@ def api_build(st: AppState, body: dict) -> dict:
     dsftool = st.settings.get("dsftool") or None
     if find_dsftool(dsftool, st.root) is None:         # Suche vom Programmstart läuft noch oder war erfolglos
         api_tools_check(st, {})
-    res = build_project(project, st.root, dsftool=Path(dsftool) if dsftool else None,
-                        exclude_autogen=bool(st.settings.get("exclude_autogen", True)),
-                        airport=st.airport(project.icao), log=st.log)
-    if body.get("overlays"):
-        res.warnings += ortho_api.overlays_for_airport(st, st.airport(project.icao))
-    return {"output_dir": str(res.output_dir), "compiled": res.compiled, "warnings": res.warnings,
+    ap = st.airport(project.icao)
+    change = changes.new(st.settings, st.root, f"Airport {project.icao} {ap.name}")
+    change["icao"] = project.icao
+    try:
+        res = build_project(project, st.root, dsftool=Path(dsftool) if dsftool else None,
+                            exclude_autogen=bool(st.settings.get("exclude_autogen", True)),
+                            airport=ap, log=st.log, stage=change.folder / "pakete")
+        count = f"{len(res.buildings) + len(res.imported)} Gebäude"
+        if res.edits:
+            changes.set_merge(change, "airport", res.output_dir, res.edits, count, res.own)
+        else:
+            changes.set_group(change, "airport", [res.output_dir], count, replace=True)
+        if body.get("overlays"):
+            res.warnings += ortho_api.overlays_for_airport(st, change, ap)
+    except BaseException:
+        changes.discard(change)
+        raise
+    for old in changes.all_changes():       # überholte, nie importierte Fassungen desselben Airports
+        if old["id"] != change["id"] and old.get("icao") == project.icao \
+                and all(g["state"] == changes.READY for g in old["groups"].values()):
+            changes.discard(old)
+    return {"change": changes_api.view(change), "compiled": res.compiled, "warnings": res.warnings,
             "buildings": len(res.buildings), "log": st.log_lines}
 
 
@@ -596,7 +617,7 @@ POST_ROUTES = {
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
     **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES, **ortho_api.ROUTES,
-    **LANDMARK_ROUTES,
+    **LANDMARK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,

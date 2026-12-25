@@ -1,0 +1,320 @@
+"""Landmarken in einem Kartenausschnitt oder entlang einer Route finden.
+
+Vorschläge kommen aus dem eigenen Katalog und aus OpenStreetMap (Overpass). Für häufige Bauformen gibt es Vorlagen
+(Leuchtturm, Sendeturm, Schornstein, ...). Kirchen, Hochhäuser und andere Einzelbauten werden nur vorgeschlagen, wenn
+OpenStreetMap ihre Form kennt. Stadien werden nie vorgeschlagen."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Callable
+
+from . import landmarks
+from .geo import distance_m
+from .landmarks import Box, Entry
+from .net import urlopen
+from .osm import USER_AGENT
+
+Log = Callable[[str], None]
+MIRRORS = ("https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+           "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter")
+MAX_KM = 650.0
+LIMIT = 60
+TALL_BUILDING = 80.0                            # ab hier genügt der Grundriss, darunter braucht es 3D-Teile
+KINDS = {"lighthouse": "Leuchttürme", "windmill": "Windmühlen", "water_tower": "Wassertürme", "chimney": "Schornsteine",
+         "cooling": "Kühltürme", "communication": "Sendetürme", "observation": "Aussichtstürme",
+         "building": "Kirchen, Schlösser und Hochhäuser"}
+# Wörter in Modellnamen anderer Pakete, die dieselbe Art von Bauwerk zeigen
+SAME = {"lighthouse": r"light_?house|leuchtturm|\bfar[oe]?_|phare", "windmill": r"wind_?mill|muehle|molino", "water_tower": r"water_?tower|wasserturm",
+        "chimney": r"chimney|smoke_?stack|schornstein|kamin", "cooling": r"cooling", "communication": r"tv_?tower|radio_?tower|antenna|sendeturm|"
+        r"fernsehturm|\bmast|telecom|comm_?tower", "observation": r"tower|turm|torre",
+        "building": r"church|cathedral|kirche|dom_|castle|schloss|minster|abbey|palace|tower|skyscraper|temple"}
+
+
+def span_km(box: Box) -> float:
+    s, w, n, e = box
+    lat = (s + n) / 2
+    return max(distance_m((w, lat), (e, lat)), distance_m((w, s), (w, n))) / 1000
+
+
+def _race(query: str, log: Log, timeout: float = 75) -> dict:
+    """Mehrere Overpass-Server gestaffelt fragen, die erste brauchbare Antwort zählt."""
+    found: list[dict] = []
+    problems: list[str] = []
+    done = threading.Event()
+
+    def ask(url: str) -> None:
+        host = url.split("/")[2]
+        try:
+            req = urllib.request.Request(url, data=urllib.parse.urlencode({"data": query}).encode(), headers={"User-Agent": USER_AGENT})
+            with urlopen(req, timeout=timeout) as r:
+                d = json.loads(r.read())
+            if "error" in str(d.get("remark", "")).lower():
+                raise ValueError("Abfrage zu groß oder Server überlastet")
+            found.append(d)
+            done.set()
+        except (OSError, ValueError) as ex:
+            problems.append(f"{host}: {ex}")
+            if len(problems) == len(MIRRORS) + 1:
+                done.set()
+
+    asked = (*MIRRORS, MIRRORS[1])              # der zuverlässigste bekommt eine zweite Gelegenheit
+    for i, url in enumerate(asked):
+        threading.Thread(target=ask, args=(url,), daemon=True).start()
+        if done.wait(6 if i < len(MIRRORS) else timeout):
+            if found:
+                break
+            done.clear()
+    if not found:
+        for p in problems:
+            log("  " + p)
+        raise ValueError("OpenStreetMap antwortet gerade nicht. Bitte in ein paar Minuten noch einmal versuchen.")
+    return found[0]
+
+
+def _cached(cache: Path, query: str, log: Log) -> dict:
+    f = cache / "landmarken" / f"suche_{hashlib.sha1(query.encode()).hexdigest()[:20]}.json"
+    if f.is_file() and time.time() - f.stat().st_mtime < 14 * 86400:
+        try:
+            return json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            pass
+    d = _race(query, log)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(d), encoding="utf-8")
+    return d
+
+
+def _query(where: str, km: float) -> str:
+    """Je größer der Ausschnitt, desto auffälliger müssen die Bauwerke sein."""
+    tall = '[height~"^([89][0-9]|[1-9][0-9][0-9])"]' if km > 150 else '[height~"^([4-9][0-9]|[1-9][0-9][0-9])"]' if km > 60 else "[height]"
+    known = "[wikidata]" if km > 150 else ""
+    parts = [f'nwr[man_made~"^(tower|communications_tower|chimney|cooling_tower)$"]{tall}{where};',
+             f"nwr[man_made=lighthouse]{known}{where};", f"nwr[building][wikidata]{tall}{where};"]
+    if km <= 150:
+        parts.append(f'nwr[man_made~"^(water_tower|windmill)$"]{"[wikidata]" if km > 60 else ""}{where};')
+    return f"[out:json][timeout:60];({''.join(parts)});out center tags 1500;"
+
+
+def _kind(t: dict) -> str | None:
+    mm, tt = t.get("man_made", ""), t.get("tower:type", "")
+    if t.get("building") in ("stadium", "grandstand") or t.get("leisure") == "stadium" or "disused:man_made" in t:
+        return None
+    if mm in ("lighthouse", "windmill", "water_tower", "chimney"):
+        return mm
+    if mm == "cooling_tower" or tt == "cooling":
+        return "cooling"
+    if tt == "bell_tower":
+        return "building"
+    if mm == "communications_tower" or "communication" in tt:
+        return "communication"
+    if "observation" in tt or (mm == "tower" and t.get("tourism") == "viewpoint"):
+        return "observation"
+    return "building" if "building" in t else None
+
+
+def _profile(kind: str, h: float, t: dict) -> tuple[str, dict, float]:
+    """(Vorlage, Parameter, Halbmesser am Boden)"""
+    c, light = "concrete", "#cbc7bd"
+    if kind == "lighthouse":
+        tint = {"red": "#b8493a", "brown": "#a48a6b", "grey": "#b9b6ae", "gray": "#b9b6ae"}.get(t.get("building:colour") or t.get("colour") or "", "#efece4")
+        return "lighthouse", {"tint": tint}, max(1.6, h * 0.105)
+    if kind == "windmill":
+        return "windmill", {}, max(2.6, h * 0.26)
+    if kind == "water_tower":
+        r = max(2.0, h * 0.09)
+        pr = [[r * 1.15, 0, c, light], [r, h * .12, c, light], [r, h * .62, c, light], [r * 2.3, h * .74, c, light], [r * 2.4, h * .93, c, light],
+              [r * 0.4, h, "metal", "#7e8587"]]
+        return "tower", {"center": [0, 0], "profile": pr}, r * 1.2
+    if kind == "chimney":
+        r = max(1.5, h * 0.035)
+        red, white = ["plain", "#b5422f"], ["plain", "#e9e6df"]
+        pr = [[r, 0, c, light], [r * .75, h * .7, c, light]]
+        steps = 5 if h >= 90 else 0             # hohe Schornsteine tragen die Tagesmarkierung
+        pr += [[r * (.75 - .1 * (i + 1) / steps), h * (.7 + .3 * (i + 1) / steps), *(red if i % 2 == 0 else white)] for i in range(steps)]
+        return "tower", {"center": [0, 0], "profile": pr if steps else pr + [[r * .65, h, c, light]]}, r * 1.1
+    if kind == "cooling":
+        r = h * 0.38
+        pr = [[r * (0.62 + 0.38 * abs((y - .78) / .78) ** 1.7), h * y, c, light] for y in (0, .1, .2, .3, .4, .5, .6, .7, .78, .88, 1)]
+        return "tower", {"center": [0, 0], "profile": pr, "sides": 48}, r
+    steel = t.get("tower:construction") in ("lattice", "guyed_lattice", "guyed_tube") or t.get("material") in ("steel", "metal") \
+        or t.get("building:material") == "steel" or t.get("man_made") == "mast"
+    if kind == "observation":
+        if steel or t.get("material") == "wood" or t.get("building:material") == "wood":
+            return "lattice_mast", {"platform": 0.88, "base": max(3.5, h * .16),
+                                    **({"tint": "#8d6f50"} if "wood" in (t.get("material"), t.get("building:material")) else {})}, max(2.5, h * .1)
+        r = max(1.8, h * 0.085)
+        stone = "brick"
+        pr = [[r * 1.05, 0, stone, "#b1a58f"], [r, h * .84, stone, "#b1a58f"], [r * 1.25, h * .86, stone, "#a39882"], [r * 1.25, h * .93, stone, "#a39882"],
+              [0.1, h, "metal", "#6e6a63"]]
+        return "tower", {"center": [0, 0], "profile": pr}, r * 1.1
+    if steel and h < 260:
+        return "lattice_mast", {}, max(1.2, h * .06)
+    r = max(2.0, h * 0.032)                     # Sendeturm aus Beton mit Kanzel und Antenne
+    pr = [[r, 0, c, light], [r * .72, h * .55, c, light], [r * 2.2, h * .57, c, "#b7b3a9"], [r * 2.4, h * .6, "windows", "#8b979d"],
+          [r * 2.3, h * .625, c, "#b7b3a9"], [r * .6, h * .635, c, light], [r * .5, h * .74, c, light]]
+    return "tower", {"center": [0, 0], "profile": pr, "mast": [[h * .74, h * .88, max(.5, r * .3), "#c9482f"], [h * .88, h, max(.3, r * .16), "#e9e6df"]]}, r * 1.1
+
+
+DEFAULT_H = {"lighthouse": 15.0, "windmill": 11.0, "water_tower": 35.0}
+MIN_H = {"chimney": 40.0, "cooling": 40.0, "communication": 40.0, "observation": 15.0, "building": 25.0}
+
+
+def _entry(x: dict) -> Entry | None:
+    t = x.get("tags") or {}
+    kind = _kind(t)
+    pos = x.get("center") or x
+    if kind is None or "lat" not in pos:
+        return None
+    h = landmarks._metres(t.get("height"))
+    guess = h is None or h < 4
+    if guess:
+        h = DEFAULT_H.get(kind)
+    if not h or h < MIN_H.get(kind, 4) or h > 650:
+        return None
+    name = t.get("name:de") or t.get("name") or ""
+    osm = f"{x['type']}/{x['id']}"
+    e: Entry = {"id": "osm_" + osm.replace("/", "_"), "name": name, "group": KINDS[kind],
+                "kind": kind, "lat": round(pos["lat"], 7), "lon": round(pos["lon"], 7), "height": round(h, 1), "osm": osm,
+                "source": "OpenStreetMap", "estimated": guess, "score": _score(kind, h, t, bool(name))}
+    if not name and kind == "building" and h < TALL_BUILDING:
+        return None
+    if not name:
+        e["name"] = {"lighthouse": "Leuchtturm", "windmill": "Windmühle", "water_tower": "Wasserturm", "chimney": "Schornstein",
+                     "cooling": "Kühlturm", "communication": "Sendeturm", "observation": "Aussichtsturm", "building": "Gebäude"}[kind]
+    if kind == "building":
+        e["model"] = "osm_parts"                # Teile werden erst beim Ansehen oder Erzeugen geladen
+        return e
+    e["model"], e["params"], r = _profile(kind, h, t)
+    e["tags"] = {k: t[k] for k in ("tower:construction", "material", "building:material", "colour", "building:colour", "man_made") if k in t}
+    c = round(r + 2, 1)
+    e["clear"] = [-c, -c, c, c]
+    e["note"] = "Vorlage nach Bauart und Höhe, nicht nach dem Original modelliert"
+    return e
+
+
+def _score(kind: str, h: float, t: dict, named: bool) -> float:
+    return (h + (40 if "wikidata" in t or "wikipedia" in t else 0) + (45 if kind == "lighthouse" else 0) + (10 if named else 0)
+            - (25 if kind == "windmill" else 0))
+
+
+def with_height(e: Entry, h: float) -> Entry:
+    """Geschätzte Höhe ändern: Die Vorlage wird neu berechnet."""
+    if e.get("custom") or "kind" not in e or e["kind"] == "building":
+        return e
+    model, params, r = _profile(e["kind"], h, e.get("tags") or {})
+    c = round(r + 2, 1)
+    return {**e, "height": h, "model": model, "params": params, "clear": [-c, -c, c, c]}
+
+
+def complete(e: Entry, cache: Path) -> Entry:
+    """Einzelbau: Grundriss und 3D-Teile aus OpenStreetMap ergänzen."""
+    if e.get("model") != "osm_parts" or (e.get("params") or {}).get("parts"):
+        return e
+    found = landmarks.buildings_from_osm(landmarks.fetch_osm(e["lat"], e["lon"], cache=cache))
+    b = next((x for x in found if x["osm"] == e["osm"]), None) or next(
+        (x for x in found if x["detailed"] and distance_m((x["lon"], x["lat"]), (e["lon"], e["lat"])) < 45), None)
+    if b is None or not (b["detailed"] or e["height"] >= TALL_BUILDING):
+        raise ValueError(f"„{e['name']}“: OpenStreetMap kennt die Form nicht genau genug.")
+    new = landmarks.custom_entry(b)
+    return {**new, "id": e["id"], "name": e["name"], "group": e["group"], "kind": e["kind"], "custom": False}
+
+
+def _keep_detailed(items: list[Entry], cache: Path, log: Log) -> list[Entry]:
+    """Einzelbauten ohne 3D-Teile weglassen: Ein hochgezogener Grundriss sieht nicht nach dem Bauwerk aus."""
+    ask = [e for e in items if e["kind"] == "building"]
+    if not ask:
+        return items
+    around = "".join(f'way["building:part"](around:12,{e["lat"]:.5f},{e["lon"]:.5f});' for e in ask)
+    d = _cached(cache, f"[out:json][timeout:50];({around});out center 3000;", log)
+    pts = [(p["lon"], p["lat"]) for x in d.get("elements", []) if (p := x.get("center"))]
+    good = {e["id"] for e in ask if sum(distance_m(p, (e["lon"], e["lat"])) < 70 for p in pts) >= 2 or e["height"] >= TALL_BUILDING
+            and "church" not in e["name"].lower() and "kirche" not in e["name"].lower()}
+    return [e for e in items if e["kind"] != "building" or e["id"] in good]
+
+
+def _near_route(e: Entry, route: list[tuple[float, float]], width: float) -> bool:
+    from .geo import to_local
+    pts = to_local([(lon, lat) for lat, lon in route], (e["lon"], e["lat"]))
+    if len(pts) == 1:
+        return math.hypot(*pts[0]) <= width
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        dx, dy = bx - ax, by - ay
+        k = min(1, max(0, -(ax * dx + ay * dy) / ((dx * dx + dy * dy) or 1)))
+        if math.hypot(ax + k * dx, ay + k * dy) <= width:
+            return True
+    return False
+
+
+def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, float]] | None = None, width_m: float = 5000,
+         log: Log = print) -> dict:
+    """Vorschläge samt Prüfung der vorhandenen Szenerie: {items, more}"""
+    if route:
+        la, lo = [p[0] for p in route], [p[1] for p in route]
+        pad = width_m / 111_000
+        k = max(0.2, math.cos(math.radians(sum(la) / len(la))))
+        box = (min(la) - pad, min(lo) - pad / k, max(la) + pad, max(lo) + pad / k)
+        length = sum(distance_m((a[1], a[0]), (b[1], b[0])) for a, b in zip(route, route[1:])) / 1000
+        step = max(1, len(route) // 200)
+        line = route[::step] + ([route[-1]] if (len(route) - 1) % step else [])
+        where = f"(around:{width_m:.0f}," + ",".join(f"{a:.4f},{b:.4f}" for a, b in line) + ")"
+        km = min(149.0, length * 0.2) if length < 1000 else 200.0
+    else:
+        s, w, n, e = box
+        if not (-85 <= s < n <= 85 and -180 <= w < e <= 180):
+            raise ValueError("Der Ausschnitt ist ungültig. Bitte die Karte verschieben oder näher heranzoomen.")
+        km = span_km(box)
+        if km > MAX_KM:
+            raise ValueError(f"Der Ausschnitt ist mit rund {km:.0f} km zu groß. Bitte näher heranzoomen (höchstens {MAX_KM:.0f} km).")
+        where = f"({s:.3f},{w:.3f},{n:.3f},{e:.3f})"
+    inside = lambda x: not route or _near_route(x, route, width_m)  # noqa: E731
+    own = [{**e, "kind": "katalog"} for e in landmarks.find_landmarks(box) if inside(e)]
+    log("Suche Landmarken in OpenStreetMap …")
+    try:
+        data, note = _cached(cache, _query(where, km), log), ""
+    except ValueError as ex:
+        if not own:
+            raise
+        data, note = {}, f"Nur Landmarken aus dem Katalog. {ex}"
+    found = sorted((e for x in data.get("elements", []) if (e := _entry(x)) and inside(e)), key=lambda e: -e["score"])
+    picked: list[Entry] = []
+    for e in found:
+        near = 60 if e["kind"] == "building" else 25
+        if not any(abs(o["lat"] - e["lat"]) < .002 and distance_m((o["lon"], o["lat"]), (e["lon"], e["lat"])) < near for o in own + picked):
+            picked.append(e)
+    more = max(0, len(picked) - LIMIT)
+    try:
+        picked = _keep_detailed(picked[:LIMIT], cache, log)
+    except ValueError:
+        picked = [e for e in picked[:LIMIT] if e["kind"] != "building"]
+        note = note or "Kirchen und Hochhäuser fehlen, weil OpenStreetMap gerade nur einen Teil beantwortet hat."
+    items = own + picked
+    log(f"{len(items)} Landmarken gefunden, vorhandene Szenerie wird geprüft …")
+    status = landmarks.check(root, items, cache, log)
+    have = landmarks.installed(root)
+    for e in items:
+        e.update(judge(e, status[e["id"]], have))
+    return {"items": items, "more": more, "note": note, "km": round(km)}
+
+
+def judge(e: Entry, s: dict, have: dict[str, str]) -> dict:
+    """Was die Prüfung ergeben hat: importiert | vorhanden | einfach | fehlt, dazu ein Satz für die Liste."""
+    if e["id"] in have:
+        return {"status": "importiert", "info": f"Schon in X-Plane importiert (Paket „{have[e['id']]}“)."}
+    words = SAME.get(e["kind"], "|".join(SAME.values()))
+    for o in s["objects"]:
+        if o["dist"] <= 45 and (re.search(words, o["path"], re.I) or "landmark" in (o["pack"] + o["path"]).lower()):
+            return {"status": "vorhanden", "info": f"„{o['pack']}“ zeigt hier schon {Path(o['path']).stem}."}
+    solid = [r for r in s["replaced"] if "/details/" not in r["path"]]
+    if solid:
+        top = max(solid, key=lambda r: r["height"])
+        return {"status": "einfach", "info": f"Ersetzt eine einfache Form aus „{top['pack']}“" + (f", {top['height']:.0f} m hoch." if top["height"] > 1 else ".")}
+    return {"status": "fehlt", "info": "Dort steht bisher kein Modell."}

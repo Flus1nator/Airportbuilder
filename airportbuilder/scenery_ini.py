@@ -1,0 +1,252 @@
+"""scenery_packs.ini: Pakete ein- und austragen, Reihenfolge prüfen und richten."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+KEEP_BACKUPS = 8
+_MESH = re.compile(r"ortho|mesh|terrain|^z", re.IGNORECASE)
+_WORD = re.compile(r"^(SCENERY_PACK(?:_DISABLED)?)\s+(.*)$")
+EMPTY = "I\n1000 Version\nSCENERY\n\n"
+
+
+def ini_path(root: Path) -> Path:
+    return Path(root) / "Custom Scenery" / "scenery_packs.ini"
+
+
+def read(root: Path) -> list[str]:
+    try:
+        return ini_path(root).read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+    except OSError:
+        return EMPTY.splitlines()
+
+
+def write(root: Path, lines: list[str]) -> None:
+    ini = ini_path(root)
+    if ini.is_file():
+        shutil.copy2(ini, ini.with_name(f"scenery_packs.airportbuilder_{datetime.now():%Y%m%d_%H%M%S_%f}.bak"))
+        for old in sorted(ini.parent.glob("scenery_packs.airportbuilder_*.bak"))[:-KEEP_BACKUPS]:
+            old.unlink(missing_ok=True)
+    tmp = ini.with_suffix(".neu")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape", newline="\n")
+    os.replace(tmp, ini)
+
+
+def entry(root: Path, folder: Path) -> str:
+    try:
+        return f"SCENERY_PACK {Path(folder).resolve().relative_to(Path(root).resolve()).as_posix()}/"
+    except ValueError:                              # anderes Laufwerk: voller Pfad, wie ihn X-Plane schreibt
+        return f"SCENERY_PACK {folder}/"
+
+
+def _name(line: str) -> str:
+    m = _WORD.match(line.strip())
+    return re.split(r"[/\\]", m[2].strip().rstrip("/\\"))[-1] if m else ""
+
+
+def _end(lines: list[str]) -> int:
+    n = len(lines)
+    while n and not lines[n - 1].strip():
+        n -= 1
+    return n
+
+
+def register(root: Path, packs: list[Path], place: str) -> bool:
+    """place: "top" (Airports, Landmarken), "ortho" (vor die Geländepakete ganz unten), "overlay" (direkt über den Orthos)."""
+    lines = read(root)
+    want = [entry(root, p) for p in packs]
+    if {x.strip() for x in lines}.issuperset(want):
+        return False
+    drop = {x.replace("SCENERY_PACK ", "SCENERY_PACK_DISABLED ", 1) for x in want} | set(want)
+    lines = [x for x in lines if x.strip() not in drop]
+    at = _end(lines)
+    for i, x in enumerate(lines):
+        if not x.startswith("SCENERY_PACK"):
+            continue
+        name = _name(x)
+        if place == "top" or (_MESH.search(name) and "overlay" not in name.lower() and "airports" not in name.lower()):
+            at = i
+            break
+    lines[at:at] = want
+    write(root, lines)
+    return True
+
+
+def switch(root: Path, pack: Path, on: bool) -> bool:
+    """Eintrag ein- oder ausschalten; ein fehlender kommt zu den Orthos. Liefert, ob sich etwas geändert hat."""
+    lines = read(root)
+    names = {entry(root, pack), f"SCENERY_PACK {pack}/"}
+    names |= {f"SCENERY_PACK {str(pack).replace(chr(92), '/')}/"}
+    offs = {x.replace("SCENERY_PACK ", "SCENERY_PACK_DISABLED ", 1) for x in names}
+    for i, x in enumerate(lines):
+        if x.strip() in names:
+            if on:
+                return False
+            lines[i] = x.strip().replace("SCENERY_PACK ", "SCENERY_PACK_DISABLED ", 1)
+            break
+        if x.strip() in offs:
+            if not on:
+                return False
+            lines[i] = x.strip().replace("SCENERY_PACK_DISABLED ", "SCENERY_PACK ", 1)
+            break
+    else:
+        if on:
+            return register(root, [pack], "ortho")
+        register(root, [pack], "ortho")
+        return switch(root, pack, False)
+    write(root, lines)
+    return True
+
+
+def unregister(root: Path, packs: list[Path]) -> bool:
+    lines = read(root)
+    gone = {w for p in packs for w in (entry(root, p), f"SCENERY_PACK {p}/")}
+    gone |= {x.replace("SCENERY_PACK ", "SCENERY_PACK_DISABLED ", 1) for x in gone}
+    left = [x for x in lines if x.strip() not in gone]
+    if len(left) == len(lines):
+        return False
+    write(root, left)
+    return True
+
+
+# ------------------------------------------------------------------ Szenerie-Check
+
+TITLES = ("Airports und Landmarken", "Globale Airports", "Bibliotheken", "Szenerie über dem Gelände", "Overlays", "Orthos und Gelände")
+
+
+def _folder(root: Path, path: str) -> Path:
+    if "\\" in path or ":" in path[:3]:
+        return Path(path.rstrip("/\\"))
+    p = Path(path.rstrip("/"))
+    return p if p.is_absolute() else Path(root) / p
+
+
+def _tiles(folder: Path) -> list[Path]:
+    try:
+        return sorted((folder / "Earth nav data").glob("*/*.dsf"))
+    except OSError:
+        return []
+
+
+def classify(folder: Path) -> tuple[int, set[str]]:
+    """(Rang in der Reihenfolge, Geländekacheln). Ränge wie TITLES."""
+    from .dsfread import DsfError
+    from .ortho_plan import dsf_properties
+    name = folder.name.lower()
+    dsfs = _tiles(folder)
+    if name.startswith("b_airportbuilder_landmarken"):
+        return 0, set()
+    if (folder / "Earth nav data" / "apt.dat").is_file():
+        return 0, set()
+    if not dsfs:
+        return (2, set()) if (folder / "library.txt").is_file() else (3, set())
+    mesh = False
+    for f in dsfs[:2]:                      # ein Paket ist entweder Gelände oder Overlay
+        try:
+            mesh = mesh or dsf_properties(f).get("sim/overlay", "").strip() != "1"
+        except (OSError, DsfError, ValueError):
+            pass
+    if mesh:
+        return 5, {f.stem for f in dsfs}
+    return (4 if "overlay" in name and re.match(r"[yz]", name) else 3), set()
+
+
+def check(root: Path) -> dict:
+    """Reihenfolge, doppelte, fehlende und nicht eingetragene Pakete finden. Ändert nichts."""
+    lines = read(root)
+    head = [x for x in lines if not _WORD.match(x.strip())]
+    problems: list[dict] = []
+    seen: dict[str, int] = {}
+    rows = []                               # (Zeile, Rang, Name, aktiv)
+    ground: dict[str, str] = {}
+    hidden: dict[str, list[str]] = {}
+    for x in lines:
+        m = _WORD.match(x.strip())
+        if not m:
+            continue
+        word, path = m.groups()
+        active = word == "SCENERY_PACK"
+        if path.startswith("*"):
+            rows.append((x.strip(), 1, path, active))
+            continue
+        key = os.path.normcase(path.replace("\\", "/").rstrip("/")).lower()
+        folder = _folder(root, path)
+        if key in seen:
+            problems.append({"kind": "doppelt", "pack": folder.name, "text": "steht mehrfach in der Liste", "fix": "Der zweite Eintrag wird entfernt."})
+            continue
+        seen[key] = 1
+        if not folder.is_dir():
+            problems.append({"kind": "fehlt", "pack": _name(x), "text": f"Ordner nicht gefunden: {path}",
+                             "fix": "Der Eintrag wird entfernt. Liegt das Paket auf einem gerade nicht angeschlossenen Laufwerk, bitte abwählen."})
+            rows.append((x.strip(), -1, folder.name, active))
+            continue
+        rank, tiles = classify(folder)
+        if active:
+            for t in tiles:
+                if t in ground:
+                    hidden.setdefault(folder.name, []).append(t)
+                else:
+                    ground[t] = folder.name
+        rows.append((x.strip(), rank, folder.name, active))
+    for name, tiles in hidden.items():
+        by = sorted({ground[t] for t in tiles})
+        problems.append({"kind": "verdeckt", "pack": name, "fix": "",
+                         "text": f"{len(tiles)} Geländekachel{'n' if len(tiles) != 1 else ''} ({', '.join(sorted(tiles)[:4])}{' …' if len(tiles) > 4 else ''}) "
+                                 f"{'werden' if len(tiles) != 1 else 'wird'} von {', '.join(by)} verdeckt. X-Plane zeigt je Kachel nur das oberste Gelände."})
+    try:
+        new = [d for d in sorted((Path(root) / "Custom Scenery").iterdir()) if d.is_dir() and (d / "Earth nav data").is_dir()
+               and os.path.normcase(d.relative_to(root).as_posix()).lower() not in seen and d.name.lower() != "global airports"]
+    except OSError:
+        new = []
+    problems += _misplaced(rows)            # Bibliotheken dürfen überall stehen, fehlende Ordner bleiben an ihrem Platz
+    for d in new:
+        problems.append({"kind": "neu", "pack": d.name, "text": "liegt in Custom Scenery, steht aber noch nicht in der Liste",
+                         "fix": "Der Eintrag wird an der passenden Stelle ergänzt."})
+        rows.append((entry(root, d), classify(d)[0], d.name, True))
+    return {"problems": problems, "rows": rows, "head": head}
+
+
+def _misplaced(rows: list[tuple]) -> list[dict]:
+    """Kleinste Menge an Paketen, die verschoben werden muss (alles außer der längsten schon richtigen Folge)."""
+    seq = [(i, r[1]) for i, r in enumerate(rows) if r[1] not in (-1, 2)]
+    best: list[int] = []
+    tails: list[list[int]] = []
+    for i, rank in seq:
+        k = next((n for n, t in enumerate(tails) if rows[t[-1]][1] > rank), len(tails))
+        line = (tails[k - 1] if k else []) + [i]
+        tails[k:k + 1] = [line]
+        best = max(best, line, key=len)
+    keep, out = set(best), []
+    for i, rank in seq:
+        if i in keep or rows[i][2].startswith("*"):
+            continue
+        out.append({"kind": "reihenfolge", "pack": rows[i][2], "rank": rank,
+                    "text": f"steht an der falschen Stelle, gehört zu „{TITLES[rank]}“",
+                    "fix": "Das Paket wird an die passende Stelle verschoben."})
+    if not out and [r for _, r in seq] != sorted(r for _, r in seq):    # nur der Eintrag der globalen Airports sitzt falsch
+        out.append({"kind": "reihenfolge", "pack": "*GLOBAL_AIRPORTS*", "rank": 1, "text": "steht an der falschen Stelle",
+                    "fix": "Der Eintrag wird hinter die eigenen Airports verschoben."})
+    return out
+
+
+def repair(root: Path, skip: set[str]) -> list[str]:
+    """Vorgeschlagene Korrekturen schreiben. skip: "Art|Paket", das unverändert bleiben soll. Liefert die neue Reihenfolge."""
+    d = check(root)
+    todo = {(p["kind"], p["pack"]) for p in d["problems"] if p["fix"] and f"{p['kind']}|{p['pack']}" not in skip}
+    rows = [r for r in d["rows"] if ("fehlt", r[2]) not in todo]
+    listed = {x.strip() for x in read(root)}
+    rows = [r for r in rows if r[0] in listed or ("neu", r[2]) in todo]
+    moved = [r for r in rows if ("reihenfolge", r[2]) in todo or (r[0] not in listed)]
+    fixed = [r for r in rows if r not in moved]
+    for r in moved:
+        at = next((i for i, f in enumerate(fixed) if f[1] not in (-1, 2) and f[1] > r[1]), len(fixed))
+        fixed.insert(at, r)
+    head = list(d["head"])
+    while head and not head[-1].strip():
+        head.pop()
+    write(root, (head or EMPTY.splitlines()[:3]) + [""] + [r[0] for r in fixed])
+    return [r[2] for r in fixed]

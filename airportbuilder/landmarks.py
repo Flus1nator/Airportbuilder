@@ -125,26 +125,32 @@ def build_landmarks(items: Iterable[Entry], out_dir: Path, log: Log = print) -> 
 
 # ------------------------------------------------------------------ Paket
 
-def pack_dir(root: Path) -> Path:
-    """Paketordner; ein vom Nutzer umbenannter Ordner wird am Markierungsfile erkannt."""
-    cs = Path(root) / "Custom Scenery"
-    if not (cs / PACK).is_dir() and cs.is_dir():
-        for d in sorted(cs.iterdir()):
-            if d.is_dir() and (d / MARKER).is_file():
-                return d
-    return cs / PACK
+def installed(root: Path) -> dict[str, str]:
+    """Landmarken, die schon in Custom Scenery liegen: {id: Paketordner}."""
+    out: dict[str, str] = {}
+    try:
+        dirs = [d for d in (Path(root) / "Custom Scenery").iterdir() if (d / MARKER).is_file()]
+    except OSError:
+        return out
+    for d in dirs:
+        out.update({i: d.name for i in pack_ids(d)})
+    return out
 
 
-def build_pack(root: Path, items: list[Entry], dsftool: Path | None = None, log: Log = print) -> dict:
-    """Paket vollständig neu schreiben. Erst im Nebenordner, damit bei Fehlern das alte Paket erhalten bleibt."""
+def pack_ids(pack: Path) -> list[str]:
+    try:
+        return [str(i) for i in json.loads((pack / MARKER).read_text(encoding="utf-8"))["landmarks"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def build_pack(root: Path, items: list[Entry], out: Path, dsftool: Path | None = None, log: Log = print) -> dict:
+    """Paket vollständig neu schreiben (im Arbeitsordner). Bei Fehlern bleibt die vorige Fassung erhalten."""
     if not items:
         raise ValueError("Es ist keine Landmarke ausgewählt.")
     tool = find_dsftool(dsftool, root)
     if tool is None:
         raise ValueError("Zum Bauen wird DSFTool gebraucht (Einstellungen: Ordner mit DSFTool und DDSTool).")
-    out = pack_dir(root)
-    if out.is_dir() and not (out / MARKER).is_file() and any(out.iterdir()):
-        raise ValueError(f"Der Ordner „{out}“ stammt nicht vom Airportbuilder und wird nicht überschrieben.")
     tmp = out.with_name(out.name + ".neu")
     shutil.rmtree(tmp, ignore_errors=True)
     try:
@@ -167,31 +173,12 @@ def build_pack(root: Path, items: list[Entry], dsftool: Path | None = None, log:
             "Grundrisse und Gebäudeteile: © OpenStreetMap-Mitwirkende, ODbL 1.0 (openstreetmap.org/copyright).\n"
             "Texturen: vom Programm erzeugt.\n\nEnthalten:\n" + "".join(f"- {e['name']}\n" for e in items),
             encoding="utf-8")
-        old = out.with_name(out.name + ".alt")
-        shutil.rmtree(old, ignore_errors=True)
-        if out.is_dir():
-            out.rename(old)
-        try:
-            tmp.rename(out)
-        except OSError:
-            if old.is_dir():
-                old.rename(out)
-            raise
-        shutil.rmtree(old, ignore_errors=True)
-    except PermissionError as ex:
-        raise ValueError(f"„{out.name}“ lässt sich nicht ersetzen. Ist X-Plane noch offen? ({ex})") from ex
+        shutil.rmtree(out, ignore_errors=True)
+        tmp.rename(out)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    log(f"Fertig: {out}")
-    return {"output_dir": str(out), "count": len(items), "tiles": [tile_name(t) for t in sorted(tiles)]}
-
-
-def remove_pack(root: Path) -> bool:
-    out = pack_dir(root)
-    if not (out / MARKER).is_file():
-        return False
-    shutil.rmtree(out)
-    return True
+    log(f"Fertig: {len(items)} Landmarken")
+    return {"count": len(items), "tiles": [tile_name(t) for t in sorted(tiles)]}
 
 
 # ------------------------------------------------------------------ Was steht schon in der Szenerie?
@@ -215,8 +202,7 @@ def active_packs(root: Path) -> list[Path]:
                 out.append(p)
     if cs.is_dir():
         out = [d for d in sorted(cs.iterdir()) if d.is_dir() and d.name.lower() not in listed] + out
-    own = pack_dir(root).name.lower()
-    return [p for p in out if p.name.lower() != own and not p.name.lower().startswith(SKIP_PACKS)
+    return [p for p in out if not (p / MARKER).is_file() and not p.name.lower().startswith(SKIP_PACKS)
             and (p / "Earth nav data").is_dir()]
 
 
@@ -253,7 +239,7 @@ def check(root: Path, items: list[Entry], cache: Path, log: Log = print) -> dict
     tiles: dict[tuple[int, int], list[Entry]] = {}
     for e in items:
         tiles.setdefault(tile_of(e["lon"], e["lat"]), []).append(e)
-    out: dict[str, dict] = {e["id"]: {"replaced": [], "around": 0, "packs": []} for e in items}
+    out: dict[str, dict] = {e["id"]: {"replaced": [], "around": 0, "packs": [], "objects": []} for e in items}
     for pack in active_packs(root):
         for tile, group in tiles.items():
             f = pack / "Earth nav data" / tile_folder(tile) / f"{tile_name(tile)}.dsf"
@@ -268,6 +254,8 @@ def check(root: Path, items: list[Entry], cache: Path, log: Log = print) -> dict
             for e in group:
                 c, res = e.get("clear"), out[e["id"]]
                 for path, x, y, h in near.get(e["id"], []):
+                    if path.lower().endswith(".obj") and "/details/" not in path:
+                        res["objects"].append({"path": path, "pack": pack.name, "dist": round(math.hypot(x, y))})
                     if c and c[0] <= x <= c[2] and c[1] <= y <= c[3]:
                         res["replaced"].append({"path": path, "pack": pack.name, "height": h})
                         if pack.name not in res["packs"]:

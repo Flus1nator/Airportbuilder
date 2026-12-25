@@ -201,8 +201,11 @@ def test_server_api(tmp_path, monkeypatch):
         d["project"]["buildings"][0]["height_m"] = 11
         d["project"]["layout_edits"]["added"].append({"code": 19, "lat": 50.86, "lon": 7.14})
         r = call("/api/build", {"project": d["project"]})
-        assert r["buildings"] == 3 and Path(r["output_dir"]).is_dir()
-        apt = (Path(r["output_dir"]) / "Earth nav data" / "apt.dat").read_text()
+        assert r["buildings"] == 3 and not (root / "Custom Scenery" / "Airportbuilder_EDXX").exists()
+        assert call("/api/changes/import", {"id": r["change"]["id"], "groups": ["airport"]})
+        while not call("/api/changes/status", {})["finished"]:
+            pass
+        apt = (root / "Custom Scenery" / "Airportbuilder_EDXX" / "Earth nav data" / "apt.dat").read_text()
         assert "\n19 50.86000000 7.14000000" in apt
         # gespeichertes Projekt wird beim nächsten Öffnen verwendet
         d2 = call("/api/open", {"icao": "EDXX"})

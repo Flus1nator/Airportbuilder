@@ -584,7 +584,57 @@ def watch_tower(m: Mesh, h: float, tint: str = "#b8a686") -> None:
     m.prism([(-0.5, -r * 1.12), (0.5, -r * 1.12), (0.5, -r * 0.9), (-0.5, -r * 0.9)], h * 0.45, h * 0.45 + 1.9, ("plain", "#2b2622"))
 
 
+def windmill(m: Mesh, h: float, tint: str = "#e6dfd0", heading: float = 30) -> None:
+    """Turmwindmühle mit Kegeldach und vier Gitterflügeln. h: Höhe bis zur Dachspitze."""
+    wall, wood = ("concrete", tint), ("plain", "#4d3f33")
+    r0, r1, top = max(2.6, h * 0.26), max(2.1, h * 0.2), h * 0.74
+    m.lathe((0, 0), [(r0, -BELOW), (r0, 0), (r1, top)], wall, 24)
+    m.lathe((0, 0), [(r1 + 0.35, top), (r1 + 0.35, top + 0.25), (0.05, h)], ("rust", "#7b5a44"), 24)
+    t = math.radians(heading)
+    fx, fz, sx, sz = math.sin(t), -math.cos(t), math.cos(t), math.sin(t)       # nach vorn, zur Seite
+    hub, out, span = top + 0.35, r1 + 1.1, min(top + 0.1, h * 0.62)
+    c = (fx * out, hub, fz * out)
+    m.tube((0, hub, 0), (fx * (out + 0.4), hub, fz * (out + 0.4)), 0.22, wood, 8, caps=True)
+    for i in range(4):
+        a = math.radians(20 + 90 * i)
+        u = (sx * math.cos(a), math.sin(a), sz * math.cos(a))                   # entlang des Flügels
+        v = (-sx * math.sin(a), math.cos(a), -sz * math.sin(a))                 # quer dazu
+
+        def at(d: float, q: float) -> tuple:
+            return tuple(c[k] + u[k] * d + v[k] * q for k in range(3))
+
+        m.tube(c, at(span, 0), 0.12, wood, 6)
+        for d in (span * 0.2, span):
+            m.tube(at(d, 0), at(d, span * 0.2), 0.05, wood, 4)
+        m.tube(at(span * 0.2, span * 0.2), at(span, span * 0.2), 0.05, wood, 4)
+        n = max(3, int(span * 0.8 / 0.7))
+        for j in range(1, n):
+            d = span * (0.2 + 0.8 * j / n)
+            m.tube(at(d, 0), at(d, span * 0.2), 0.035, wood, 4)
+
+
+def lattice_mast(m: Mesh, h: float, base: float = 0, platform: float = 0, tint: str = "#a5abae") -> None:
+    """Gittermast oder Aussichtsturm aus Stahl. base: Seitenlänge am Boden, platform: Höhenanteil der Plattform."""
+    steel = ("metal", tint)
+    base = base or max(1.6, h * 0.11)
+    body = h * platform + 0.2 if platform else h * 0.86
+    m.prism([(-base * .6, -base * .6), (base * .6, -base * .6), (base * .6, base * .6), (-base * .6, base * .6)], -BELOW, 0.4,
+            ("concrete", "#b4b0a8"))
+    m.lattice((0, 0.3, 0), (0, body, 0), base, steel, max(0.07, base * 0.035), max(0.7, base * (0.6 if platform else 0.22)))
+    if platform:
+        p, y = max(2.2, base * 0.55), h * platform
+        ring = [(-p, -p), (p, -p), (p, p), (-p, p)]
+        m.prism(ring, y, y + 0.25, steel, floor=True)
+        _rail(m, ring, y + 0.25, steel, 1.2)
+        for x, z in ring:
+            m.tube((x * .95, y + 0.25, z * .95), (x * .95, h - 0.9, z * .95), 0.07, steel, 4)
+        m.prism([(q[0] * 1.08, q[1] * 1.08) for q in ring], h - 0.9, h, ("metal", "#6f787c"), floor=True)
+    else:
+        m.tube((0, body - 0.5, 0), (0, h, 0), max(0.08, base * 0.02), ("metal", "#c9482f"), 6, caps=True)
+
+
 MODELS: dict[str, Any] = {
+    "windmill": windmill, "lattice_mast": lattice_mast,
     "osm_parts": osm_parts, "headframes": headframes, "tetrahedron": tetrahedron, "gas_holder": gas_holder,
     "tower": tower, "miners_lamp": miners_lamp, "water_tower_egg": water_tower_egg, "nordstern": nordstern,
     "logo_cross": logo_cross, "sky_arches": sky_arches, "walk_coaster": walk_coaster, "slab": slab,

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 import threading
 import time
@@ -21,7 +20,6 @@ from .dsf import Tile, compile_dsf, tile_name, tile_relpath
 from .ortho_grid import Cell, cell_at, pixel_size_m
 from .ortho_mesh import (WATER, Mesh, dsf_text_folder, global_dsf, grid_lines, overlay_text, split_triangles, with_uv,
                          write_dsf)
-from .ortho_plan import OVERLAY_PACK, PACK_PREFIX
 from .ortho_sources import Source, TileStore
 from .ortho_tex import SIZE, Tone, cell_image, hide_missing, missing_share, shore_alpha, write_dds
 
@@ -76,10 +74,6 @@ def terrain_text(cell: Cell, name: str, water: bool) -> str:
 
 
 # ------------------------------------------------------------------ Paket einer Kachel
-
-def pack_folder(root: Path, tile: Tile, target: Path | None = None) -> Path:
-    return (Path(target) if target else Path(root) / "Custom Scenery") / f"{PACK_PREFIX}{tile_name(tile)}"
-
 
 def _signature(src: Source, tones: list[Tone]) -> str:
     return hashlib.sha1(repr((src.key, tones)).encode()).hexdigest()[:12]
@@ -192,14 +186,13 @@ def build_terrain(folder: Path, tool: Path, mesh: Mesh, cells: list[Cell], src: 
 
 # ------------------------------------------------------------------ Overlays
 
-def build_overlay(root: Path, tile: Tile, tool: Path, cache: Path, log: Log, target: Path | None = None) -> Path | None:
+def build_overlay(root: Path, tile: Tile, tool: Path, cache: Path, log: Log, folder: Path) -> Path | None:
     """Straßen, Wälder und Autogen der Standardkachel als Overlay, das über den Orthos liegt."""
     src = global_dsf(root, tile)
     if src is None:
         log(f"Overlay {tile_name(tile)}: X-Planes Standardszenerie für diese Kachel ist nicht installiert.")
         return None
     text = dsf_text_folder(tool, src, cache)
-    folder = (Path(target) if target else Path(root) / "Custom Scenery") / OVERLAY_PACK
     tmp = text.parent / "overlay.txt"
     n = overlay_text(text, tmp)
     out = folder / tile_relpath(tile)
@@ -212,50 +205,6 @@ def build_overlay(root: Path, tile: Tile, tool: Path, cache: Path, log: Log, tar
         tmp.unlink(missing_ok=True)
     log(f"Overlay {tile_name(tile)}: {n['polygone']} Wald- und Autogenflächen, {n['strassen']} Straßen- und Leitungsstücke")
     return folder
-
-
-# ------------------------------------------------------------------ scenery_packs.ini
-
-_MESH = re.compile(r"ortho|mesh|terrain|^z", re.IGNORECASE)
-
-
-def _entry(root: Path, folder: Path) -> str:
-    try:
-        return f"SCENERY_PACK {folder.resolve().relative_to(Path(root).resolve()).as_posix()}/"
-    except ValueError:                              # anderes Laufwerk: voller Pfad, wie ihn X-Plane schreibt
-        return f"SCENERY_PACK {folder}/"
-
-
-def register(root: Path, overlays: list[Path], orthos: list[Path]) -> bool:
-    """Pakete eintragen: Orthos nach ganz unten zu den Geländepaketen, Overlays direkt darüber."""
-    ini = Path(root) / "Custom Scenery" / "scenery_packs.ini"
-    try:
-        raw = ini.read_text(encoding="utf-8", errors="surrogateescape")
-    except OSError:
-        raw = "I\n1000 Version\nSCENERY\n\n"
-    lines = raw.splitlines()
-    new_o, new_v = [_entry(root, p) for p in orthos], [_entry(root, p) for p in overlays]
-    have = {x.strip() for x in lines}
-    if have.issuperset(new_o + new_v):
-        return False
-    drop = {x.replace("SCENERY_PACK ", "SCENERY_PACK_DISABLED ", 1) for x in new_o + new_v} | set(new_o)
-    lines = [x for x in lines if x.strip() not in drop]
-    first = len(lines)
-    while first and not lines[first - 1].strip():
-        first -= 1
-    for i, x in enumerate(lines):
-        if x.startswith("SCENERY_PACK"):
-            name = re.split(r"[/\\]", x.split(" ", 1)[1].strip().rstrip("/\\"))[-1]
-            if _MESH.search(name) and "overlay" not in name.lower() and "airports" not in name.lower():
-                first = i
-                break
-    lines[first:first] = [x for x in new_v if x not in lines] + new_o
-    if ini.is_file():
-        shutil.copy2(ini, ini.with_name(f"scenery_packs.airportbuilder_{datetime.now():%Y%m%d_%H%M%S}.bak"))
-    tmp = ini.with_suffix(".neu")
-    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape", newline="\n")
-    os.replace(tmp, ini)
-    return True
 
 
 def free_mb(folder: Path) -> int:

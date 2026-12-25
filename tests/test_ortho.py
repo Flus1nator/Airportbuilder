@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from airportbuilder import ortho_api, ortho_build, ortho_mesh, ortho_plan, ortho_tex
+from airportbuilder import changes, ortho_api, ortho_build, ortho_mesh, ortho_plan, ortho_tex, scenery_ini
 from airportbuilder.ortho_grid import MIN_ZL, Cell, cell_at, cells_in, tile_xy
 from airportbuilder.ortho_sources import SOURCES, TileStore
 from airportbuilder.route import Route, Waypoint, parse_route
@@ -349,13 +349,16 @@ def test_register_order(tmp_path):
     ini.write_text("I\n1000 Version\nSCENERY\n\nSCENERY_PACK Custom Scenery/a EDLM/\nSCENERY_PACK *GLOBAL_AIRPORTS*\n"
                    "SCENERY_PACK Custom Scenery/simHeaven_X-World/\nSCENERY_PACK F:\\Ortho4XP\\yOrtho4XP_Overlays/\n"
                    "SCENERY_PACK Custom Scenery/z_Orbx_Orthos/\nSCENERY_PACK F:\\Ortho4XP\\Tiles\\zOrtho4XP_+51+007/\n")
-    ortho, over = ortho_build.pack_folder(tmp_path, (39, 2)), cs / ortho_plan.OVERLAY_PACK
-    assert ortho_build.register(tmp_path, [], [ortho])
-    assert ortho_build.register(tmp_path, [over], [])
-    assert not ortho_build.register(tmp_path, [over], [ortho])          # nichts mehr zu tun
+    ortho, over = cs / "zAirportbuilder_Ortho_+39+002", cs / ortho_plan.OVERLAY_PACK
+    assert scenery_ini.register(tmp_path, [ortho], "ortho") and scenery_ini.register(tmp_path, [over], "overlay")
+    assert not scenery_ini.register(tmp_path, [over], "overlay")        # nichts mehr zu tun
     names = [x.rstrip("/").replace("\\", "/").rsplit("/", 1)[-1] for x in ini.read_text().splitlines() if x.startswith("SCENERY_PACK")]
     assert names == ["a EDLM", "SCENERY_PACK *GLOBAL_AIRPORTS*", "simHeaven_X-World", "yOrtho4XP_Overlays", ortho_plan.OVERLAY_PACK,
                      "zAirportbuilder_Ortho_+39+002", "z_Orbx_Orthos", "zOrtho4XP_+51+007"]
+    before = ini.read_text()
+    assert scenery_ini.switch(tmp_path, ortho, False) and "SCENERY_PACK_DISABLED Custom Scenery/zAir" in ini.read_text()
+    assert scenery_ini.switch(tmp_path, ortho, True) and ini.read_text() == before
+    assert scenery_ini.unregister(tmp_path, [ortho, over]) and "irportbuilder" not in ini.read_text()
     assert list(cs.glob("*.bak"))
 
 
@@ -369,12 +372,13 @@ def test_overlay_only_where_needed(tmp_path, monkeypatch):
             self.log_lines.append(m)
     built = []
     monkeypatch.setattr(ortho_api, "_tool", lambda st: Path("tool"))
-    monkeypatch.setattr(ortho_build, "build_overlay", lambda root, t, *a: built.append(t) or tmp_path / "y")
+    monkeypatch.setattr(ortho_build, "build_overlay", lambda root, t, tool, cache, log, folder: built.append(t) or folder.mkdir(parents=True) or folder)
     _pack(tmp_path, "zOrtho4XP_a", (39, 2), False)
     _pack(tmp_path, "zOrtho4XP_b", (51, 7), False)
     _pack(tmp_path, "yOrtho4XP_Overlays", (51, 7), True)
-    folders, warnings = ortho_api.make_overlays(St(), [(39, 2), (51, 7), (40, 2)])
-    assert built == [(39, 2)] and folders == [tmp_path / "y"] and len(warnings) == 1 and "+40+002" in warnings[0]
+    c = changes.new({}, tmp_path, "Test")
+    warnings = ortho_api.make_overlays(St(), c, [(39, 2), (51, 7), (40, 2)])
+    assert built == [(39, 2)] and c["groups"]["overlays"]["state"] == "erzeugt" and len(warnings) == 1 and "+40+002" in warnings[0]
 
 
 def test_grid_matches_ortho4xp_names():

@@ -50,6 +50,8 @@ class BuildResult:
     compiled: bool = False
     warnings: list[str] = field(default_factory=list)
     imported: list[Building] = field(default_factory=list)
+    edits: Path | None = None               # vorhandenes Paket, für das output_dir nur die geänderten Dateien enthält
+    own: Path | None = None                 # eigenes Paket, das dann doppelt stünde
 
 
 def default_cache_dir() -> Path:
@@ -151,7 +153,9 @@ def prepare(project: Project, root: Path, lib: FacadeLibrary, airport: Airport, 
 def build_project(project: Project, xplane_root: Path, output_dir: Path | None = None,
                   dsftool: Path | None = None, exclude_autogen: bool = True,
                   mapping_file: Path | None = None, airport: Airport | None = None,
-                  log: Log = print) -> BuildResult:
+                  log: Log = print, stage: Path | None = None) -> BuildResult:
+    """stage: Arbeitsordner. Dorthin kommt das Paket (bzw. die geänderten Dateien eines vorhandenen), X-Plane
+    bleibt unberührt. Ohne stage wird direkt in output_dir oder Custom Scenery geschrieben (Kommandozeile)."""
     root = Path(xplane_root)
     airport = airport or load_airport(root, project.icao)
     edited = apply_edits(airport, project.layout_edits)
@@ -184,7 +188,9 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
 
     out = Path(output_dir) if output_dir else default_output_dir(root, project.icao)
     if base and base.kind == "custom":
-        return _build_into_pack(prep, out, edited, project, dsftool, root, warnings, log)
+        return _build_into_pack(prep, out, edited, project, dsftool, root, warnings, log, stage)
+    if stage:
+        out = Path(stage) / out.name
     active = [p["name"] for p in custom_packs(root, project.icao) if p["enabled"]]
     if active and project.base:
         warnings.append(f"In Custom Scenery ist noch „{active[0]}“ für {project.icao} aktiv. Beide Pakete "
@@ -251,7 +257,7 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
 
 
 def _build_into_pack(prep: Prepared, own: Path, airport: Airport, project: Project, dsftool: Path | None,
-                     root: Path, warnings: list[str], log: Log) -> BuildResult:
+                     root: Path, warnings: list[str], log: Log, stage: Path | None = None) -> BuildResult:
     """Ausgewählte Gebäude direkt im vorhandenen Custom-Scenery-Paket austauschen."""
     folder = prep.base.folder
     tool = find_dsftool(dsftool, root)
@@ -267,22 +273,27 @@ def _build_into_pack(prep: Prepared, own: Path, airport: Airport, project: Proje
         warnings.append(f"{len(crossing)} Gebäude liegen auf einer Kachelgrenze und wurden übersprungen.")
     keys = set(prep.resolution.dropped)
     drop = [b for b in prep.base.items if b.key in keys]
+    pack = folder
+    if stage:
+        folder = custompack.shadow(pack, Path(stage) / pack.name, {tile_relpath(b.tile).as_posix() for b in drop}
+                                   | {tile_relpath(t).as_posix() for t in add})
     copy_imports(prep.import_dirs, folder, custompack.IMPORTS)
     userlib.copy_used(prep.buildings, folder)
     files = custompack.apply(folder, tool, airport.icao, drop, add)
-    if custompack.switch_own_package(own, False):
+    if not stage and custompack.switch_own_package(own, False):
         warnings.append(f"Das eigene Paket „{own.name}“ wurde abgeschaltet, damit nichts doppelt steht. "
                         "Beim Bauen mit einer anderen Ausgangsszenerie wird es wieder aktiv.")
     e = project.layout_edits
     if e.get("runways") or e.get("points") or e.get("added"):
         warnings.append(f"Änderungen an der Beleuchtung werden hier nicht übernommen: es gilt die apt.dat von "
-                        f"„{folder.name}“.")
+                        f"„{pack.name}“.")
     for w in warnings:
         log("WARNUNG: " + w)
     log(f"Fertig: {folder}  ({len(drop)} Elemente entfernt, {len(prep.buildings)} Gebäude eingesetzt). "
         f"Das Original liegt in {custompack.BACKUP}.")
     return BuildResult(output_dir=folder, airport=airport, buildings=prep.buildings, dsf_files=files,
-                       compiled=True, warnings=warnings, imported=prep.imported)
+                       compiled=True, warnings=warnings, imported=prep.imported,
+                       edits=pack if stage else None, own=own)
 
 
 def build(opts: BuildOptions, log: Log = print) -> BuildResult:
