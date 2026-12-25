@@ -204,3 +204,46 @@ def test_on_to_the_builder_and_back(ui, tmp_path, button):
     ui.click("#pb-close")
     ui.auto_ready()
     ui.state.auto = None
+
+
+def test_attached_buildings_and_another_suggestion(ui, tmp_path):
+    ui.open_airport("EDXX")
+    ui.buildings_view()
+    ui.look_at(50.868, 7.15, 19)
+    ui.draw_polygon([(50.8680, 7.1500), (50.8680, 7.1503), (50.8682, 7.1503), (50.8682, 7.1500)])
+    ui.page.keyboard.down("Alt")                                            # ohne Einrasten am ersten Grundriss
+    ui.draw_polygon([(50.8680, 7.150312), (50.8680, 7.1506), (50.8682, 7.1506), (50.8682, 7.150312)])
+    ui.page.keyboard.up("Alt")
+    ui.click("#be-photo")
+    ui.auto_ready()
+    near = ui.page.locator("#ab-size [data-near]")
+    assert near.count() == 1
+    was = near.is_checked()
+    ui.check("#ab-size [data-near]", not was)
+    assert ui.page.evaluate("() => window.AB_auto.state.picked.size") == int(not was)
+    ui.click("#ab-close")
+    assert ui.page.locator("#ab-root").is_hidden()
+
+
+def test_another_suggestion_for_a_photo(ui, tmp_path):
+    open_from_library(ui)
+    ui.change('#ab-size [data-k="l"]', "20")
+    ui.change('#ab-size [data-k="w"]', "10")
+    ui.change('#ab-size [data-k="h"]', "5")
+    ui.files("#ab-add", photo(tmp_path), photo(tmp_path, "b.png", (-24, -25, 1.7, .75, .06, 0, .9)))
+    ui.click("#ab-run")
+    ui.computed(120)
+    nxt = ui.page.locator("#ab-photos [data-next]")
+    assert nxt.count(), ui.text("#ab-note")
+    ident = nxt.first.evaluate("(b) => b.closest('.ab-photo').dataset.id")
+    before = ui.page.evaluate("(i) => window.AB_auto.state.result.photos.find((p) => p.id === i).choice", ident)
+    nxt.first.click()
+    ui.computed()
+    assert ui.page.evaluate("(i) => window.AB_auto.state.result.photos.find((p) => p.id === i).choice", ident) != before
+    assert ui.page.locator("#ab-props .chip").count() == 2
+    use = ui.page.locator(f'#ab-photos .ab-photo[data-id="{ident}"] [data-use]')
+    was = use.is_checked()
+    use.click()
+    ui.computed()
+    assert use.is_checked() is not was
+    ui.state.auto = None

@@ -160,3 +160,44 @@ def test_texture_of_a_building_for_all_equal_ones(ui, tmp_path):
     ui.job_done()
     new = ui.live()["obj"] or ui.live()["facade"]
     assert new != old and sum((b["obj"] or b["facade"]) == new for b in ui.all_live()) == 2
+
+
+@pytest.mark.timeout(240)
+def test_relief_and_night_light_of_a_building_from_the_builder(ui):
+    ui.manual_builder()
+    ui.click("#pb-frame")
+    ui.click3d(.5, .55)
+    ui.page.wait_for_function("() => !!window.AB_photo.state.face")
+    ui.pb("＋ Fenster", "#pb-face")
+    ui.pb_tick("Nachts beleuchtet", True, "#pb-face")
+    ui.change("#pb-name", "Nachthalle")
+    ui.click("#pb-save")
+    ui.job_done()
+    ui.page.keyboard.press("Escape")
+    ui.library_view()
+    ui.click('#lib-list li:has(.name:text-is("Nachthalle")) [data-act="texture"]')
+    ui.job_done()
+    ui.page.wait_for_function("() => !!TE.tex")
+    ui.click("#te-texture")
+    ui.page.keyboard.press("Escape")
+    assert ui.page.locator("#te-texture").input_value() == "0"
+    assert ui.page.locator("#te-flatten-row").is_visible() and ui.page.locator("#te-unlit-row").is_visible()
+    ui.click('#texedit [data-tool="stamp"]')
+    ui.click("#te-size")                                    # Klick setzt den Schieber, der Pfeil rückt ihn um eins
+    value = int(ui.page.locator("#te-size").input_value())
+    ui.page.keyboard.press("ArrowRight")
+    assert value != 40 and int(ui.page.locator("#te-size").input_value()) == value + 1
+    ui.click('#texedit [data-tool="rect"]')
+    ui.click("#te-color")
+    ui.page.keyboard.press("Escape")
+    select(ui)
+    ui.page.locator("#te-color").fill("#00ff00")
+    ui.click("#te-fill")
+    ui.check("#te-flatten", False)
+    ui.check("#te-unlit", False)
+    sent = []
+    ui.page.on("request", lambda r: sent.append(r.post_data_json) if r.url.endswith("/api/texture_save") else None)
+    ui.click("#te-save")
+    ui.job_done()
+    assert (sent[0]["flatten"], sent[0]["unlit"]) == (False, False)
+    assert len([i for i in userlib.items() if i["name"].startswith("Nachthalle")]) == 2
