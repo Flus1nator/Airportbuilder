@@ -310,6 +310,7 @@ def test_all_landmark_states_and_special_characters(app, ui):
 - Produces:
   - `safefile.write_json(path: Path, data, indent: int | None = None) -> None`: schreibt nach `<Name>.neu`, dann `os.replace`
   - `safefile.read_json(path: Path) -> tuple[dict | None, Path | None]`: (Daten, beiseitegelegte defekte Datei). Eine defekte Datei wird in `<Name>.defekt` umbenannt, eine fehlende ergibt `(None, None)`
+  - `settings.broken_file: Path | None`: modulweit gemerkt, weil `load_settings()` mehrfach läuft und nur der erste Aufruf die defekte Datei sieht. `AppState` liest den Wert und meldet ihn im Protokoll
 
 - [ ] **Step 1: Failing tests**
 
@@ -335,13 +336,17 @@ def test_airport_opens_despite_a_broken_project(app, ui):              # F4
 def test_broken_settings_are_reported(app_with_broken_settings, ui):   # F4
     assert "Die Einstellungen waren beschädigt" in ui.text("#log")
 
+def test_settings_hint_survives_an_earlier_load(broken_settings, start_app):    # F4
+    settings.load_settings()                              # wie instance.claim, tools oder userlib vor AppState
+    assert "Die Einstellungen waren beschädigt" in start_app().ui.text("#log")
+
 def test_wrong_folder_keeps_the_valid_one(app, ui, tmp_path):          # F7
     ui.set_xplane_root(tmp_path)
     assert "Das ist kein X-Plane-12-Ordner" in ui.dialog()
     assert app.state.settings["xplane_root"] == str(app.root)
 
 def test_lock_mapped_as_a_ring():                                      # F6
-    recipe, _ = landmark_sites.lock(LOCK_ENTRY, [ring_way(length=220, width=12, waterway="lock")])
+    recipe, _ = landmark_sites.lock(LOCK_ENTRY, [ring_way(length=220, width=12, waterway="lock", lock="yes")])
     walls = [b for b in recipe["bodies"] if "Kammerwand" in b["name"]]
     gates = [b["x"] for b in recipe["bodies"] if "Tor" in b["name"]]
     assert all(210 <= max(b["l"], b["w"]) <= 235 for b in walls) and max(gates) - min(gates) > 200
