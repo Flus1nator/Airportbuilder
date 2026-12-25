@@ -21,6 +21,7 @@ from pathlib import Path
 
 from airportbuilder import instance, tools
 
+from . import check_dsftool
 from .dsf_fixture import make_xplane
 
 
@@ -113,10 +114,10 @@ def main() -> None:
         def ping() -> str | None:
             return (instance.running(instance.PORT) or {}).get("boot")
 
-        def post(path: str) -> dict:
+        def post(path: str, body: dict | None = None) -> dict:
             token = next(json.loads(f.read_text(encoding="utf-8"))["token"] for f in tmp.glob("*/**/Airportbuilder/session.json"))
-            req = urllib.request.Request(f"http://127.0.0.1:{instance.PORT}{path}", data=b'{"force": true}', headers={"X-Token": token}, method="POST")
-            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as r:
+            req = urllib.request.Request(f"http://127.0.0.1:{instance.PORT}{path}", data=json.dumps(body or {"force": True}).encode(), headers={"X-Token": token}, method="POST")
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10 if body is None else 300) as r:
                 return json.loads(r.read())
 
         def until(check, what: str):
@@ -137,6 +138,10 @@ def main() -> None:
                 page.close()
                 if n == 0:                                  # weitere Prozesse kennen wir nicht: Sie haben den Port freigegeben
                     assert p.wait(60) == 0, "Das alte Programm läuft noch"
+            xp_tool, scratch = source / tools.file_name("DSFTool"), tmp / "dsf"
+            scratch.mkdir()
+            check_dsftool.prepare(root, xp_tool, scratch)
+            check_dsftool.check(post, root, xp_tool, scratch)
             post("/api/quit")
             until(lambda: instance.free(instance.PORT), "Programm beendet sich nicht")
         finally:

@@ -43,7 +43,7 @@ def _obj(props: dict) -> dict:
 _STR, _NUM, _INT = {"type": "string"}, {"type": "number"}, {"type": "integer"}
 _MAT = {"type": "string", "enum": list(phototex.MATERIALS)}
 _ITEM = _obj({"side": {"type": "string", "enum": list(SIDES)}, "type": {"type": "string", "enum": ["window", "gate", "door"]},
-              "width": _NUM, "height": _NUM, "bottom": _NUM, "count": _INT, "spacing": _NUM, "rows": _INT, "row_step": _NUM,
+              "width": _NUM, "height": _NUM, "bottom": _NUM, "left": _NUM, "count": _INT, "spacing": _NUM, "rows": _INT, "row_step": _NUM,
               "color": _STR})
 _BODY = _obj({
     "id": _STR, "name": _STR, "shape": {"type": "string", "enum": list(photomodel.SHAPES)},
@@ -79,8 +79,13 @@ top: Verjüngung oben (1 = senkrecht; bei anderem Wert ist das Dach flach).
 roof: type flat, shed, gable, arch oder none; h = Firsthöhe über den Wänden; dir = Richtung der Dachneigung
 (0 = nach hinten, 90 = nach rechts); over = Dachüberstand; thick = Dachdicke.
 walls: Material und Farbe (#rrggbb) aller Wände plus Fenster, Tore und Türen in Reihen (side bezieht sich auf den
-ungedrehten Baukörper; bottom = Höhe der Unterkante; count 0 = so viele wie passen; spacing = Mittenabstand,
+ungedrehten Baukörper; bottom = Höhe der Unterkante; left = Abstand des ersten Elements von der linken Ecke der Wand,
+von außen gesehen, -1 = mittig verteilt; count 0 = so viele wie passen; spacing = Mittenabstand,
 0 = automatisch; rows/row_step = Geschosse). Verglasung rundum: mat glas oder breite Fenster.
+In der Vorlage steht die Bemalung unter faces: w0, w1 … sind die Wände (beim Quader w0 vorne, w1 rechts, w2 hinten,
+w3 links), roof ist das Dach. rect = [Abstand von der linken Ecke von außen gesehen, Unterkante, Breite, Höhe]; n und
+step = Anzahl und Mittenabstand einer Reihe. Eine Wand ohne Eintrag ist verputzt (mat putz, #e6e3dc). Ein neues walls
+muss auch die Fenster, Tore und Türen nennen, die bleiben sollen.
 walls = null behält die bisherige Bemalung samt Fotos; neue Wände ersetzen sie. roof_paint = null ebenso fürs Dach.
 
 Regeln:
@@ -225,9 +230,13 @@ def _rows(it: dict, width: float, height: float) -> list[dict]:
         return []
     spacing = _f(it, "spacing", 0, 500)
     spacing = spacing if spacing >= w else w * 1.6
-    fit = int((width - w) / spacing) + 1
+    left = _f({"left": -1, **it}, "left", -1, 500)      # < 0: Reihe mittig
+    room = width - max(left, 0)
+    if w > room + .01:
+        return []
+    fit = int((room - w + .01) / spacing) + 1
     count = min(int(_f(it, "count", 0, 100)) or fit, fit, 60)
-    x0 = (width - ((count - 1) * spacing + w)) / 2
+    x0 = left if left >= 0 else (width - ((count - 1) * spacing + w)) / 2
     step = _f(it, "row_step", 0, 100)
     step = step if step >= h else h + 1.5
     out = []

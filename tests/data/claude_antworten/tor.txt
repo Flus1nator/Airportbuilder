@@ -1,0 +1,3 @@
+```json
+{"summary": "Das Tor sitzt jetzt vorne 1 m von der linken Ecke, wobei durch die neue Bemalung auch Rück- und linke Wand Trapezblech bekommen und die zweite Torfarbe wegfallen kann.", "set": [{"id": "k1", "name": "Halle", "shape": "box", "l": 30, "w": 20, "n": 0, "d": 0, "pts": [], "x": 0, "y": 0, "rot": 0, "z": 0, "h": 8, "top": 1, "roof": {"type": "gable", "h": 2, "dir": 0, "over": 0.3, "thick": 0.2}, "walls": {"mat": "trapez", "color": "#c8ccd0", "items": [{"side": "front", "type": "gate", "width": 8, "height": 6, "bottom": 0, "left": 1, "count": 1, "spacing": 0, "rows": 1, "row_step": 0, "color": "#9aa3a8"}]}, "roof_paint": null}], "remove": []}
+```

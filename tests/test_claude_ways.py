@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -323,3 +324,35 @@ def test_extension_reads_and_proposes(started, mcp, monkeypatch, port_in_setting
     text, failed = mcp.tool("gebaeude_aendern", **json.loads(ANSWER))
     assert failed and "nicht mehr geöffnet" in text
     assert mcp.tool("unbekannt")[1]
+
+
+# ------------------------------------------------------------------ Antworten, die ein echtes Claude nur aus dem Prompt geschrieben hat
+
+@pytest.fixture
+def real():
+    folder = Path(__file__).parent / "data" / "claude_antworten"
+    recipe = json.loads((folder / "gebaeude.json").read_text(encoding="utf-8"))
+
+    def answered(name):
+        new, _, summary = claude_prompt.read(recipe, (folder / f"{name}.txt").read_text(encoding="utf-8"))
+        assert summary
+        return recipe["bodies"], new["bodies"]
+    return answered
+
+
+def test_real_answer_raises_the_hall(real):
+    (hall, annex), (new, other) = real("hoeher")
+    assert new["h"] == hall["h"] + 4 and new["faces"] == hall["faces"] and other == annex
+
+
+def test_real_answer_moves_the_gate(real):
+    (hall, annex), (new, other) = real("tor")
+    gate = next(i for i in new["faces"]["w0"]["items"] if i["type"] == "gate")
+    assert gate["rect"] == [1, 0, 8, 6] and new["h"] == hall["h"] and other == annex
+
+
+def test_real_answer_adds_three_windows(real):
+    (hall, _), (same, annex) = real("fenster")
+    row, = annex["faces"]["w0"]["items"]
+    assert row["type"] == "window" and row["n"] == 3 and row["rect"][2] == 1.5 and same == hall
+    assert not any(annex["faces"].get(w, {}).get("items") for w in ("w1", "w2", "w3"))

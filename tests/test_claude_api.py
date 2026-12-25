@@ -233,3 +233,21 @@ def test_missing_key_and_unknown_chat(st):
     st.settings = {}
     with pytest.raises(ValueError, match="kein API-Schlüssel"):
         claude_api.api_claude_send(st, {"chat": "weg", "text": "a", "recipe": RECIPE})
+
+
+@pytest.mark.parametrize("side", ["front", "right", "back", "left"])
+def test_gate_can_stand_at_the_left_corner(side):
+    """„Tor nach links“: left zählt von außen gesehen ab der linken Ecke, ohne Angabe steht es weiter mittig."""
+    gate = {"side": side, "type": "gate", "width": 3, "height": 3, "bottom": 0, "count": 1, "spacing": 0, "rows": 1, "row_step": 0,
+            "color": "#9aa3a8"}
+
+    def rect(**kw):
+        walls = {"mat": "trapez", "color": "#c8ccd0", "items": [{**gate, **kw}]}
+        new, notes = claude_api.apply_change(RECIPE, change(body("k9", l=12, w=12, h=6, walls=walls)))
+        faces = new["bodies"][-1]["faces"]
+        return faces[{"front": "w0", "right": "w1", "back": "w2", "left": "w3"}[side]].get("items", [{}])[0].get("rect"), notes
+
+    assert rect(left=1)[0] == [1, 0, 3, 3]
+    assert rect(left=-1)[0] == rect()[0] == [4.5, 0, 3, 3]
+    assert rect(left=10)[0] is None and rect(left=10)[1]
+    assert rect(left=1, count=0)[0] == [1, 0, 3, 3]

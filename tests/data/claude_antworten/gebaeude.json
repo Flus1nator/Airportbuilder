@@ -1,0 +1,76 @@
+{
+ "version": 1,
+ "name": "Halle 3",
+ "category": "hangar",
+ "photos": [],
+ "site": null,
+ "replaces": [],
+ "bodies": [
+  {
+   "id": "k1",
+   "name": "Halle",
+   "shape": "box",
+   "l": 30,
+   "w": 20,
+   "x": 0,
+   "y": 0,
+   "rot": 0,
+   "z": 0,
+   "h": 8,
+   "roof": {
+    "type": "gable",
+    "h": 2,
+    "dir": 0,
+    "over": 0.3,
+    "thick": 0.2
+   },
+   "faces": {
+    "w0": {
+     "mat": "trapez",
+     "color": "#c8ccd0",
+     "items": [
+      {
+       "type": "gate",
+       "rect": [
+        18,
+        0,
+        8,
+        6
+       ],
+       "color": "#9aa3a8",
+       "color2": "#5b6469"
+      }
+     ]
+    },
+    "w1": {
+     "mat": "trapez",
+     "color": "#c8ccd0"
+    },
+    "roof": {
+     "mat": "trapez",
+     "color": "#777777"
+    }
+   }
+  },
+  {
+   "id": "k2",
+   "name": "Anbau",
+   "shape": "box",
+   "l": 10,
+   "w": 6,
+   "x": 20,
+   "y": -7,
+   "rot": 0,
+   "z": 0,
+   "h": 4,
+   "roof": {
+    "type": "flat",
+    "h": 0,
+    "dir": 0,
+    "over": 0,
+    "thick": 0.2
+   },
+   "faces": {}
+  }
+ ]
+}

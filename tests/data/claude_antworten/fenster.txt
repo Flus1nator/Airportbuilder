@@ -1,0 +1,3 @@
+```json
+{"summary": "Der Anbau hat vorne jetzt drei mittig verteilte Fenster, je 1,5 m breit und (von mir angenommen) 1,2 m hoch mit 1 m Brüstung.", "set": [{"id": "k2", "name": "Anbau", "shape": "box", "l": 10, "w": 6, "n": 0, "d": 0, "pts": [], "x": 20, "y": -7, "rot": 0, "z": 0, "h": 4, "top": 1, "roof": {"type": "flat", "h": 0, "dir": 0, "over": 0, "thick": 0.2}, "walls": {"mat": "putz", "color": "#e6e3dc", "items": [{"side": "front", "type": "window", "width": 1.5, "height": 1.2, "bottom": 1, "left": -1, "count": 3, "spacing": 0, "rows": 1, "row_step": 0, "color": "#5b6b7a"}]}, "roof_paint": null}], "remove": []}
+```

@@ -1,0 +1,3 @@
+```json
+{"summary": "Die Halle ist jetzt 4 m höher (Wandhöhe 12 m statt 8 m), Dach, Tor und Bemalung bleiben.", "set": [{"id": "k1", "name": "Halle", "shape": "box", "l": 30, "w": 20, "n": 0, "d": 0, "pts": [], "x": 0, "y": 0, "rot": 0, "z": 0, "h": 12, "top": 1, "roof": {"type": "gable", "h": 2, "dir": 0, "over": 0.3, "thick": 0.2}, "walls": null, "roof_paint": null}], "remove": []}
+```
