@@ -162,9 +162,26 @@ def _near(e: dict, cache: Path, radius: float) -> list[dict]:
 
 # ------------------------------------------------------------------ Schleusen
 
+def _ring_axis(s: dict) -> dict:
+    """Als geschlossener Umriss gezeichnete Kammer: längste Achse als Mittellinie, Ausdehnung quer dazu als Breite."""
+    o = s["pts"][0]
+    length, width, heading = oriented_dims(s["pts"][:-1])
+    pts = to_local(s["pts"], o)
+    ux, uy = math.sin(math.radians(heading)), math.cos(math.radians(heading))
+    along, across = [x * ux + y * uy for x, y in pts], [y * ux - x * uy for x, y in pts]
+    a, c = (min(along) + max(along)) / 2, (min(across) + max(across)) / 2
+    mx, my = (d / 1000 for d in to_local([(o[0] + 1000, o[1] + 1000)], o)[0])      # Meter je Grad
+    line = [(o[0] + (t * ux - c * uy) / mx, o[1] + (t * uy + c * ux) / my) for t in (a - length / 2, a + length / 2)]
+    return {**s, "pts": line, "closed": False, "width": width}
+
+
 def lock(e: dict, near: list[dict]) -> tuple[dict, list[str]]:
     chambers = [s for s in near if s["tags"].get("lock") in ("yes", "lock") and "waterway" in s["tags"] and len(s["pts"]) > 1]
     basins = [s for s in near if s["closed"] and s["tags"].get("water") == "lock"]
+    lines = [s for s in chambers if not s["closed"]]
+    # Ein Ring, in dem schon eine Mittellinie liegt, ist dieselbe Kammer
+    chambers = lines + [_ring_axis(s) for s in chambers if s["closed"]
+                        and not any(point_in_ring(centroid([c["pts"][0], c["pts"][-1]]), s["pts"]) for c in lines)]
     if not chambers and not basins:
         raise ValueError(f"„{e['name']}“: OpenStreetMap kennt hier keine Schleusenkammer.")
     gates = [s for s in near if s["tags"].get("waterway") == "lock_gate"]
@@ -182,7 +199,7 @@ def lock(e: dict, near: list[dict]) -> tuple[dict, list[str]]:
         a, b = fr.ring([s["pts"][0], s["pts"][-1]])
         if a[0] > b[0]:
             a, b = b, a
-        ln, wd = landmarks._metres(s["tags"].get("maxlength")), landmarks._metres(s["tags"].get("maxwidth")) or landmarks._metres(s["tags"].get("width"))
+        ln, wd = landmarks._metres(s["tags"].get("maxlength")), landmarks._metres(s["tags"].get("maxwidth")) or landmarks._metres(s["tags"].get("width")) or s.get("width")
         real = math.dist(a, b)
         doors = sorted(p[0] for g in gates for p in [fr.ring([centroid(g["pts"]) if len(g["pts"]) > 2 else g["pts"][0]])[0]]
                        if a[0] - 15 <= p[0] <= b[0] + 15 and abs(p[1] - (a[1] + b[1]) / 2) < 14)

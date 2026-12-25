@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from . import __version__, custompack, links, scenery_ini
+from . import __version__, custompack, links, safefile, scenery_ini
 from .settings import settings_path
 
 Log = Callable[[str], None]
@@ -89,10 +89,7 @@ class Change(dict):
 
     def save(self) -> None:
         with _lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".neu")
-            tmp.write_text(json.dumps(self, ensure_ascii=False, indent=1), encoding="utf-8")
-            os.replace(tmp, self.path)
+            safefile.write_json(self.path, self, indent=1)
 
     def event(self, text: str) -> None:
         self.setdefault("events", []).append({"time": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "text": text})
@@ -106,9 +103,14 @@ def load(ident: str) -> Change:
     if not re.fullmatch(r"[\w-]+", ident):
         raise ValueError("Diese Änderung gibt es nicht.")
     try:
-        return Change(json.loads((log_dir() / f"{ident}.json").read_text(encoding="utf-8")))
-    except (OSError, ValueError) as ex:
+        data, broken = safefile.read_json(log_dir() / f"{ident}.json")
+    except OSError as ex:
         raise ValueError("Diese Änderung gibt es nicht (mehr).") from ex
+    if broken:
+        raise ValueError(f"Der Eintrag zu dieser Änderung war beschädigt. Er liegt jetzt als {broken.name} daneben.")
+    if data is None:
+        raise ValueError("Diese Änderung gibt es nicht (mehr).")
+    return Change(data)
 
 
 def all_changes() -> list[Change]:

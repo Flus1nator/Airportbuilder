@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from . import safefile
 from .aptdat import Airport
 from .buildings import Building, DEFAULT_HEIGHTS, categorize, estimate_height, from_osm, refine_category
 from .geo import centroid, clean_ring, expand_bbox, oriented_dims, point_in_ring, signed_area_m2
@@ -139,17 +139,18 @@ def projects_dir() -> Path:
 
 def save_project(project: Project, directory: Path | None = None) -> Path:
     d = directory or projects_dir()
-    d.mkdir(parents=True, exist_ok=True)
     p = d / f"{project.icao}.json"
-    p.write_text(json.dumps(project.to_json(), indent=1, ensure_ascii=False), encoding="utf-8")
+    safefile.write_json(p, project.to_json(), indent=1)
     return p
 
 
-def load_project(icao: str, directory: Path | None = None) -> Project | None:
-    p = (directory or projects_dir()) / f"{icao.upper()}.json"
-    if not p.is_file():
-        return None
-    return Project.from_json(json.loads(p.read_text(encoding="utf-8")))
+def load_project(icao: str, directory: Path | None = None,
+                 on_broken: Callable[[Path], None] = lambda p: None) -> Project | None:
+    """on_broken erfährt, wohin eine beschädigte Datei gelegt wurde; das Ergebnis ist dann None."""
+    data, broken = safefile.read_json((directory or projects_dir()) / f"{icao.upper()}.json")
+    if broken:
+        on_broken(broken)
+    return None if data is None else Project.from_json(data)
 
 
 def _from_lod2(b: nrw.Lod2Building, idx: int) -> list[ProjectBuilding]:
