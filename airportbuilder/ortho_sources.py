@@ -1,11 +1,13 @@
 """Luftbildquellen und Kachel-Zwischenspeicher.
 
 Verwendet werden nur Dienste, die der Herausgeber ausdrücklich zur freien Nutzung bereitstellt. Alle liefern
-Kacheln im selben Raster (Web Mercator), so passen sie ohne Umrechnen zu vorhandenen Ortho4XP-Kacheln."""
+Bilder im selben Raster (Web Mercator), so passen sie ohne Umrechnen zu vorhandenen Ortho4XP-Kacheln.
+Wie bei den kombinierten Anbietern von Ortho4XP („EUR“) ergänzen sich mehrere Quellen an Landesgrenzen."""
 
 from __future__ import annotations
 
 import io
+import math
 import os
 import re
 import threading
@@ -17,13 +19,17 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageFilter
 
 from . import __version__
 from .net import urlopen
-from .ortho_grid import tile_xy
+from .ortho_grid import tile_lat, tile_lon, tile_xy
 
 THREADS = 12                    # gleichzeitige Abrufe, damit die Dienste nicht überlastet werden
+BLOCK = 8                       # WMS-Dienste liefern so viele Kacheln je Richtung in einem Abruf
+PAUSE_S = 120                   # so lange wird ein ausgefallener Dienst nicht erneut gefragt
+MERCATOR = 20037508.342789244
 
 
 @dataclass(frozen=True)
@@ -36,6 +42,51 @@ class Source:
     max_zl: int = 19
     min_zl: int = 14            # darunter liefert der Dienst andersfarbige Satellitenbilder
     info_url: str = ""          # WMS-Abfrage des Aufnahmedatums
+    layer: str = ""             # gesetzt: url ist ein WMS-Dienst
+    first_zl: int = 0           # darunter zeigt der WMS-Dienst nichts, gröbere Stufen entstehen aus dieser
+    parts: tuple["Source", ...] = ()    # gesetzt: zusammengesetzte Quelle, die Teile ergänzen sich
+
+    def covers(self, s: float, w: float, n: float, e: float) -> bool:
+        return any(a[0] < n and a[2] > s and a[1] < e and a[3] > w for a in self.areas)
+
+
+def _land(key: str, title: str, url: str, layer: str, area: tuple[float, float, float, float], credit: str, first_zl: int = 0) -> Source:
+    return Source(key, title, url, (area,), credit, layer=layer, first_zl=first_zl)
+
+
+# Digitale Orthophotos (20 cm) der Landesvermessungen, jeweils als offene Daten freigegeben
+GERMANY = (
+    _land("DENI", "Niedersachsen", "https://opendata.lgln.niedersachsen.de/doorman/noauth/dop_wms", "ni_dop20",
+          (51.28, 6.6, 53.95, 11.6), "LGLN (CC BY 4.0)"),
+    _land("DENW", "Nordrhein-Westfalen", "https://www.wms.nrw.de/geobasis/wms_nw_dop", "nw_dop_rgb",
+          (50.32, 5.86, 52.54, 9.47), "Geobasis NRW (dl-de/zero-2-0)"),
+    _land("DESH", "Schleswig-Holstein", "https://dienste.gdi-sh.de/WMS_SH_DOP20col_OpenGBD", "sh_dop20_rgb",
+          (53.35, 7.8, 55.06, 11.35), "GeoBasis-DE/LVermGeo SH (CC BY 4.0)"),
+    _land("DEHH", "Hamburg", "https://geodienste.hamburg.de/HH_WMS_DOP", "DOP20",
+          (53.39, 9.72, 53.75, 10.33), "FHH, LGV (dl-de/by-2-0)"),
+    _land("DEHB", "Bremen", "https://geodienste.bremen.de/wms_dop20_2023", "DOP20_2023_HB",
+          (53.0, 8.48, 53.61, 9.0), "GeoInformation Bremen (CC BY 4.0)"),
+    _land("DEMV", "Mecklenburg-Vorpommern", "https://www.geodaten-mv.de/dienste/adv_dop", "mv_dop",
+          (53.1, 10.59, 54.69, 14.42), "GeoBasis-DE/M-V (CC BY 4.0)"),
+    _land("DEBB", "Brandenburg und Berlin", "https://isk.geobasis-bb.de/mapproxy/dop20c/service/wms", "bebb_dop20c",
+          (51.35, 11.26, 53.56, 14.77), "GeoBasis-DE/LGB (dl-de/by-2-0)"),
+    _land("DEST", "Sachsen-Anhalt", "https://www.geodatenportal.sachsen-anhalt.de/wss/service/ST_LVermGeo_DOP_WMS_OpenData/guest",
+          "lsa_lvermgeo_dop20_2", (50.93, 10.55, 53.05, 13.19), "GeoBasis-DE/LVermGeo ST (dl-de/by-2-0)"),
+    _land("DESN", "Sachsen", "https://geodienste.sachsen.de/wms_geosn_dop-rgb/guest", "sn_dop_020",
+          (50.17, 11.87, 51.69, 15.04), "GeoSN (dl-de/by-2-0)"),
+    _land("DETH", "Thüringen", "https://www.geoproxy.geoportal-th.de/geoproxy/services/DOP", "th_dop",
+          (50.2, 9.87, 51.65, 12.66), "GDI-Th (CC BY 4.0)"),
+    _land("DEHE", "Hessen", "https://www.gds-srv.hessen.de/cgi-bin/lika-services/ogc-free-images.ows", "he_dop20_rgb",
+          (49.39, 7.77, 51.66, 10.24), "HVBG", 16),
+    _land("DERP", "Rheinland-Pfalz", "https://geo4.service24.rlp.de/wms/rp_dop20.fcgi", "rp_dop20",
+          (48.96, 6.1, 50.95, 8.51), "GeoBasis-DE/LVermGeoRP (dl-de/by-2-0)"),
+    _land("DESL", "Saarland", "https://geoportal.saarland.de/freewms/dop", "sl_dop",
+          (49.11, 6.35, 49.64, 7.41), "LVGL Saarland"),
+    _land("DEBW", "Baden-Württemberg", "https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C", "IMAGES_DOP_20_RGB",
+          (47.53, 7.5, 49.8, 10.5), "LGL BW (dl-de/by-2-0)"),
+    _land("DEBY", "Bayern", "https://geoservices.bayern.de/od/wms/dop/v1/dop20", "by_dop20c",
+          (47.26, 8.97, 50.57, 13.85), "Bayerische Vermessungsverwaltung (CC BY 4.0)"),
+)
 
 
 SOURCES = (
@@ -47,6 +98,8 @@ SOURCES = (
            info_url="https://www.ign.es/wms-inspire/pnoa-ma?service=WMS&request=GetFeatureInfo&version=1.1.1"
                     "&layers=OI.MosaicElement&query_layers=OI.MosaicElement&styles=&srs=EPSG:4326"
                     "&format=image/png&width=101&height=101&x=50&y=50&info_format=text/plain&bbox={bbox}"),
+    Source("DEU", "Deutschland: Luftbilder der Bundesländer (DOP20)", "", tuple(p.areas[0] for p in GERMANY),
+           "Landesvermessungen der Bundesländer", parts=GERMANY),
     Source("BMAT", "Österreich: basemap.at",
            "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg",
            ((46.3, 9.5, 49.1, 17.2),), "Datenquelle: basemap.at (CC BY 4.0)"),
@@ -60,8 +113,26 @@ SOURCES = (
            "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS"
            "&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
            ((41.3, -5.2, 51.2, 9.7),), "© IGN, BD ORTHO, Licence Ouverte 2.0"),
+    Source("VLAND", "Belgien: Flandern (Digitaal Vlaanderen)",
+           "https://geo.api.vlaanderen.be/OMWRGBMRVL/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=omwrgbmrvl"
+           "&STYLE=&FORMAT=image/png&TILEMATRIXSET=GoogleMapsVL&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
+           ((50.67, 2.53, 51.51, 5.92),), "Digitaal Vlaanderen"),
+    Source("CUZK", "Tschechien: Ortofoto (ČÚZK)",
+           "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}",
+           ((48.55, 12.09, 51.06, 18.87),), "ČÚZK (CC BY 4.0)"),
 )
 BY_KEY = {s.key: s for s in SOURCES}
+
+
+def allowed(settings: dict) -> list[Source]:
+    """In den Einstellungen eingeschaltete Quellen."""
+    on = settings.get("ortho_sources") or {}
+    return [s for s in SOURCES if on.get(s.key, True)]
+
+
+def available(settings: dict, tile: tuple[int, int]) -> bool:
+    lat, lon = tile
+    return any(s.covers(lat, lon, lat + 1, lon + 1) for s in allowed(settings))
 
 
 def blank(im: Image.Image) -> bool:
@@ -70,23 +141,63 @@ def blank(im: Image.Image) -> bool:
     return hi < 12 or lo > 243
 
 
-def choose(store: "TileStore", tile: tuple[int, int], points: list[tuple[float, float]]) -> Source | None:
-    """Quelle mit den meisten echten Bildern an diesen Stellen (Landesgrenzen sind nur grob hinterlegt)."""
+def _empty(im: Image.Image) -> np.ndarray:
+    """Bildpunkte außerhalb des Bildgebiets (rein weiß oder schwarz), samt der ausgefransten JPEG-Kante."""
+    a = np.asarray(im)
+    void = (a.min(2) > 250) | (a.max(2) < 5)
+    if void.mean() < .004:                      # helle Dächer und Schatten sind keine Lücken
+        return np.zeros(void.shape, bool)
+    solid = Image.fromarray(void.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(7))      # nur größere Flächen
+    return np.asarray(solid.filter(ImageFilter.MaxFilter(13))) > 0
+
+
+def _jpeg(im: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=92)
+    return buf.getvalue()
+
+
+def _inside(src: Source, lat: float, lon: float) -> float:
+    """Wie weit der Ort vom Rand des Gebiets entfernt ist: Die wahrscheinlichste Quelle wird zuerst gefragt."""
+    return max(min((lat - s) / (n - s), (n - lat) / (n - s), (lon - w) / (e - w), (e - lon) / (e - w)) for s, w, n, e in src.areas)
+
+
+def choose(store: "TileStore", tile: tuple[int, int], points: list[tuple[float, float]], settings: dict | None = None) -> Source | None:
+    """Quelle mit den meisten echten Bildern an diesen Stellen; die bevorzugte gewinnt, sobald sie dort Bilder hat.
+
+    Fehlen ihr Bilder, die eine andere Quelle hat (Landesgrenze), entsteht eine zusammengesetzte Quelle."""
+    settings = settings or {}
     lat, lon = tile
-    best, most = None, 0
-    for src in [s for s in SOURCES
-                if any(a[0] < lat + 1 and a[2] > lat and a[1] < lon + 1 and a[3] > lon for a in s.areas)]:
-        hits = 0
-        for la, lo in points:
-            x, y = tile_xy(la, lo, 14)
-            try:
-                data = store.get(src, 14, int(x), int(y))
-            except RuntimeError:
-                continue
-            hits += bool(data) and not blank(Image.open(io.BytesIO(data)))
-        if hits > most:
-            best, most = src, hits
-    return best
+    first = settings.get("ortho_source") or ""
+
+    def shown(src: Source, la: float, lo: float) -> bool:
+        x, y = tile_xy(la, lo, 14)
+        try:
+            data = store.get(src, 14, int(x), int(y))
+        except RuntimeError:
+            return False
+        return bool(data) and not blank(Image.open(io.BytesIO(data)))
+
+    found: list[tuple[Source, set[int]]] = []
+    with ThreadPoolExecutor(8) as pool:
+        for src in allowed(settings):
+            if src.covers(lat, lon, lat + 1, lon + 1):
+                hits = {i for i, ok in enumerate(pool.map(lambda p, s=src: shown(s, *p), points)) if ok}
+                if hits:
+                    found.append((src, hits))
+    if not found:
+        return None
+    found.sort(key=lambda f: (f[0].key != first, -len(f[1])))
+    best, have = found[0][0], set(found[0][1])
+    use = [best]
+    for src, hits in found[1:]:
+        if hits - have:
+            use.append(src)
+            have |= hits
+    if len(use) == 1:
+        return best
+    return Source("EUR", " + ".join(s.title for s in use), "", tuple(a for s in use for a in s.areas), ", ".join(s.credit for s in use),
+                  max_zl=min(s.max_zl for s in use), parts=tuple(p for s in use for p in (s.parts or (s,))))
 
 
 class TileStore:
@@ -97,30 +208,145 @@ class TileStore:
         self.pool = ThreadPoolExecutor(THREADS, thread_name_prefix="kachel")
         self.failed = 0
         self._lock = threading.Lock()
+        self._blocks: dict[tuple, threading.Lock] = {}
+        self._down: dict[str, tuple[float, str]] = {}       # ausgefallener Dienst: bis wann, Meldung
+        self._last: dict[tuple[int, int], str] = {}         # welcher Teil in dieser Gegend zuletzt Bilder hatte
+
+    def failures(self, points: list[tuple[float, float]], src: Source | None) -> list[str]:
+        """Gerade nicht erreichbare Dienste, deretwegen an diesen Stellen Bilder fehlen."""
+        now, out = time.monotonic(), []
+        for p in [p for s in SOURCES for p in s.parts if self._down.get(p.key, (0.0, ""))[0] > now]:
+            for lat, lon in points:
+                if not p.covers(lat, lon, lat, lon):
+                    continue
+                x, y = tile_xy(lat, lon, 14)
+                try:
+                    data = src and self.get(src, 14, int(x), int(y))
+                except RuntimeError:
+                    data = None
+                if not data:
+                    out.append(p.title)
+                    break
+        return out
 
     def path(self, src: Source, z: int, x: int, y: int) -> Path:
         return self.folder / src.key / str(z) / str(x) / f"{y}.jpg"
 
     def get(self, src: Source, z: int, x: int, y: int) -> bytes | None:
-        """JPEG-Daten; None, wenn der Dienst dort kein Bild hat."""
+        """Bilddaten; None, wenn der Dienst dort kein Bild hat."""
+        if src.parts:
+            return self._combined(src, z, x, y)
         p = self.path(src, z, x, y)
         try:
             return p.read_bytes() or None               # leere Datei: Dienst hat dort nichts
         except OSError:
             pass
+        if src.layer:
+            return self._from_wms(src, z, x, y)
         data = self._fetch(src.url.format(z=z, x=x, y=y))
+        self._keep(p, data)
+        return data
+
+    @staticmethod
+    def _keep(p: Path, data: bytes | None) -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(f".{threading.get_ident()}")
         tmp.write_bytes(data or b"")
         os.replace(tmp, p)
-        return data
 
-    def _fetch(self, url: str) -> bytes | None:
-        req = urllib.request.Request(url, headers={"User-Agent": f"Airportbuilder/{__version__}"})
-        for attempt in range(4):
+    def _from_wms(self, src: Source, z: int, x: int, y: int) -> bytes | None:
+        """Kachel aus einem WMS-Dienst: gleich ein Block von 8 x 8 Kacheln in einem Abruf, das schont den Dienst."""
+        p = self.path(src, z, x, y)
+        if z < src.first_zl:
+            out, found = Image.new("RGB", (512, 512)), False
+            for i in range(4):
+                data = self.get(src, z + 1, x * 2 + i % 2, y * 2 + i // 2)
+                if data:
+                    found = True
+                    out.paste(Image.open(io.BytesIO(data)).convert("RGB"), (i % 2 * 256, i // 2 * 256))
+            data = _jpeg(out.resize((256, 256), Image.BOX)) if found else None
+            self._keep(p, data)
+            return data
+        bx, by = x // BLOCK * BLOCK, y // BLOCK * BLOCK
+        with self._lock:
+            lock = self._blocks.setdefault((src.key, z, bx, by), threading.Lock())
+        with lock:
             try:
-                with urlopen(req, timeout=30) as r:
-                    data = r.read(4_000_000)
+                return p.read_bytes() or None           # ein anderer Abruf war schneller
+            except OSError:
+                pass
+            until, why = self._down.get(src.key, (0.0, ""))
+            if time.monotonic() < until:
+                raise RuntimeError(why)
+            size = 2 * MERCATOR / 2 ** z
+            w, n = bx * size - MERCATOR, MERCATOR - by * size
+            query = urllib.parse.urlencode({
+                "SERVICE": "WMS", "VERSION": "1.1.1", "REQUEST": "GetMap", "LAYERS": src.layer, "STYLES": "",
+                "SRS": "EPSG:3857", "BBOX": f"{w:.4f},{n - BLOCK * size:.4f},{w + BLOCK * size:.4f},{n:.4f}",
+                "WIDTH": BLOCK * 256, "HEIGHT": BLOCK * 256, "FORMAT": "image/jpeg"})
+            try:
+                data = self._fetch(f"{src.url}?{query}", 90, 3)
+            except RuntimeError as ex:
+                why = f"{src.title}: {ex}"
+                self._down[src.key] = time.monotonic() + PAUSE_S, why
+                raise RuntimeError(why) from ex
+            block = Image.open(io.BytesIO(data)).convert("RGB") if data else None
+            mine = None
+            for i in range(BLOCK * BLOCK):
+                dx, dy = i % BLOCK, i // BLOCK
+                one = block.crop((dx * 256, dy * 256, dx * 256 + 256, dy * 256 + 256)) if block else None
+                raw = _jpeg(one) if one is not None and not blank(one) else None
+                self._keep(self.path(src, z, bx + dx, by + dy), raw)
+                if (bx + dx, by + dy) == (x, y):
+                    mine = raw
+            return mine
+
+    def _combined(self, src: Source, z: int, x: int, y: int) -> bytes | None:
+        """Kachel aus mehreren Quellen: Was der ersten fehlt (jenseits der Landesgrenze), ergänzt die nächste."""
+        n, w, s, e = tile_lat(y, z), tile_lon(x, z), tile_lat(y + 1, z), tile_lon(x + 1, z)
+        lat, lon = (n + s) / 2, (w + e) / 2
+        area = (math.floor(lat * 10), math.floor(lon * 10))
+        last = self._last.get(area)
+        parts = sorted((p for p in src.parts if p.covers(s, w, n, e)), key=lambda p: (p.key != last, -_inside(p, lat, lon)))
+        out, gaps, error = None, None, None
+        for p in parts:
+            try:
+                data = self.get(p, z, x, y)
+            except RuntimeError as ex:
+                error = ex
+                continue
+            if not data:
+                continue
+            im = Image.open(io.BytesIO(data)).convert("RGB")
+            if im.size != (256, 256):
+                im = im.resize((256, 256))
+            empty = _empty(im)
+            if empty.all():
+                continue
+            if out is None:
+                self._last[area] = p.key
+                if not empty.any():
+                    return data
+                out, gaps = np.array(im), empty
+            else:
+                fill = gaps & ~empty
+                out[fill] = np.asarray(im)[fill]
+                gaps = gaps & empty
+            if not gaps.any():
+                break
+        if error is not None and (gaps is None or gaps.mean() > .02):
+            raise error                                 # nicht als „hier gibt es nichts“ ausgeben
+        if out is None:
+            return None
+        out[gaps] = 0
+        return _jpeg(Image.fromarray(out))
+
+    def _fetch(self, url: str, timeout: float = 30, attempts: int = 4) -> bytes | None:
+        req = urllib.request.Request(url, headers={"User-Agent": f"Airportbuilder/{__version__}"})
+        for attempt in range(attempts):
+            try:
+                with urlopen(req, timeout=timeout) as r:
+                    data = r.read(30_000_000)
                 Image.open(io.BytesIO(data)).verify()
                 return data
             except urllib.error.HTTPError as ex:

@@ -159,10 +159,13 @@ die Originalfotos nicht.
 1. Reiter *Route & Orthos*: Start und Ziel (ICAO) eingeben und *Planen*, die Route einzeichnen, einen Flugplan öffnen (.fms, .lnmpln, .gpx, .kml, .pln) oder den letzten Plan aus SimBrief laden.
 2. Punkte auf der Karte ziehen oder anklicken und löschen, mit ＋ einfügen, per Rechtsklick einen der drei nächsten Flugplätze als Ziel wählen. *Optimieren* sucht bei IFR den Weg über Luftstraßen und ordnet bei VFR die Punkte.
 3. *In das FMS von X-Plane laden* speichert die Route in `Output/FMS plans`, *Exportieren* schreibt .fms, .lnmpln, .pln, .fpl, .gpx oder .kml. Der Name besteht aus Start, Ziel und laufender Nummer (`LEPALEIB01`).
-4. Qualitätsstufe wählen und *Route prüfen*. *Flugprofil optimiert* (Vorgabe bei IFR) senkt die Detailstufe mit steigender Flughöhe, *Hoch*, *Mittel* und *Niedrig* gelten für die ganze Route. Danach steht bei jeder Stufe die Datenmenge, und die neuen Luftbilder lassen sich auf der Karte und in 3D ansehen, samt Landmarken.
-5. *Orthos erzeugen* schreibt die Pakete in den Arbeitsordner, erst *In X-Plane importieren* ändert den Simulator.
+4. Qualitätsstufe wählen und *Prüfen*. *Flugprofil optimiert* (Vorgabe bei IFR) senkt die Detailstufe mit steigender Flughöhe, *Sehr hoch* (ZL19), *Hoch*, *Mittel* und *Niedrig* gelten für die ganze Route. Danach steht bei jeder Stufe die Datenmenge, und die neuen Luftbilder lassen sich auf der Karte und in 3D ansehen, samt Landmarken.
+5. *Erzeugen* schreibt die Pakete in den Arbeitsordner, erst *In X-Plane importieren* ändert den Simulator. *Erzeugen + importieren* macht beides nacheinander.
+6. Jede Kachel bekommt einen eigenen Ordner, benannt wie bei Ortho4XP (`zOrtho4XP_+53+007`). Liegt in Custom Scenery schon einer mit diesem Namen, hebt der Import ihn auf; beim Rückgängigmachen kommt er zurück.
 
 - **Vorhandene Kacheln:** grün = aktiv, orange = inaktiv oder im Backup, durchgezogen = vom Airportbuilder, gestrichelt = schon vorher da. Nach dem Anklicken lassen sie sich schalten, in einer anderen Detailstufe neu erzeugen und auf Landmarken prüfen.
+- **Backup:** Beim Aktivieren aus dem Backup fragt das Programm, ob es die Orthos nur verknüpfen (sie bleiben auf der Backup-Platte) oder verschieben soll. Beim Deaktivieren einer verknüpften Kachel verschwinden nur Verknüpfung und Eintrag.
+- **Bildquellen:** amtliche Luftbilder für Deutschland (alle Bundesländer), Spanien, Österreich, die Schweiz, die Niederlande, Frankreich, Flandern und Tschechien. In den Einstellungen lassen sie sich einzeln abschalten, eine lässt sich bevorzugen. An Landesgrenzen ergänzen sie sich.
 - **Navigationsdaten:** aus deiner X-Plane-Installation (`Custom Data` vor `Resources/default data`). Nur für den Simulator, nicht für echte Flüge.
 - **Detailstufe:** bei *Flugprofil optimiert* nach Höhe über Grund, 18 an Start und Ziel, 14 ab etwa FL100.
 - **Landmarken:** bei *VFR* entlang der ganzen Route, bei *IFR* nur im Umkreis von 15 km um Start und Ziel.
@@ -187,6 +190,7 @@ Darüber stehen Vorschläge, zum Beispiel Kacheln einschalten, fehlende Orthos e
 2. Vorschläge ankreuzen, *Landmarken erzeugen* und mit *3D* ansehen.
 3. Gewünschte Modelle angekreuzt lassen und importieren. Ersatzformen an derselben Stelle werden über kleine Ausschlussbereiche ausgeblendet, andere Pakete bleiben unverändert. DSFTool ist nötig.
 
+- In X-Plane stehen alle Landmarken in einem Ordner (`b_Airportbuilder_Landmarken`). Neue kommen dort dazu, schon importierte werden aktualisiert.
 - Der Katalog liegt in `airportbuilder/data/landmarks.json`. Geschätzte Höhen sind gekennzeichnet und änderbar.
 - „＋ Weiteres Gebäude“ erzeugt ein angeklicktes Gebäude aus OpenStreetMap-Daten. Wie genau es wird, hängt davon ab,
   ob dort 3D-Teile eingetragen sind.
@@ -245,7 +249,7 @@ zurückholen* und *Rückgängig* machen den Tausch rückgängig. Das geht mit er
 - Luftfahrtkarten: © open flightmaps, © openAIP (CC BY-NC 4.0).
 - Google-Maps-Bilder werden bewusst nicht verwendet (Nutzungsbedingungen).
 - Mitgeliefert: [Leaflet](https://leafletjs.com) (BSD-2), [Leaflet-Geoman](https://geoman.io) (MIT), [three.js](https://threejs.org) (MIT), [Liberation Sans](https://github.com/liberationfonts/liberation-fonts) (SIL OFL 1.1).
-- **Luftbilder für neue Orthos:** PNOA CC-BY 4.0 scne.es (Spanien), basemap.at (CC BY 4.0), © swisstopo, Beeldmateriaal.nl/PDOK (CC BY 4.0), © IGN BD ORTHO (Licence Ouverte 2.0).
+- **Luftbilder für neue Orthos:** PNOA CC-BY 4.0 scne.es (Spanien), basemap.at (CC BY 4.0), © swisstopo, Beeldmateriaal.nl/PDOK (CC BY 4.0), © IGN BD ORTHO (Licence Ouverte 2.0), Digitaal Vlaanderen, ČÚZK (CC BY 4.0) und die Landesvermessungen der deutschen Bundesländer (Nachweise je Land in `airportbuilder/ortho_sources.py`).
 
 ## Entwicklung
 

@@ -1164,8 +1164,16 @@ function backupNote() {
       : "Ohne Verzeichnis lassen sich Änderungen nur löschen. Am besten einen Ordner auf einer anderen Festplatte wählen.";
 }
 for (const ev of ["input", "change"]) { $("#set-backup").addEventListener(ev, backupNote); $("#set-backup-on").addEventListener(ev, backupNote); }
+function fillSources() {
+  const on = S.settings.ortho_sources || {}, list = S.orthoSources;
+  $("#set-sources").innerHTML = list.map((q) => `<label class="check" title="${esc(q.credit)}"><input type="checkbox" data-source="${esc(q.key)}"${on[q.key] ?? true ? " checked" : ""}> ${esc(q.title)}</label>`).join("");
+  $("#set-source").innerHTML = `<option value="">Automatisch</option>${list.map((q) => `<option value="${esc(q.key)}">${esc(q.title)}</option>`).join("")}`;
+  $("#set-source").value = S.settings.ortho_source || "";
+  $("#set-credits").textContent = list.map((q) => q.credit).join(", ");
+}
 function fillSettings() {
   const s = S.settings;
+  fillSources();
   $("#set-root").value = s.xplane_root || "";
   $("#set-dsftool").value = s.dsftool || "";
   $("#set-library").value = s.library_dir || "";
@@ -1190,6 +1198,7 @@ $("#btn-settings").addEventListener("click", async () => {
     only_inside_aerodrome: $("#set-inside").checked, exclude_autogen: $("#set-excl").checked,
     check_updates: $("#set-updates").checked, openaip_key: $("#set-openaip").value.trim(), ortho_dir: $("#set-ortho").value.trim(),
     work_dir: $("#set-work").value.trim(), backup_dir: $("#set-backup").value.trim(), backup_on: $("#set-backup-on").checked,
+    ortho_sources: Object.fromEntries($$("#set-sources input").map((x) => [x.dataset.source, x.checked])), ortho_source: $("#set-source").value,
   }); } catch (e) { $("#set-status").textContent = "✗ " + e.message; return; }
   const moved = S.settings.xplane_root !== d.settings.xplane_root;
   S.settings = d.settings;
@@ -1260,7 +1269,7 @@ $("#update-install").addEventListener("click", async () => {
   const st = await api("/api/state");
   S.subtypes = st.subtypes; S.libraryDefault = st.library_default;
   $$(".browse").forEach((x) => x.classList.toggle("hidden", !st.can_pick_folder));
-  S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings;
+  S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings; S.orthoSources = st.ortho_sources;
   $("#version").textContent = "v" + st.version;
   $("#btn-quit").classList.toggle("hidden", !st.browser_mode);
   const catOpts = Object.entries(st.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");

@@ -76,7 +76,7 @@ def terrain_text(cell: Cell, name: str, water: bool) -> str:
 # ------------------------------------------------------------------ Paket einer Kachel
 
 def _signature(src: Source, tones: list[Tone]) -> str:
-    return hashlib.sha1(repr((src.key, tones)).encode()).hexdigest()[:12]
+    return hashlib.sha1(repr((src.key, [p.key for p in src.parts], tones) if src.parts else (src.key, tones)).encode()).hexdigest()[:12]
 
 
 def build_textures(folder: Path, tile: Tile, cells: list[Cell], src: Source, store: TileStore, lands: list[np.ndarray],

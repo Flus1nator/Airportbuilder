@@ -6,7 +6,8 @@ import math
 from typing import NamedTuple
 
 TILES = 16                      # Kacheln je Textur und Richtung
-MIN_ZL, MAX_ZL = 14, 18
+MIN_ZL, MAX_ZL = 14, 19         # 19: rund 20 cm je Bildpunkt, so fein sind die amtlichen Luftbilder
+HIGH_ZL = 18                    # Voreinstellung an Flughäfen und für „Hoch“
 
 
 class Cell(NamedTuple):

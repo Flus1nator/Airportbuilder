@@ -17,11 +17,11 @@ from PIL import Image
 from . import changes, ortho_build, ortho_tex, ortho_tiles
 from .dsf import Tile, find_dsftool, tile_name
 from .geo import distance_m, meters_per_degree
-from .ortho_grid import MAX_ZL, MIN_ZL, TILES, Cell, cell_at, tile_lat, tile_lon
+from .ortho_grid import HIGH_ZL, MAX_ZL, MIN_ZL, TILES, Cell, cell_at, tile_lat, tile_lon
 from .ortho_mesh import Mesh, load_mesh
 from .ortho_plan import (OVERLAY_PACK, PACK_PREFIX, LandMask, Options, Samples, existing_ortho, existing_overlay, plan_cells, sample_route, scenery_packs, summary,
                          tiles_of_route)
-from .ortho_sources import BY_KEY, Source, TileStore, capture_date, choose
+from .ortho_sources import Source, TileStore, capture_date, choose
 from .ortho_tex import Tone, apply_tones, cell_image, neighbour_tones, shore_alpha
 from .route import Route, Waypoint, parse_route
 
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 
 PROFILE = -1                                # „Flugprofil optimiert“: Detailstufe nach Flughöhe
-QUALITIES = (PROFILE, 18, 16, 14)           # dazu Hoch, Mittel, Niedrig: ganze Route in dieser Stufe
+QUALITIES = (PROFILE, 19, 18, 16, 14)       # dazu Sehr hoch, Hoch, Mittel, Niedrig: ganze Route in dieser Stufe
 
 
 @dataclass
@@ -40,6 +40,7 @@ class TilePlan:
     cells: list[Cell] = field(default_factory=list)
     source: Source | None = None
     date: str = ""
+    hint: str = ""                          # nicht erreichbare Dienste
     mesh: Mesh | None = None
     mask: LandMask | None = None
     tones: list[Tone] = field(default_factory=list)
@@ -51,7 +52,7 @@ class TilePlan:
         lat, lon = self.tile
         return {"id": tile_name(self.tile), "bounds": [[lat, lon], [lat + 1, lon + 1]], "state": self.state,
                 "source": self.source.title if self.source else "", "credit": self.source.credit if self.source else "",
-                "date": self.date, "existing": self.existing, "missing_zl": self.missing_zl,
+                "date": self.date, "hint": self.hint, "existing": self.existing, "missing_zl": self.missing_zl,
                 "matched": [t.side for t in self.tones],
                 "cells": [[c.zl, *[round(v, 6) for v in c.bounds]] for c in self.cells], **summary(self.cells)}
 
@@ -154,7 +155,7 @@ def make_plan(st: "AppState", route: Route, opt: Options, renew: set[str]) -> Pl
     full = sample_route(route, replace(opt, vfr=True, max_zl=MAX_ZL), ground)
     now = opt.max_zl if opt.vfr else PROFILE
     levels = {q: full.capped(q) for q in {*QUALITIES, now} if q != PROFILE}
-    levels[PROFILE] = sample_route(route, replace(opt, vfr=False, max_zl=MAX_ZL), ground)
+    levels[PROFILE] = sample_route(route, replace(opt, vfr=False, max_zl=HIGH_ZL), ground)
     plan = Plan(route, opt, levels[now])
     plan.by_quality = levels
     for t in tiles:
@@ -170,22 +171,24 @@ def make_plan(st: "AppState", route: Route, opt: Options, renew: set[str]) -> Pl
         if not tp.mask.land.any():
             tp.state = "meer"
             continue
-        tp.choices = {q: plan_cells(t, s, tp.mask, MAX_ZL if q == PROFILE else q) for q, s in levels.items()}
+        tp.choices = {q: plan_cells(t, s, tp.mask, HIGH_ZL if q == PROFILE else q) for q, s in levels.items()}
         tp.cells = tp.choices[now]
         if ex is not None and tile_name(t) not in renew:
             tp.state = "vorhanden"
             want = max(c.zl for c in tp.cells)
             tp.missing_zl = max(0, want - max(ex.zls)) if ex.zls else 0
             continue
-        _find_source(o, tp, packs)
+        _find_source(st, tp, packs)
     st.log(f"Route geprüft: {sum(len(t.cells) for t in plan.tiles.values() if t.state == 'neu')} neue Texturen")
     return plan
 
 
-def _find_source(o: Orthos, tp: TilePlan, packs: list[Path]) -> None:
+def _find_source(st: "AppState", tp: TilePlan, packs: list[Path]) -> None:
     """Bildquelle, Aufnahmedatum und Farbangleich an die Nachbarn."""
     pts = [((c.bounds[0] + c.bounds[2]) / 2, (c.bounds[1] + c.bounds[3]) / 2) for c in tp.cells][::max(1, len(tp.cells) // 8)]
-    tp.source = choose(o.store, tp.tile, pts)
+    o = st.orthos
+    tp.source = choose(o.store, tp.tile, pts, st.settings)
+    tp.hint = ", ".join(o.store.failures(pts, tp.source))
     if tp.source is None:
         tp.state = "ohne_quelle"
         return
@@ -209,7 +212,7 @@ def make_tile_plan(st: "AppState", wishes: dict[str, dict]) -> Plan:
         tp = plan.tiles[t] = TilePlan(t, "neu", mesh=mesh)
         old = next((x for x in ortho_tiles.inventory(st.settings, root)
                     if x["tile"] == tile_name(t) and x["folder"] == w.get("folder")), None)
-        if old:
+        if old and old["state"] in ("aktiv", "verdeckt"):      # im Backup oder ausgeschaltet: in X-Plane gibt es nichts zu ersetzen
             tp.existing = {k: old[k] for k in ("pack", "folder", "own", "zl")}
         if mesh is None:
             tp.state = "ohne_gelaende"
@@ -221,7 +224,7 @@ def make_tile_plan(st: "AppState", wishes: dict[str, dict]) -> Plan:
         if not tp.cells:
             tp.state = "meer"
             continue
-        _find_source(o, tp, packs)
+        _find_source(st, tp, packs)
     return plan
 
 
@@ -271,7 +274,7 @@ def api_quality(st: "AppState", body: dict) -> dict:
             raise ValueError("Der Plan ist nicht mehr aktuell. Bitte noch einmal prüfen.")
         if o.job is not None and not o.job.finished:
             raise ValueError("Es werden gerade Orthos erzeugt.")
-        new = Plan(plan.route, replace(plan.options, vfr=zl != PROFILE, max_zl=MAX_ZL if zl == PROFILE else zl),
+        new = Plan(plan.route, replace(plan.options, vfr=zl != PROFILE, max_zl=HIGH_ZL if zl == PROFILE else zl),
                    plan.by_quality.get(zl, plan.samples))
         new.by_quality = plan.by_quality
         new.wishes = plan.wishes
@@ -400,7 +403,7 @@ def api_view(st: "AppState", body: dict) -> dict:
             d = math.hypot(max(w - lon0, lon0 - e, 0) * mx, max(s - lat0, lat0 - n, 0) * my)
             if d > radius:
                 continue
-            k = min(64, max(16, 16 * 2 ** (MAX_ZL - c.zl)))         # ein Höhenpunkt je rund 100 m
+            k = min(64, max(16, 16 * 2 ** max(0, HIGH_ZL - c.zl)))  # ein Höhenpunkt je rund 100 m
             v = np.linspace(0, 1, k + 1)
             lats = np.array([tile_lat(c.y + TILES * f, c.zl) for f in v])
             lons = w + (e - w) * v
@@ -475,8 +478,8 @@ def run_job(st: "AppState", job: Job, plan: Plan, overlays: bool, title: str = "
         name = tile_name(tp.tile)
         it = next((i for i in group["items"] if i["tile"] == name), None)
         if it is None:
-            pack = changes.free_name(PACK_PREFIX + name, st.settings, root)
-            it = {"kind": "pack", "name": pack, "where": str(_packs_dir(change) / pack), "size": 0, "tile": name}
+            pack = PACK_PREFIX + name                       # ein Ordner je Kachel; ein vorhandener gleichen Namens weicht beim Import
+            it = {"kind": "pack", "name": pack, "where": str(_packs_dir(change) / pack), "size": 0, "tile": name, "replace": True}
             if tp.existing and _only_tile(Path(tp.existing["folder"])):     # beim Import ausschalten, nicht löschen
                 it["replaces_ortho"] = [tp.existing["folder"]]
             group["items"].append(it)

@@ -4,7 +4,7 @@
 const PROFILE = -1;          // Qualitätsstufe „Flugprofil optimiert“
 const RT = { route: null, rules: "vfr", plan: null, renew: new Set(), group: L.featureGroup().addTo(map), grid: L.layerGroup(), img: null, timer: null };
 // Detailstufen von grob nach fein
-const ZL_COLORS = { 14: "#6a6fc9", 15: "#4a93d4", 16: "#2fb3ad", 17: "#7fcb5b", 18: "#f5d442" };
+const ZL_COLORS = { 14: "#6a6fc9", 15: "#4a93d4", 16: "#2fb3ad", 17: "#7fcb5b", 18: "#f5d442", 19: "#ff9a3c" };
 window.RT = RT;
 
 const rtTab = () => $$(".tabs button").find((b) => b.dataset.tab === "route").click();
@@ -28,11 +28,11 @@ function setRoute(r, keepView) {
 }
 function showRoute() {
   const r = RT.route, single = isSingle();
-  $("#rt-options").classList.toggle("hidden", !r);
   $("#rt-edit").classList.toggle("hidden", !r || single);
   $("#rt-width-row").classList.toggle("hidden", single);
   $("#rt-length").classList.toggle("hidden", !r || single);
   $("#rt-undo").disabled = !RT.undo.length;
+  drawBar();
   if (!r) { $("#rt-title").textContent = "Flugroute"; $("#rt-info").textContent = ""; drawRoute(); return; }
   $("#rt-title").textContent = r.name || "Flugroute";
   $("#rt-length").textContent = `${nmText(nmOf(r.points))} NM`;
@@ -272,7 +272,7 @@ $("#btn-airport-ortho").addEventListener("click", async () => {
 });
 
 // ------------------------------------------------------------------ Qualitätsstufen
-const QUALITY = [[PROFILE, "Flugprofil optimiert"], [18, "Hoch"], [16, "Mittel"], [14, "Niedrig"], [0, "Nur Landmarken"]];
+const QUALITY = [[PROFILE, "Flugprofil optimiert"], [19, "Sehr hoch"], [18, "Hoch"], [16, "Mittel"], [14, "Niedrig"], [0, "Nur Landmarken"]];
 function drawQuality() {
   if (!RT.plan && !QUALITY.some(([q]) => q === RT.zl)) RT.zl = RT.rules === "ifr" ? PROFILE : 18;      // Rest einer Kachel-Aktualisierung
   const sizes = Object.fromEntries((RT.plan?.qualities || []).map((q) => [q.zl, q]));
@@ -284,7 +284,7 @@ function drawQuality() {
   $("#rt-rules-note").textContent = !RT.zl ? (RT.rules === "ifr" ? "Es werden nur Landmarken um Start und Ziel gesucht." : "Es werden nur Landmarken entlang der Route gesucht.")
     : RT.zl === PROFILE ? "Detailstufe 18 an Start und Ziel. Mit steigender Flughöhe über Grund sinkt sie, ab etwa FL100 gilt Stufe 14."
       : `Die ganze Route bekommt Detailstufe ${RT.zl}, unabhängig von der Flughöhe.`;
-  $("#rt-plan").textContent = RT.zl ? "Route prüfen" : RT.rules === "ifr" ? "Landmarken um Start und Ziel suchen" : "Landmarken entlang der Route suchen";
+  drawBar();
   $("#rt-landmarks-text").textContent = RT.rules === "ifr" ? "Danach Landmarken um Start und Ziel suchen" : "Danach Landmarken entlang der Route suchen";
 }
 $("#rt-quality").addEventListener("click", async (e) => {
@@ -307,6 +307,10 @@ function routeLandmarks() {
 function clearPlan() {
   RT.plan = null;
   $("#rt-result").classList.add("hidden");
+  $("#rt-import").classList.add("hidden");
+  $("#rt-width-row").classList.toggle("hidden", isSingle());
+  $("#rt-rules-note").classList.remove("hidden");
+  $("#rt-landmarks").closest("label").classList.remove("hidden");
   RT.grid.clearLayers();
   if (RT.img) { map.removeLayer(RT.img); RT.img = null; }
   drawQuality();
@@ -315,12 +319,11 @@ function clearPlan() {
 function showPlan(d) {
   clearPlan();
   RT.plan = d; RT.zl = d.quality;
-  if (d.single_tiles) $("#rt-options").classList.remove("hidden");
   $("#rt-tiles-title").textContent = d.single_tiles ? "Ausgewählte Kacheln" : "Kacheln entlang der Route";
-  for (const id of ["#rt-width-row", "#rt-plan", "#rt-rules-note"]) $(id).classList.toggle("hidden", d.single_tiles || (id === "#rt-width-row" && isSingle()));
+  for (const id of ["#rt-width-row", "#rt-rules-note"]) $(id).classList.toggle("hidden", d.single_tiles || (id === "#rt-width-row" && isSingle()));
   $("#rt-landmarks").closest("label").classList.toggle("hidden", d.single_tiles);
   $("#rt-result").classList.remove("hidden");
-  drawQuality(); renderProfile(); renderTiles(); renderSize(); drawPlan(); drawTiles();
+  drawQuality(); renderProfile(); renderTiles(); renderSize(); drawPlan(); drawTiles(); drawBar();
 }
 async function makePlan() {
   if (!RT.route) return;
@@ -330,15 +333,29 @@ async function makePlan() {
     options: { vfr: RT.zl !== PROFILE, cruise_ft: cruise(), max_zl: RT.zl === PROFILE ? 18 : RT.zl, corridor_m: (Number($("#rt-width").value) || 3) * 1000 } }));
   if (d) showPlan(d);
 }
-$("#rt-plan").addEventListener("click", makePlan);
+$("#rt-plan").addEventListener("click", () => (RT.plan?.single_tiles ? planTiles() : makePlan()));
+// Die drei Knöpfe unten sind immer da. Ist einer gesperrt, steht darüber, was noch fehlt.
+function drawBar(text) {
+  const r = RT.route, p = RT.plan, t = p?.total, tight = !!p && t.disk_mb * 1.05 > p.free_mb;
+  const none = !!p && !t.textures, only = !p && !RT.zl;
+  $("#rt-plan").disabled = !r && !p;
+  $("#rt-plan").textContent = only ? "Landmarken suchen" : "Prüfen";
+  for (const id of ["#rt-build", "#rt-both"]) $(id).disabled = (!r && !p) || none || tight || only;
+  $("#rt-note").textContent = text ?? (!r && !p ? "Zuerst Start und Ziel eingeben, eine Route einzeichnen oder eine Datei öffnen."
+    : only ? "Gefundene Landmarken wählst und erzeugst du danach im Reiter „Landmarken“."
+      : !p ? "Noch nicht geprüft. „Prüfen“ zeigt Bildquellen, Datenmenge und eine Vorschau."
+        : none ? "Geprüft: Hier gibt es nichts zu erzeugen." : tight ? "Geprüft: Der Speicherplatz reicht nicht."
+          : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}.`);
+}
 
 const STATE = { neu: ["rt-new", "wird erzeugt"], vorhanden: ["rt-old", "schon vorhanden"], meer: ["rt-old", "nur Meer"],
-  ohne_quelle: ["rt-bad", "keine freie Bildquelle"], ohne_gelaende: ["rt-bad", "Standardszenerie fehlt"] };
+  ohne_quelle: ["rt-bad", "keine Bildquelle"], ohne_gelaende: ["rt-bad", "Standardszenerie fehlt"] };
 const monthText = (d) => (/^\d{4}-\d{2}/.test(d) ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : d);
 function tileText(t) {
   if (t.state === "neu") {
     const zl = Object.entries(t.zl).sort((a, b) => b[0] - a[0]).map(([z, n]) => `${n}× DL${z}`).join(", ");
     return `${esc(t.source)}${t.date ? `, Aufnahme ${esc(monthText(t.date))}` : ""}<br>${t.textures} Texturen: ${zl}`
+      + (t.hint ? `<br><span class="rt-warn">Nicht erreichbar: ${esc(t.hint)}</span>` : "")
       + (t.matched.length ? "<br>Farben an die vorhandenen Nachbar-Orthos angeglichen" : "")
       + (t.existing ? `<br>Ersetzt in X-Plane „${esc(t.existing.pack)}“, das Paket selbst bleibt erhalten` : "");
   }
@@ -346,7 +363,8 @@ function tileText(t) {
     const zl = Object.keys(t.existing.zl).map((z) => "DL" + z).join(", ");
     return `${esc(t.existing.pack)}${zl ? ` (${zl})` : ""}` + (t.missing_zl > 0 ? "<br>Gröber, als die Route es verlangt." : "");
   }
-  if (t.state === "ohne_quelle") return "Hier ist kein frei nutzbarer Luftbilddienst hinterlegt. X-Plane zeigt sein Standardgelände.";
+  if (t.state === "ohne_quelle") return t.hint ? `Der Luftbilddienst antwortet gerade nicht. Bitte später noch einmal prüfen.<br>${esc(t.hint)}`
+    : "Für diese Gegend ist keine Bildquelle hinterlegt oder sie ist in den Einstellungen ausgeschaltet. X-Plane zeigt sein Standardgelände.";
   if (t.state === "ohne_gelaende") return "Bitte diese Region im X-Plane-Installationsprogramm hinzufügen.";
   return "Keine Orthos nötig.";
 }
@@ -370,9 +388,7 @@ function renderSize() {
     ? `${t.textures} Texturen, rund ${gb(t.disk_mb)} auf der Festplatte (frei: ${gb(RT.plan.free_mb)}) und ${gb(t.download_mb)} Download.<br>Arbeitsordner: ${esc(RT.plan.folder)}`
       + (tight ? `<div class="rt-warn">Der Platz reicht nicht. Eine niedrigere Qualitätsstufe hilft, oder ein anderer Arbeitsordner in den Einstellungen.</div>` : "")
     : "Entlang der Route gibt es nichts zu erzeugen.";
-  $("#rt-build").disabled = !t.textures || tight;
   $("#rt-3d").disabled = !t.textures;
-  $("#rt-note").textContent = ""; $("#rt-import").classList.add("hidden");
 }
 function renderProfile() {
   const p = RT.plan.profile, svg = $("#rt-profile");
@@ -426,7 +442,8 @@ $("#rt-3d").addEventListener("click", () => window.AB_route3d?.open(RT.plan));
 function showJob(j) {
   const run = !j.finished;
   $("#rt-progress").classList.toggle("hidden", !run);
-  $("#rt-build").classList.toggle("hidden", run);
+  $("#rt-actions").classList.toggle("hidden", run);
+  if (run) $("#rt-note").textContent = "";
   if (run) {
     $("#rt-progress .ab-bar div").style.width = `${j.total ? j.done / j.total * 100 : 0}%`;
     $("#rt-step").textContent = `${j.step}: ${j.done} von ${j.total} Texturen` + (j.left_s != null ? `, noch ${minutes(j.left_s)}` : "");
@@ -442,27 +459,39 @@ async function followJob() {
   const r = j.result;
   RT.built = r?.change || "";
   $("#rt-import").classList.toggle("hidden", !r);
-  $("#rt-note").textContent = j.error === "abgebrochen" ? "Abgebrochen. Fertige Texturen bleiben erhalten, beim nächsten Start geht es dort weiter."
+  drawBar(j.error === "abgebrochen" ? "Abgebrochen. Fertige Texturen bleiben erhalten, beim nächsten Start geht es dort weiter."
     : j.error ? `Fehler: ${j.error}`
-    : r ? [`Erzeugt als „${r.title}“. In X-Plane ist noch nichts geändert.`, ...r.warnings].join(" ") : "";
-  refreshChanges(); loadTiles();
+    : r ? [`Erzeugt als „${r.title}“. In X-Plane ist noch nichts geändert.`, ...r.warnings].join(" ") : undefined);
+  await refreshChanges(); loadTiles();
+  if (r && RT.autoImport) await importBuilt();
+  RT.autoImport = false;
   if (r && RT.wantLandmarks && RT.route && !RT.plan?.single_tiles) routeLandmarks();
 }
-$("#rt-import").addEventListener("click", async () => {
+async function importBuilt() {
   const c = CH.list.find((x) => x.id === RT.built);
   if (!c) return;
   if (await importChange(c.id, c.groups.filter((g) => g.state === "erzeugt").map((g) => g.key), c.title)) {
     $("#rt-import").classList.add("hidden");
     $("#rt-note").textContent = `„${c.title}“ ist importiert und erscheint beim nächsten Start von X-Plane.`;
   }
-});
-$("#rt-build").addEventListener("click", async () => {
-  if (!RT.plan) return;
-  $("#rt-note").textContent = "";
-  S.logNext = 0; RT.wantLandmarks = $("#rt-landmarks").checked;
-  try { showJob(await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, title: RT.plan.single_tiles ? "" : `Route ${RT.route?.name || ""}` })); followJob(); }
+}
+$("#rt-import").addEventListener("click", importBuilt);
+// Ungeprüft: erst prüfen und die Datenmenge bestätigen lassen
+async function build(autoImport) {
+  if (!RT.plan) {
+    await makePlan();
+    const t = RT.plan?.total;
+    if (!t?.textures || $("#rt-build").disabled) return;
+    if (await ask(autoImport ? "Erzeugen und importieren?" : "Orthos erzeugen?", `<p>${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)} auf der Festplatte und ${gb(t.download_mb)} Download.</p>`,
+      [["", "Erst ansehen"], ["go", autoImport ? "Erzeugen + importieren" : "Erzeugen", "accent"]]) !== "go") return;
+  }
+  S.logNext = 0; RT.wantLandmarks = $("#rt-landmarks").checked; RT.autoImport = autoImport;
+  $("#rt-import").classList.add("hidden");
+  try { showJob(await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, title: RT.plan.single_tiles ? `Kachel ${RT.plan.tiles.map((t) => t.id).join(", ")}` : `Route ${RT.route?.name || ""}` })); followJob(); }
   catch (err) { alert(err.message); }
-});
+}
+$("#rt-build").addEventListener("click", () => build(false));
+$("#rt-both").addEventListener("click", () => build(true));
 $("#rt-cancel").addEventListener("click", () => { $("#rt-step").textContent = "Wird abgebrochen …"; api("/api/route/cancel", {}); });
 
 // Beim Verlassen des Reiters bleibt die Route sichtbar, das Zeichnen endet

@@ -11,7 +11,7 @@ from .base import custom_packs
 from .dsf import Tile, tile_name
 from .ortho_mesh import global_dsf
 from .ortho_plan import existing_overlay, scenery_packs
-from .ortho_sources import SOURCES
+from .ortho_sources import available
 
 if TYPE_CHECKING:
     from .server import AppState
@@ -32,11 +32,6 @@ def tiles_in(box: tuple[float, float, float, float]) -> list[Tile]:
             if high >= min(.15, (n - s) / 3) and wide >= min(.15, (e - w) / 3):
                 out.append((lat, lon))
     return out
-
-
-def has_source(tile: Tile) -> bool:
-    lat, lon = tile
-    return any(a[0] < lat + 1 and a[2] > lat and a[1] < lon + 1 and a[3] > lon for s in SOURCES for a in s.areas)
 
 
 def _names(tiles: list[str]) -> str:
@@ -67,9 +62,9 @@ def look_at_orthos(settings: dict, root: Path, box: tuple[float, float, float, f
         rows.append({"tile": name, "state": best["state"] if best else "fehlt", "zl": zl, "pack": best["pack"] if best else "",
                      "own": bool(best and best["own"])})
         if on is None:
-            (wake if found else new if has_source(by_name[name]) else nowhere).append(name)
+            (wake if found else new if available(settings, by_name[name]) else nowhere).append(name)
             continue
-        if zl <= 15 and has_source(by_name[name]):
+        if zl <= 15 and available(settings, by_name[name]):
             coarse.append(name)
         if any(x["state"] == "verdeckt" for x in found):
             double.append(name)

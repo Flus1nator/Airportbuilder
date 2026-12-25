@@ -1,4 +1,5 @@
 """Landmarken: Netze, Katalog, OSM-3D-Teile, Prüfung der Szenerie, eigenes Paket, Reiter."""
+import shutil
 import json
 import re
 import time
@@ -211,10 +212,39 @@ def test_pack_has_models_and_small_exclusions(st, monkeypatch):
         mesh = parse_obj8(out / i.path)
         assert mesh.texture and len(mesh.idx) // 3 == landmarks.build_mesh(entry(i.path[19:-4])).triangles
     assert scan_catalog(st, monkeypatch)["items"][0]["status"] == "importiert"
-    # dieselbe Landmarke aus einer zweiten Änderung stünde doppelt
+    # dieselbe Landmarke noch einmal: wird im selben Ordner aktualisiert, nicht doppelt hingestellt
     again = landmarks_api.api_build(st, {"ids": keep[:1]})
-    with pytest.raises(ValueError, match="Schon in X-Plane"):
-        landmarks_api.api_import(st, {"change": again["change"], "ids": keep[:1]})
+    landmarks_api.api_import(st, {"change": again["change"], "ids": keep[:1]})
+    finish(st)
+    assert [d.name for d in cs.glob("b_*")] == [landmarks.PACK] and sorted(landmarks.pack_ids(out)) == sorted(keep)
+    # die erste Änderung geht zurück, die zweite bleibt stehen
+    changes_api.api_undo(st, {"id": res["change"], "groups": ["landmarks"], "mode": "delete"})
+    finish(st)
+    assert landmarks.pack_ids(out) == keep[:1] and (cs / "scenery_packs.ini").read_text().count(landmarks.PACK) == 1
+
+
+def test_old_landmark_folders_are_merged(st, monkeypatch):
+    """0.11.0 legte je Änderung einen eigenen Ordner an (_2, _3)."""
+    scan_catalog(st, monkeypatch)
+    cs = st.root / "Custom Scenery"
+    old = []
+    for n, i in enumerate(("bergbau_museum", "tetraeder_bottrop")):
+        c = changes.load(landmarks_api.api_build(st, {"ids": [i]})["change"])
+        it = c["groups"]["landmarks"]["items"][0]
+        name = landmarks.PACK + ("_2" if n else "")
+        shutil.move(it["where"], cs / name)
+        c["groups"]["landmarks"].update(state=changes.ACTIVE, items=[{"kind": "pack", "name": name, "where": str(cs / name), "target": str(cs / name), "size": 1, "done": True}])
+        c["imported"] = {"landmarks": n + 1}
+        c.save()
+        old.append(c["id"])
+    res = landmarks_api.api_build(st, {"ids": ["gasometer_oberhausen"]})
+    landmarks_api.api_import(st, {"change": res["change"], "ids": ["gasometer_oberhausen"]})
+    finish(st)
+    assert [d.name for d in cs.glob("b_*")] == [landmarks.PACK]
+    assert set(landmarks.pack_ids(cs / landmarks.PACK)) == {"bergbau_museum", "tetraeder_bottrop", "gasometer_oberhausen"}
+    changes_api.api_undo(st, {"id": old[1], "groups": ["landmarks"], "mode": "delete"})
+    finish(st)
+    assert set(landmarks.pack_ids(cs / landmarks.PACK)) == {"bergbau_museum", "gasometer_oberhausen"}
 
 
 def test_import_takes_only_the_ticked_landmarks(st, monkeypatch):

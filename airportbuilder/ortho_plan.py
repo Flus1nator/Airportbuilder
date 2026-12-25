@@ -14,7 +14,7 @@ from .dsf import Tile, tile_name, tile_of, tile_relpath
 from .dsfread import DsfError, MAGIC, MAGIC_7Z, _atoms, _strings, dsf_bytes
 from .geo import distance_m, meters_per_degree
 from .imagery import ORTHO_NAME
-from .ortho_grid import MAX_ZL, MIN_ZL, Cell, cells_in
+from .ortho_grid import HIGH_ZL, MAX_ZL, MIN_ZL, Cell, cells_in
 from .ortho_mesh import Mesh
 from .route import Route
 
@@ -23,7 +23,7 @@ ZL_BY_HEIGHT = ((3000, 18), (5000, 17), (7500, 16), (9500, 15))
 STEP_M = 500.0
 SHORE_M = 250.0                 # so weit reicht das Luftbild ins Wasser und läuft dabei aus
 DESCENT_FT_PER_M = math.tan(math.radians(3)) / 0.3048       # üblicher 3°-Pfad
-PACK_PREFIX = "zAirportbuilder_Ortho_"
+PACK_PREFIX = "zOrtho4XP_"                  # Ordner heißen wie bei Ortho4XP: zOrtho4XP_+53+007
 OVERLAY_PACK = "yAirportbuilder_Overlays"
 
 
@@ -33,12 +33,12 @@ class Options:
     cruise_ft: float = 5000.0
     corridor_m: float = 3000.0              # beiderseits der Route in voller Stufe
     airport_m: float = 5000.0               # um Start und Ziel in höchster Stufe
-    max_zl: int = MAX_ZL
+    max_zl: int = HIGH_ZL
 
     @classmethod
     def from_json(cls, d: dict) -> "Options":
         o = cls(bool(d.get("vfr")), float(d.get("cruise_ft") or 5000), float(d.get("corridor_m") or 3000),
-                float(d.get("airport_m") or 5000), int(d.get("max_zl") or MAX_ZL))
+                float(d.get("airport_m") or 5000), int(d.get("max_zl") or HIGH_ZL))
         o.cruise_ft = min(60000.0, max(0.0, o.cruise_ft))
         o.corridor_m = min(15000.0, max(500.0, o.corridor_m))
         o.airport_m = min(20000.0, max(1000.0, o.airport_m))
@@ -220,6 +220,11 @@ def scenery_packs(root: Path) -> list[Path]:
     return new + listed
 
 
+def own_pack(pack: Path) -> bool:
+    """Vom Airportbuilder erzeugt? Der Name verrät es nicht, er ist derselbe wie bei Ortho4XP."""
+    return (pack / "airportbuilder_ortho.json").is_file() or pack.name.startswith("zAirportbuilder_Ortho_")
+
+
 @dataclass
 class Existing:
     pack: Path
@@ -227,7 +232,7 @@ class Existing:
 
     @property
     def own(self) -> bool:
-        return self.pack.name.startswith(PACK_PREFIX)
+        return own_pack(self.pack)
 
 
 def existing_ortho(packs: list[Path], tile: Tile) -> Existing | None:

@@ -1,0 +1,115 @@
+"""Alle importierten Landmarken stehen in X-Plane in einem einzigen Paket, egal aus wie vielen Änderungen sie stammen.
+
+Jede Änderung behält ihre eigene Fassung im Arbeitsordner oder im Backup. Beim Importieren und Rückgängigmachen wird
+das gemeinsame Paket aus allen importierten Änderungen neu geschrieben; dieselbe Landmarke gilt in der neuesten Fassung."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import TYPE_CHECKING, Callable
+
+from . import __version__, landmarks, links, scenery_ini
+
+if TYPE_CHECKING:
+    from .changes import Change
+
+Log = Callable[[str], None]
+
+
+def folder(root: Path) -> Path:
+    return Path(root) / "Custom Scenery" / landmarks.PACK
+
+
+def entries_of(change: "Change") -> list[dict] | None:
+    """Landmarken dieser Änderung, None wenn sich Pakete älterer Versionen nicht mehr nachbauen lassen."""
+    known = {e["id"]: e for e in landmarks.entries()} | {e["id"]: e for e in change.get("landmarks") or []}
+    out = []
+    for it in change["groups"]["landmarks"]["items"]:
+        ids = it.get("ids") or landmarks.pack_ids(Path(it["where"]))
+        if not ids or any(i not in known for i in ids):
+            return None
+        out += [known[i] for i in ids]
+    return out
+
+
+def _active(root: Path) -> list["Change"]:
+    from . import changes
+    own = [c for c in changes.all_changes() if c.get("root") == str(root)
+           and c["groups"].get("landmarks", {}).get("state") == changes.ACTIVE]
+    return sorted(own, key=lambda c: c.get("imported", {}).get("landmarks", 0))
+
+
+def rebuildable(root: Path) -> set[str]:
+    """Kennungen in X-Plane, die ein neuer Import aktualisieren kann statt sie doppelt hinzustellen."""
+    return {e["id"] for c in _active(root) for e in entries_of(c) or []}
+
+
+def rebuild(settings: dict, root: Path, change: "Change", on: bool, log: Log = print) -> None:
+    """Gemeinsames Paket neu schreiben, mit (on) oder ohne die Landmarken dieser Änderung."""
+    from . import changes
+    others = [c for c in _active(root) if c["id"] != change["id"]]
+    items: dict[str, dict] = {}
+    old: list["Change"] = []                    # Änderungen aus 0.10 und 0.11 mit eigenem Ordner in Custom Scenery
+    for c in others:
+        found = entries_of(c)
+        separate = any(i["kind"] == "pack" for i in c["groups"]["landmarks"]["items"])
+        if found is None:
+            if any(links.same(Path(i["where"]), folder(root)) for i in c["groups"]["landmarks"]["items"]):
+                raise ValueError(f"Die Landmarken aus „{c['title']}“ lassen sich nicht zusammenführen, weil ihre Daten fehlen. "
+                                 "Bitte diese Änderung zuerst rückgängig machen.")
+            continue
+        if separate:
+            old.append(c)
+        items.update({e["id"]: e for e in found})
+    if on:
+        items.update({e["id"]: e for e in entries_of(change) or []})
+    out = folder(root)
+    work = changes.work_dir(settings, root)
+    new = work / "_landmarken_neu" / landmarks.PACK
+    try:
+        if items:
+            new.parent.mkdir(parents=True, exist_ok=True)
+            landmarks.build_pack(root, list(items.values()), new, Path(settings["dsftool"]) if settings.get("dsftool") else None, log)
+            (new / changes.MARK).write_text(json.dumps({"change": "gemeinsam", "title": "Landmarken", "group": "landmarks",
+                                                        "version": __version__}), encoding="utf-8")
+        for c in old:
+            _own_copy(settings, root, c, log)
+        if out.exists():
+            if not (out / landmarks.MARKER).is_file():
+                raise ValueError(f"„{out}“ stammt nicht vom Airportbuilder und bleibt unverändert.")
+            trash = out.with_name(out.name + ".wird_geloescht")
+            try:
+                out.rename(trash)
+            except PermissionError as ex:
+                raise ValueError(f"„{out.name}“ ist in Benutzung. Bitte X-Plane beenden und noch einmal versuchen.") from ex
+            changes.remove(trash)
+        if items:
+            changes.Mover().move(new, out)
+            scenery_ini.register(root, [out], "top")
+        else:
+            scenery_ini.unregister(root, [out])
+    finally:
+        shutil.rmtree(new.parent, ignore_errors=True)
+
+
+def _own_copy(settings: dict, root: Path, c: "Change", log: Log) -> None:
+    """Paket einer älteren Version aus Custom Scenery nehmen und als eigene Fassung der Änderung aufheben."""
+    from . import changes
+    g = c["groups"]["landmarks"]
+    keep = (Path(c["folder"]) if c.get("folder") else changes.work_dir(settings, root) / "Landmarken_alt") / "pakete"
+    c["landmarks"] = entries_of(c)
+    for n, it in enumerate(g["items"]):
+        src = Path(it["where"])
+        ids = landmarks.pack_ids(src)
+        if src.is_dir():
+            dst = keep / (it["name"] if n == 0 else f"{it['name']}_{n}")
+            if dst.exists():
+                changes.remove(dst)
+            changes.Mover().move(src, dst)
+            scenery_ini.unregister(root, [src])
+            it.update(where=str(dst), name=dst.name)
+            log(f"„{src.name}“ geht im gemeinsamen Paket „{landmarks.PACK}“ auf")
+        it.update(kind="shared", ids=ids, target=str(folder(root)))
+    c.save()

@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import changes, scenery_ini
+from . import changes, changes_api, links, scenery_ini
 from .dsf import Tile, tile_name, tile_relpath
 from .imagery import ORTHO_NAME
 from .ortho_grid import MAX_ZL, MIN_ZL, TILES, Cell, cells_in
-from .ortho_plan import OVERLAY_PACK, PACK_PREFIX, LandMask
+from .ortho_plan import OVERLAY_PACK, LandMask, existing_overlay, own_pack, scenery_packs
 
 if TYPE_CHECKING:
     from .server import AppState
@@ -71,36 +72,50 @@ def _lines(root: Path) -> list[tuple[Path, bool]]:
     return [(d, True) for d in new] + out
 
 
+def _marked(folder: Path) -> str:
+    try:
+        return str(json.loads((folder / changes.MARK).read_text(encoding="utf-8")).get("change") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def inventory(settings: dict, root: Path) -> list[dict]:
-    """Alle Ortho-Kacheln. state: aktiv | verdeckt | inaktiv | backup | erzeugt"""
-    known: dict[str, tuple[changes.Change, dict]] = {}
+    """Alle Ortho-Kacheln. state: aktiv | verdeckt | inaktiv | backup | erzeugt. linked: liegt nur als Verknüpfung in X-Plane."""
+    known: dict[str, list[tuple[changes.Change, dict]]] = {}
     stored = []
     for c in changes.all_changes():
         g = c["groups"].get("orthos")
         if not g or g["state"] in (changes.GONE, changes.OPEN) or c.get("root") != str(root):
             continue
         for it in g["items"]:
-            known[os.path.normcase(it["where"])] = (c, g)
+            known.setdefault(os.path.normcase(it["where"]), []).append((c, g))
             if g["state"] in (changes.SAVED, changes.READY):
                 stored.append((Path(it["where"]), "backup" if g["state"] == changes.SAVED else "erzeugt"))
-    packs = [(p, "aktiv" if on else "inaktiv") for p, on in _lines(root)] + stored
-    have = {os.path.normcase(str(p)) for p, _ in packs}
+    here = [(p, "aktiv" if on else "inaktiv") for p, on in _lines(root)]
+    linked = {os.path.normcase(str(p)): links.target(p) for p, _ in here if links.is_link(p)}
+    behind = {os.path.normcase(os.path.realpath(t)) for t in linked.values()}
+    packs = here + [x for x in stored if os.path.normcase(os.path.realpath(x[0])) not in behind]
+    have = {os.path.normcase(str(p)) for p, _ in packs} | behind
     back = str(settings.get("backup_dir") or "").strip()
     if back:                                    # auch selbst weggelegte Kacheln, z. B. von Ortho4XP
         for pat in ("*/textures", "*/*/textures"):
             for t in sorted(Path(back).glob(pat)):
-                if os.path.normcase(str(t.parent)) not in have:
+                if not have & {os.path.normcase(str(t.parent)), os.path.normcase(os.path.realpath(t.parent))}:
                     packs.append((t.parent, "backup"))
     out, top = [], {}
     for p, state in packs:
+        real = linked.get(os.path.normcase(str(p)))
         for name, zl in content(p).items():
-            c, g = known.get(os.path.normcase(str(p)), (None, None))
+            owners = known.get(os.path.normcase(str(real or p)), [])
+            mark = _marked(p) if len(owners) > 1 else ""        # gleicher Ordnername in zwei Änderungen: die Markierung entscheidet
+            c, g = next((x for x in owners if x[0]["id"] == mark), owners[0] if owners else (None, None))
             st = state
             if state == "aktiv" and top.setdefault(name, p) != p:
                 st = "verdeckt"
             lat, lon = parse_tile(name)
             out.append({"tile": name, "bounds": [[lat, lon], [lat + 1, lon + 1]], "pack": p.name, "folder": str(p), "state": st,
-                        "own": p.name.startswith(PACK_PREFIX), "zl": {str(k): v for k, v in zl.items()},
+                        "own": own_pack(p), "zl": {str(k): v for k, v in zl.items()},
+                        "linked": str(real) if real else "", "inside": changes._inside(p, Path(root) / "Custom Scenery"),
                         "change": c["id"] if c else "", "title": c["title"] if c else "",
                         "siblings": len(g["items"]) if g else 1})
     return out
@@ -129,17 +144,101 @@ def sync_overlays(root: Path, tiles: set[str]) -> list[str]:
     return notes
 
 
-def switch(settings: dict, root: Path, folder: str, on: bool) -> list[str]:
-    """Eine Kachel in der scenery_packs.ini ein- oder ausschalten. Dateien der Orthos bleiben, wo sie sind."""
+def _find(settings: dict, root: Path, folder: str) -> list[dict]:
     hit = [t for t in inventory(settings, root) if os.path.normcase(t["folder"]) == os.path.normcase(folder)]
     if not hit:
         raise ValueError("Diese Kachel gibt es nicht mehr.")
-    if hit[0]["change"] and hit[0]["state"] in ("backup", "erzeugt"):
+    return hit
+
+
+def switch(settings: dict, root: Path, folder: str, on: bool) -> list[str]:
+    """Eine Kachel, die X-Plane schon kennt, in der scenery_packs.ini ein- oder ausschalten. Die Dateien bleiben, wo sie sind."""
+    hit = _find(settings, root, folder)
+    if hit[0]["state"] in ("backup", "erzeugt"):
+        raise ValueError("Diese Kachel liegt nicht in X-Plane. Sie lässt sich verknüpfen oder verschieben.")
+    if hit[0]["linked"] and not on:
+        return unlink(settings, root, folder)
+    scenery_ini.switch(root, Path(folder), on)
+    return sync_overlays(root, {t["tile"] for t in hit})
+
+
+def link(settings: dict, root: Path, folder: str) -> list[str]:
+    """Kachel aus dem Backup einbinden, ohne sie zu bewegen: Verknüpfung in Custom Scenery und Eintrag in der Liste."""
+    hit = _find(settings, root, folder)
+    if hit[0]["state"] != "backup":
+        raise ValueError("Verknüpfen geht nur mit Orthos aus dem Backup.")
+    src = Path(folder)
+    made = [_link(root, src, "ortho")]
+    try:
+        tiles = {t["tile"] for t in hit}
+        c = next((c for c in changes.all_changes() if c["id"] == hit[0]["change"]), None)
+        over = c["groups"].get("overlays") if c else None
+        if over and over["state"] == changes.SAVED:         # Straßen und Wälder dieser Änderung liegen auch im Backup
+            packs = scenery_packs(root)
+            for it in over["items"]:
+                p = Path(it["where"])
+                mine = {f.name.split(".")[0] for f in (p / "Earth nav data").glob("*/*.dsf*")}
+                if p.is_dir() and not links.to(root, p) and mine & tiles \
+                        and all(existing_overlay(packs, parse_tile(t)) is None for t in mine & tiles):
+                    made.append(_link(root, p, "overlay"))
+                    tiles |= mine
+        return sync_overlays(root, tiles)
+    except BaseException:
+        for m in made:
+            scenery_ini.unregister(root, [m])
+            links.drop(m)
+        raise
+
+
+def _link(root: Path, src: Path, place: str) -> Path:
+    cs = Path(root) / "Custom Scenery"
+    dst, n = cs / src.name, 2
+    while os.path.lexists(dst):                 # dort liegt schon eine andere Fassung dieser Kachel
+        dst, n = cs / f"{src.name}_{n}", n + 1
+    links.make(src, dst)
+    try:
+        scenery_ini.register(root, [dst], place)
+    except BaseException:
+        links.drop(dst)
+        raise
+    return dst
+
+
+def unlink(settings: dict, root: Path, folder: str) -> list[str]:
+    """Verknüpfung und Eintrag entfernen. Die Orthos bleiben im Backup."""
+    hit, p = _find(settings, root, folder), Path(folder)
+    scenery_ini.unregister(root, [p])
+    links.drop(p)
+    notes = sync_overlays(root, {t["tile"] for t in hit})
+    for o in _overlay_packs(root):              # verknüpfte Overlays, die zu keiner aktiven Kachel mehr gehören
+        if links.is_link(o) and not any((o / "Earth nav data").glob("*/*.dsf")):
+            scenery_ini.unregister(root, [o])
+            links.drop(o)
+    return notes
+
+
+def move_in(settings: dict, root: Path, folder: str, mover: changes.Mover) -> list[str]:
+    """Kachel ohne eigenes Protokoll (z. B. von Ortho4XP) aus dem Backup nach Custom Scenery verschieben."""
+    hit, src = _find(settings, root, folder), Path(folder)
+    if hit[0]["state"] != "backup" or hit[0]["change"]:
         raise ValueError("Diese Kachel wird über ihre Änderung importiert.")
-    if on and hit[0]["state"] == "backup":
-        scenery_ini.register(root, [Path(folder)], "ortho")
-    else:
-        scenery_ini.switch(root, Path(folder), on)
+    dst = Path(root) / "Custom Scenery" / src.name
+    if os.path.lexists(dst):
+        raise ValueError(f"In Custom Scenery gibt es schon einen Ordner „{src.name}“. Bitte ihn zuerst ins Backup verschieben oder die Kachel verknüpfen.")
+    mover.move(src, dst)
+    scenery_ini.register(root, [dst], "ortho")
+    return sync_overlays(root, {t["tile"] for t in hit})
+
+
+def move_out(settings: dict, root: Path, folder: str, mover: changes.Mover) -> list[str]:
+    """Kachel ohne eigenes Protokoll ins Backup verschieben und austragen."""
+    hit, src, back = _find(settings, root, folder), Path(folder), changes.backup_dir(settings)
+    if back is None:
+        raise ValueError("Es ist kein Backup-Verzeichnis eingerichtet oder das Backup ist ausgeschaltet (Einstellungen).")
+    if hit[0]["change"] or hit[0]["linked"] or not hit[0]["inside"]:
+        raise ValueError("Diese Kachel lässt sich hier nicht verschieben.")
+    mover.move(src, back / src.name)
+    scenery_ini.unregister(root, [src])
     return sync_overlays(root, {t["tile"] for t in hit})
 
 
@@ -200,15 +299,36 @@ def api_tiles(st: "AppState", body: dict) -> dict:
     return {"tiles": inventory(st.settings, st.root), "backup": bool(changes.backup_dir(st.settings))}
 
 
-def api_switch(st: "AppState", body: dict) -> dict:
+def _idle(st: "AppState") -> None:
     t = getattr(st, "task", None)
     if t is not None and not t.finished:
         raise ValueError(f"Es läuft noch: {t.step}. Bitte kurz warten.")
+
+
+def api_switch(st: "AppState", body: dict) -> dict:
+    """mode: "" (nur ein- oder ausschalten) oder "link" (aus dem Backup verknüpfen)."""
+    _idle(st)
     on, notes = bool(body["on"]), []
     for folder in body["folders"]:
-        notes += switch(st.settings, st.root, str(folder), on)
-        st.log(f"{Path(str(folder)).name} " + ("eingeschaltet" if on else "ausgeschaltet"))
+        if on and body.get("mode") == "link":
+            notes += link(st.settings, st.root, str(folder))
+            st.log(f"{Path(str(folder)).name} verknüpft, die Orthos bleiben im Backup")
+        else:
+            notes += switch(st.settings, st.root, str(folder), on)
+            st.log(f"{Path(str(folder)).name} " + ("eingeschaltet" if on else "ausgeschaltet"))
     return {**api_tiles(st, {}), "notes": sorted(set(notes))}
 
 
-ROUTES = {"/api/tiles": api_tiles, "/api/tiles/switch": api_switch}
+def api_move(st: "AppState", body: dict) -> dict:
+    """Kachel ohne eigenes Protokoll verschieben: nach X-Plane (on) oder ins Backup."""
+    folder, on = str(body["folder"]), bool(body["on"])
+    _find(st.settings, st.root, folder)
+
+    def work(t: changes_api.Task) -> None:
+        t.total = changes.folder_size(Path(folder))
+        t.notes = (move_in if on else move_out)(st.settings, st.root, folder, changes.Mover(t.add))
+        st.log(f"{Path(folder).name} " + ("nach X-Plane" if on else "ins Backup") + " verschoben")
+    return changes_api.start(st, "Orthos verschieben", work)
+
+
+ROUTES = {"/api/tiles": api_tiles, "/api/tiles/switch": api_switch, "/api/tiles/move": api_move}

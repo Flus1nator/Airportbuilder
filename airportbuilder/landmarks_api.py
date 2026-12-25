@@ -202,12 +202,13 @@ def api_build(st: AppState, body: dict) -> dict:
 
 def _write(st: AppState, change: changes.Change, items: list[dict]) -> None:
     g = change["groups"].get("landmarks")
-    name = g["items"][0]["name"] if g else changes.free_name(landmarks.PACK, st.settings, st.root)
+    name = g["items"][0]["name"] if g else landmarks.PACK
     out = Path(g["items"][0]["where"]) if g else change.folder / "pakete" / name
     out.parent.mkdir(parents=True, exist_ok=True)
     landmarks.build_pack(st.root, items, out, _tool(st), st.log)
     change["landmarks"] = items
-    changes.set_group(change, "landmarks", [out], f"{len(items)} Landmarke{'n' if len(items) != 1 else ''}")
+    changes.set_group(change, "landmarks", [out], f"{len(items)} Landmarke{'n' if len(items) != 1 else ''}",
+                      kind="shared", ids=[e["id"] for e in items])
 
 
 def api_import(st: AppState, body: dict) -> dict:

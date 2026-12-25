@@ -271,12 +271,13 @@
           <button id="rt-fms" class="btn wide" title="Speichert die Route in „Output/FMS plans“. Im Simulator lässt sie sich dann im FMS oder GPS laden.">In das FMS von X-Plane laden</button>
         </div>
       </div>
-      <div id="rt-options" class="card hidden">
+      <div id="rt-options" class="card">
         <div class="card-title">Szenerie entlang der Route</div>
         <div id="rt-quality" class="rt-quality" role="radiogroup" aria-label="Qualitätsstufe"></div>
         <div id="rt-rules-note" class="muted small"></div>
+        <label class="check"><input id="rt-overlays" type="checkbox" checked> Overlays mit erzeugen (Straßen, Wälder, Autogen)</label>
+        <label class="check"><input id="rt-landmarks" type="checkbox" checked> <span id="rt-landmarks-text"></span></label>
         <label id="rt-width-row" title="So weit links und rechts der Route gilt die volle Detailstufe. Mit jeder Verdopplung des Abstands sinkt sie um eins.">Breite je Seite (km) <input id="rt-width" type="number" min="0.5" max="15" step="0.5" value="3"></label>
-        <button id="rt-plan" class="btn primary wide">Route prüfen</button>
       </div>
       <div id="rt-result" class="hidden">
         <div class="card">
@@ -295,15 +296,8 @@
           <button id="rt-3d" class="btn primary wide">Route in 3D ansehen</button>
         </div>
         <div class="card">
-          <div class="card-title">Erzeugen</div>
+          <div class="card-title">Umfang</div>
           <div id="rt-size" class="small"></div>
-          <label class="check"><input id="rt-overlays" type="checkbox" checked> Overlays mit erzeugen (Straßen, Wälder, Autogen)</label>
-          <label class="check"><input id="rt-landmarks" type="checkbox" checked> <span id="rt-landmarks-text"></span></label>
-          <button id="rt-build" class="btn accent wide">Orthos erzeugen</button>
-          <div id="rt-progress" class="hidden"><div class="ab-bar"><div></div></div>
-            <div class="row"><span id="rt-step" class="muted small grow"></span><button id="rt-cancel" class="btn tiny">Abbrechen</button></div></div>
-          <div id="rt-note" class="small"></div>
-          <button id="rt-import" class="btn primary wide hidden">In X-Plane importieren</button>
         </div>
       </div>
       <div class="card">
@@ -315,12 +309,23 @@
         <ul id="ot-list" class="rt-tiles"></ul>
         <div id="ot-update" class="hidden">
           <div class="grid2">
-            <label>Neue Detailstufe <select id="ot-zl"><option>18</option><option>17</option><option>16</option><option>15</option><option>14</option></select></label>
+            <label>Neue Detailstufe <select id="ot-zl"><option>19</option><option selected>18</option><option>17</option><option>16</option><option>15</option><option>14</option></select></label>
             <label>Bereich <select id="ot-area"><option value="fine">nur feinste Flächen</option><option value="all">ganze Kachel</option></select></label>
           </div>
           <button id="ot-plan" class="btn primary wide">Aktualisierung prüfen</button>
           <button id="ot-lm" class="btn wide">Auf Landmarken prüfen</button>
           <div id="ot-lm-info" class="small"></div>
+        </div>
+      </div>
+      <div class="action-bar">
+        <div id="rt-note" class="small" role="status"></div>
+        <div id="rt-progress" class="hidden"><div class="ab-bar"><div></div></div>
+          <div class="row"><span id="rt-step" class="muted small grow"></span><button id="rt-cancel" class="btn tiny">Abbrechen</button></div></div>
+        <button id="rt-import" class="btn primary wide hidden">In X-Plane importieren</button>
+        <div id="rt-actions" class="action-row">
+          <button id="rt-plan" class="btn">Prüfen</button>
+          <button id="rt-build" class="btn accent">Erzeugen</button>
+          <button id="rt-both" class="btn accent">Erzeugen + importieren</button>
         </div>
       </div>
     </section>
@@ -416,6 +421,11 @@
           <button type="button" class="btn browse hidden" data-for="set-backup">Durchsuchen …</button></div>
         <label class="check"><input id="set-backup-on" type="checkbox"> Backup beim Rückgängigmachen verwenden</label>
         <div id="set-backup-note" class="muted small"></div>
+        <fieldset class="set-sources"><legend>Bildquellen für neue Orthos</legend>
+          <div id="set-sources"></div>
+          <label>Bevorzugte Quelle, wo es mehrere gibt <select id="set-source"></select></label>
+          <div class="muted small">Automatisch nimmt die Quelle mit den meisten Bildern in der Kachel. An Landesgrenzen ergänzen sich die eingeschalteten Quellen.</div>
+        </fieldset>
         <div id="tools-status" class="muted small"></div>
         <label>Suchrand um den Airport (m) <input id="set-margin" type="number" min="0" max="3000" step="50"></label>
         <label class="check"><input id="set-nrw" type="checkbox"> Amtliche Gebäudedaten NRW (LoD2) nutzen</label>
@@ -432,8 +442,7 @@
       </div>
       <div class="card muted small">
         Gebäudedaten und Landmarken: Geobasis NRW (dl-de/zero-2-0), © OpenStreetMap-Mitwirkende (ODbL).
-        Luftbilder: deine lokalen Ortho4XP-Kacheln. Neue Orthos: PNOA CC-BY 4.0 scne.es (Spanien), basemap.at (CC BY 4.0),
-        © swisstopo, Beeldmateriaal.nl (CC BY 4.0), © IGN BD ORTHO (Licence Ouverte 2.0). Kartengrundlage online: © OpenStreetMap.
+        Luftbilder: deine lokalen Ortho4XP-Kacheln. Neue Orthos: <span id="set-credits"></span>. Kartengrundlage online: © OpenStreetMap.
         Luftfahrtkarten: © open flightmaps, openAIP (CC BY-NC). Nicht für die echte Navigation.
         Flughafen-Steckbriefe: aus der apt.dat deiner X-Plane-Installation.
       </div>

@@ -32,7 +32,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import changes, changes_api, ortho_api, ortho_tiles, region, route_api
+from . import changes, changes_api, ortho_api, ortho_sources, ortho_tiles, region, route_api
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -149,13 +149,15 @@ def api_state(st: AppState, _: dict) -> dict:
     return {"version": __version__, "update_result": leftovers(), "settings": st.settings, "browser_mode": st.browser_mode,
             "detected_roots": [str(p) for p in detect_xplane_roots()],
             "categories": CATEGORY_LABELS, "default_heights": DEFAULT_HEIGHTS, "subtypes": for_ui(),
-            "library_default": str(userlib.default_dir()), "can_pick_folder": st.pick_folder is not None}
+            "library_default": str(userlib.default_dir()), "can_pick_folder": st.pick_folder is not None,
+            "ortho_sources": [{"key": s.key, "title": s.title, "credit": s.credit} for s in ortho_sources.SOURCES]}
 
 
 def api_settings(st: AppState, body: dict) -> dict:
     new = dict(st.settings)
     for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
-              "check_updates", "openaip_key", "ortho_dir", "work_dir", "backup_dir", "backup_on", "simbrief_user"):
+              "check_updates", "openaip_key", "ortho_dir", "work_dir", "backup_dir", "backup_on", "simbrief_user",
+              "ortho_sources", "ortho_source"):
         if k in body:
             new[k] = body[k]
     changes.check_folders(new)

@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from . import __version__, custompack, scenery_ini
+from . import __version__, custompack, links, scenery_ini
 from .settings import settings_path
 
 Log = Callable[[str], None]
@@ -225,10 +225,10 @@ def _legacy(settings: dict, root: Path, known: set[str]) -> Change | None:
         except OSError:
             continue
         for d in dirs:
-            if os.path.normcase(str(d)) in known or not _is_old(d):
+            if os.path.normcase(str(d)) in known or links.is_link(d) or not _is_old(d):
                 continue
             n = d.name
-            key = ("orthos" if n.startswith("zAirportbuilder_Ortho_") else "overlays" if n.startswith("yAirportbuilder_Overlays")
+            key = ("orthos" if (d / "airportbuilder_ortho.json").is_file() or n.startswith("zAirportbuilder_Ortho_") else "overlays" if n.startswith("yAirportbuilder_Overlays")
                    else "landmarks" if (d / "airportbuilder_landmarken.json").is_file()
                    else "airport" if re.search(r"airportbuilder_\w+$", n, re.I) else None)
             if key:
@@ -324,7 +324,9 @@ class Mover:
 
 def remove(p: Path, quiet: bool = False) -> None:
     p = Path(p)
-    if p.is_symlink() or p.is_file():
+    if links.is_link(p) and p.is_dir():
+        links.drop(p)
+    elif p.is_symlink() or p.is_file():
         p.unlink()
     elif p.is_dir():
         shutil.rmtree(p, ignore_errors=quiet)
@@ -341,7 +343,7 @@ def _sha(p: Path) -> str:
 def _check_ours(item: dict, change: Change) -> Path:
     """Nur eigene Pakete anfassen: Name wie im Protokoll, kein Verweis, Markierung im Ordner."""
     p = Path(item["where"])
-    if p.name != item["name"] or p.is_symlink():
+    if p.name != item["name"] or links.is_link(p):
         raise ValueError(f"„{p}“ ist nicht der protokollierte Ordner und bleibt unverändert.")
     if item["kind"] == "file":
         if _sha(p) != item["sha"]:
@@ -366,6 +368,13 @@ def _target(item: dict, group: str, settings: dict, root: Path) -> Path:
     return base / item["name"]
 
 
+def drop_links(root: Path, folder: Path) -> None:
+    """Verknüpfungen auf einen Ordner entfernen, bevor er selbst umzieht oder gelöscht wird."""
+    for link in links.to(root, folder):
+        scenery_ini.unregister(root, [link])
+        links.drop(link)
+
+
 def _later(change: Change, targets: set[str]) -> str | None:
     """Titel einer später importierten Änderung am selben Ziel: die muss zuerst zurück."""
     me = change.get("imported", {})
@@ -384,6 +393,7 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
     """Erzeugte (oder gesicherte) Gruppen nach X-Plane bringen und eintragen."""
     mover = mover or Mover()
     notes: list[str] = []
+    from . import landmark_pack
     names = [g for g in LABELS if g in groups and g in change["groups"]]
     for key in names:
         if change["groups"][key]["state"] not in (READY, SAVED):
@@ -400,8 +410,21 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
                 continue                                    # nach einem Abbruch schon erledigt
             if it["kind"] == "merge":
                 notes += _merge_in(change, it)
+            elif it["kind"] == "shared":                    # die eigene Fassung bleibt, das gemeinsame Paket wird neu geschrieben
+                src = _check_ours(it, change)
+                if g["state"] == SAVED:
+                    mover.move(src, change.folder / "pakete" / it["name"])
+                    it["where"] = str(change.folder / "pakete" / it["name"])
+                    change.save()
+                landmark_pack.rebuild(settings, root, change, True, log)
+                it["target"] = str(landmark_pack.folder(root))
             else:
                 src, dst = _check_ours(it, change), _target(it, key, settings, root)
+                drop_links(root, src)
+                if links.is_link(dst) and it.get("replace"):    # Verknüpfung ins Backup: nur sie weicht, nicht der Ordner dahinter
+                    it["relink"] = str(links.target(dst))
+                    links.drop(dst)
+                    change.save()
                 if dst.exists() and it.get("replace"):
                     old = change.folder / "ersetzt" / it["name"]
                     remove(old)
@@ -412,7 +435,10 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
                     mover.move(src, dst)
                 except BaseException:
                     if it.get("replaced"):
-                        os.rename(it.pop("replaced"), dst)
+                        mover.move(Path(it.pop("replaced")), dst)
+                        change.save()
+                    if it.get("relink"):
+                        links.make(Path(it.pop("relink")), dst)
                         change.save()
                     raise
                 it["where"], it["target"] = str(dst), str(dst)
@@ -424,7 +450,8 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
             if packs and scenery_ini.register(root, packs, PLACE[key]):
                 log("In die scenery_packs.ini eingetragen (die vorige Fassung liegt als .bak daneben)")
         for it in g["items"]:                   # ersetzte Orthos ausschalten, damit nur die neuen gelten
-            it["disabled"] = [d for d in it.get("replaces_ortho", []) if Path(d).is_dir() and scenery_ini.switch(root, Path(d), False)]
+            it["disabled"] = [d for d in it.get("replaces_ortho", [])
+                              if Path(d).is_dir() and os.path.normcase(d) != os.path.normcase(it["where"]) and scenery_ini.switch(root, Path(d), False)]
         if key == "overlays":
             for it in g["items"]:
                 for f in Path(it["where"]).glob("Earth nav data/*/*.dsf.inaktiv"):
@@ -500,6 +527,7 @@ def _merge_out(it: dict, log: Log) -> None:
 def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, root: Path, log: Log = print,
                 mover: Mover | None = None) -> None:
     """mode: "backup" (in den Backup-Ordner verschieben) oder "delete" (endgültig löschen)."""
+    from . import landmark_pack
     mover = mover or Mover()
     names = [g for g in LABELS if g in groups and g in change["groups"] and change["groups"][g]["state"] != GONE]
     if mode not in ("backup", "delete"):
@@ -523,8 +551,12 @@ def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, ro
         g = change["groups"][key]
         active = g["state"] == ACTIVE
         packs = [Path(i["where"]) for i in g["items"] if i["kind"] == "pack"]
+        if active and any(i["kind"] == "shared" for i in g["items"]):
+            landmark_pack.rebuild(settings, root, change, False, log)
         for it in g["items"]:
             p = Path(it["where"])
+            if g["state"] == SAVED and it["kind"] == "pack":
+                drop_links(root, p)
             if it["kind"] == "merge":
                 if active and it.get("done"):
                     _merge_out(it, log)
@@ -557,6 +589,11 @@ def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, ro
                 log(f"Vorherige Fassung wiederhergestellt: {it['name']}")
             elif old and it["kind"] == "merge":
                 remove(Path(old), quiet=True)
+            relink = it.pop("relink", None)
+            if relink and active and Path(relink).is_dir() and not os.path.lexists(it["target"]):
+                links.make(Path(relink), Path(it["target"]))
+                scenery_ini.register(root, [Path(it["target"])], PLACE[key])
+                packs = [x for x in packs if os.path.normcase(str(x)) != os.path.normcase(it["target"])]
             it["done"] = False
             change.save()
         if active and key in PLACE:

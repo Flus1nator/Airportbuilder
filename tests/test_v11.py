@@ -235,8 +235,8 @@ def test_tiles_are_listed_and_switched(root, settings):
     ortho_tiles.switch(settings, root, str(old), False)
     assert get()[old.name][0] == "inaktiv" and old.is_dir()
     ortho_tiles.switch(settings, root, str(old), True)
-    ortho_tiles.switch(settings, root, str(far), True)
-    assert get()[far.name][0] == "aktiv" and get()[old.name][0] == "aktiv"
+    with pytest.raises(ValueError, match="verknüpfen oder verschieben"):
+        ortho_tiles.switch(settings, root, str(far), True)
 
 
 def test_new_zoom_level_switches_the_old_tile_off_and_undo_brings_it_back(root, settings):

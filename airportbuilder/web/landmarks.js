@@ -56,7 +56,7 @@ $("#lm-scan").addEventListener("click", () => lmScan({ bbox: frameBox().bbox }, 
 function lmRow(it, checked, group) {
   const made = group === "lm-on" && LM.built.some((b) => b.state !== "importiert" && b.items.some((x) => x.id === it.id));
   const st = made ? ["ch-ready", "erzeugt"] : LM_STATE[it.status];
-  return `<li data-id="${esc(it.id)}"><input type="checkbox" class="${group}" aria-label="${esc(it.name)}"${checked ? " checked" : ""}${it.status === "importiert" ? " disabled" : ""}>
+  return `<li data-id="${esc(it.id)}"><input type="checkbox" class="${group}" aria-label="${esc(it.name)}"${checked ? " checked" : ""}${it.status === "importiert" ? ' title="Ankreuzen, um sie neu zu erzeugen und beim Import zu aktualisieren"' : ""}>
     <div class="lm-text"><button type="button" class="lm-go" title="Auf der Karte zeigen">${esc(it.name)}</button>
       <div class="muted small">${it.estimated && group === "lm-on" ? `<label class="lm-h" title="Höhe nicht belegt. Hier lässt sie sich anpassen.">ca. <input type="number" min="5" max="400" step="0.5" value="${it.height}"> m, geschätzt</label>`
         : `${it.estimated ? "ca. " : ""}${lmNum(it.height)} m`}</div>

@@ -38,7 +38,7 @@ def write(root: Path, lines: list[str]) -> None:
 
 def entry(root: Path, folder: Path) -> str:
     try:
-        return f"SCENERY_PACK {Path(folder).resolve().relative_to(Path(root).resolve()).as_posix()}/"
+        return f"SCENERY_PACK {(Path(folder).parent.resolve() / Path(folder).name).relative_to(Path(root).resolve()).as_posix()}/"
     except ValueError:                              # anderes Laufwerk: voller Pfad, wie ihn X-Plane schreibt
         return f"SCENERY_PACK {folder}/"
 

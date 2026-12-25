@@ -58,7 +58,8 @@ def view(c: changes.Change) -> dict:
     return {"id": c["id"], "title": c["title"], "created": c["created"], "events": c.get("events", [])[-12:],
             "folder": c.get("folder", ""),
             "groups": [{"key": k, "label": changes.LABELS[k], "state": g["state"], "size": g["size"], "count": g["count"],
-                        "note": g.get("note", ""), "places": sorted({str(Path(i["where"]).parent) for i in g["items"]}),
+                        "note": g.get("note", ""), "places": sorted({str(Path(i["target"] if i["kind"] == "shared" and g["state"] == changes.ACTIVE else i["where"]).parent)
+                                                          for i in g["items"]}),
                         "names": [i["name"] for i in g["items"]]}
                        for k in changes.LABELS if (g := c["groups"].get(k))]}
 
@@ -102,10 +103,12 @@ def api_import(st: "AppState", body: dict) -> dict:
 
 def _conflicts(st: "AppState", c: changes.Change, names: list[str]) -> None:
     """Nichts importieren, was in X-Plane schon steht: es würde doppelt gezeigt."""
-    from . import landmarks
+    from . import landmark_pack, landmarks
     from .ortho_plan import scenery_packs
     if "landmarks" in names:
         have = landmarks.installed(st.root)
+        for known in landmark_pack.rebuildable(st.root):         # wird in dem gemeinsamen Paket aktualisiert
+            have.pop(known, None)
         titles = {e["id"]: e["name"] for e in landmarks.entries()}
         for it in c["groups"]["landmarks"]["items"]:
             both = [i for i in landmarks.pack_ids(Path(it["where"])) if i in have]
