@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -19,8 +20,8 @@ from airportbuilder import changes, landmarks, server, settings, userlib
 from airportbuilder.server import start_server
 
 from . import ledger as books
-from .fakenet import FakeNet
-from .ui_base import BaseUi
+from .fakenet import FakeNet, shut_out
+from .ui_base import WAIT, BaseUi
 from .world import install_tools, make_root, quiet_catalog
 
 HERE = Path(__file__).parent
@@ -87,8 +88,16 @@ def quiet_threads(monkeypatch):
     assert not seen, "Fehler in einem Nebenthread: " + "; ".join(seen)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def barrier():
+    """Auch zwischen zwei Tests, wenn FakeNet gerade nicht eingebaut ist, erreicht niemand das Internet."""
+    with pytest.MonkeyPatch.context() as m:
+        shut_out(m)
+        yield
+
+
 @pytest.fixture
-def net(monkeypatch):
+def net(monkeypatch, barrier):
     n = FakeNet.install(monkeypatch)
     yield n
     n.release()
@@ -168,6 +177,7 @@ def world(tmp_path, monkeypatch, net) -> Path:
 
 @pytest.fixture
 def app(world, net):
+    before = set(threading.enumerate())
     a = App(world, net)
     yield a
     net.release()
@@ -175,6 +185,12 @@ def app(world, net):
         if j is not None and not j.finished and hasattr(j, "stop") and hasattr(j.stop, "set"):
             j.stop.set()
     a.stop()
+    # Was hier noch läuft, würde in den nächsten Test hineinwirken
+    end = time.monotonic() + 20
+    left = [t for t in threading.enumerate() if t not in before and not re.search(r"_\d+$", t.name)]     # Pools („kachel_0“) warten nur auf Arbeit
+    for t in left:
+        t.join(max(0, end - time.monotonic()))
+    assert not [t.name for t in left if t.is_alive()], "Nebenthreads laufen nach dem Test weiter"
 
 
 # ------------------------------------------------------------------ Browser
@@ -188,8 +204,6 @@ def browser():
             path = os.environ.get("AB_CHROMIUM") or ("/opt/pw-browsers/chromium" if Path("/opt/pw-browsers/chromium").exists() else "")
             if path:
                 opt["executable_path"] = path
-            if os.environ.get("AB_CHANNEL"):                            # z. B. msedge, wie das Fenster unter Windows
-                opt["channel"] = os.environ["AB_CHANNEL"]
         b = getattr(p, BROWSER).launch(**opt)
         yield b
         b.close()
@@ -223,7 +237,7 @@ GREY = _grey()
 @pytest.fixture
 def ui(app, browser, ledger, request):
     ctx = browser.new_context(viewport={"width": 1500, "height": 950}, accept_downloads=True, locale="de-DE")
-    ctx.set_default_timeout(10000)
+    ctx.set_default_timeout(WAIT * 1000)
     page = ctx.new_page()
     u = Ui(page, app.url, app.net, app.state, ledger)
     u.app = app

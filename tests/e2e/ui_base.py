@@ -12,7 +12,7 @@ from playwright.sync_api import Error, Page
 
 from .ledger import Ledger
 
-WAIT = 20.0                                     # Sekunden, bis idle() und job_done() aufgeben
+WAIT = 20.0                                     # Sekunden bis zum Aufgeben. Großzügig: Die Rechner von GitHub sind langsam
 QUIET = "window.__ab && window.__ab.pending === 0 && document.querySelector('#busy')?.classList.contains('hidden')"
 
 
@@ -140,10 +140,10 @@ class BaseUi:
         self.idle()
 
     def click(self, selector: str, button: str = "left") -> None:
-        self.page.locator(selector).first.click(button=button, timeout=5000)
+        self.page.locator(selector).first.click(button=button, timeout=WAIT * 1000)
 
     def check(self, selector: str, on: bool = True) -> None:
-        self.page.locator(selector).set_checked(on, timeout=5000)
+        self.page.locator(selector).set_checked(on, timeout=WAIT * 1000)
 
     def pick(self, selector: str, value: str) -> None:
         """Eintrag einer Auswahlliste mit den Pfeiltasten wählen: select_option() wäre keine echte Eingabe."""
@@ -187,7 +187,7 @@ class BaseUi:
 
     def answer(self, button_text: str) -> None:
         self.page.locator("#ask[open]").wait_for(timeout=WAIT * 1000)
-        self.page.locator("#ask-buttons").get_by_role("button", name=button_text, exact=True).click(timeout=5000)
+        self.page.locator("#ask-buttons").get_by_role("button", name=button_text, exact=True).click(timeout=WAIT * 1000)
 
     # -------------------------------------------------------------- Karte
 

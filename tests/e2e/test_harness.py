@@ -40,6 +40,12 @@ def test_unknown_address_is_noticed_even_if_the_program_hides_it(app):
     app.net.leaks.clear()
 
 
+@pytest.mark.parametrize("address", ["example.org", "192.0.2.1"])
+def test_nothing_gets_out_between_two_tests(address):
+    with pytest.raises(OSError, match="gesperrt"):
+        socket.create_connection((address, 443), timeout=2)
+
+
 @pytest.mark.parametrize("way", ["name", "address"])
 def test_socket_past_the_fake_net_is_stopped(net, way):
     with pytest.raises(OSError, match="nicht nachgebildet"):

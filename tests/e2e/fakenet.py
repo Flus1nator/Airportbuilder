@@ -69,6 +69,25 @@ def _image_hosts() -> set[str]:
     return out
 
 
+def shut_out(monkeypatch) -> None:
+    """Sperre ohne Nachbildung: jede Verbindung nach außen scheitert."""
+    real_connect, real_find = socket.socket.connect, socket.getaddrinfo
+
+    def connect(sock, address):
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and address[0] not in LOCAL:
+            raise OSError(f"Außerhalb eines Tests ist {address[0]} gesperrt.")
+        return real_connect(sock, address)
+
+    def getaddrinfo(host, port, *a, **k):
+        name = host.decode() if isinstance(host, bytes) else host
+        if name and name not in LOCAL:
+            raise OSError(f"Außerhalb eines Tests ist {name} gesperrt.")
+        return real_find(host, port, *a, **k)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
 class FakeNet:
     SERVICES = ["overpass", "wikidata", "osm", "luftbilder", "update", "anbieter", "simbrief", "commons", "openverse", "fotos",
                 "gateway", "xplane_to", "simmarket", "lod2", "werkzeuge"]
