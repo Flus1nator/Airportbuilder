@@ -820,6 +820,7 @@ def make_handler(st: AppState):
 
 class Server(ThreadingHTTPServer):
     allow_reuse_address = False         # setzt instance.exclusive je nach System
+    request_queue_size = 128            # Die Seite lädt viele Dateien gleichzeitig, bei 5 wies Windows einige ab
 
     def server_bind(self) -> None:
         instance.exclusive(self.socket)

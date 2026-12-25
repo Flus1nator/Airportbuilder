@@ -281,3 +281,17 @@ def test_port_setting_is_checked():
     assert settings.load_settings()["port"] == 30111
     server.api_settings(st, {"port": None})
     assert instance.ports(settings.load_settings())[0] == instance.PORT
+
+
+def test_page_may_open_many_connections_at_once(own_port):
+    """Die Seite lädt rund 30 Dateien gleichzeitig. Bei kurzer Warteschlange wies Windows einige ab, dann fehlten Skripte."""
+    srv = server.Server(("127.0.0.1", own_port), http.server.BaseHTTPRequestHandler)       # nimmt noch nichts an
+    waiting = []
+    try:
+        for _ in range(60):
+            waiting.append(socket.create_connection(("127.0.0.1", own_port), timeout=1))
+    finally:
+        for s in waiting:
+            s.close()
+        srv.server_close()
+    assert len(waiting) == 60
