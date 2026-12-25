@@ -12,3 +12,13 @@ class SettingsUi(BaseUi):
     def save_settings(self) -> None:
         self.click("#btn-settings")
         self.idle()
+
+    def fill(self, selector: str, text: str) -> None:
+        self.page.locator(selector).fill(text, timeout=5000)
+
+    def status(self) -> str:
+        return self.text("#set-status")
+
+    def reload(self) -> None:
+        self.page.reload()
+        self.idle()
