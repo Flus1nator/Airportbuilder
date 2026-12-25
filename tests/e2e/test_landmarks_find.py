@@ -216,6 +216,31 @@ def test_only_to_xplane(app, ui):
     assert "in X-Plane" in ui.text('#lm-groups li:has-text("Leuchtturm Nord")')
 
 
+def test_every_ticked_find_is_checked_even_more_than_eighty(app, ui):
+    plain = app.net._overpass
+    spot = lambda i: (39.46 + (i // 10) * .01, 2.44 + (i % 10) * .012)                      # noqa: E731
+    towers = [{"type": "node", "id": 5000 + i, "lat": spot(i)[0], "lon": spot(i)[1],
+               "tags": {"man_made": "lighthouse", "name": f"Turm {i}", "height": "20"}} for i in range(60)]
+    works = [{"type": "way", "id": 7000 + i, "tags": {"man_made": "works", "name": f"Werk {i}"},
+              "bounds": {"minlat": spot(i)[0] + .004, "maxlat": spot(i)[0] + .006, "minlon": spot(i)[1], "maxlon": spot(i)[1] + .003}} for i in range(25)]
+
+    def overpass(url, q, form):
+        query = form["data"][0]
+        if "out tags bb 3000" in query:
+            return {"elements": works}
+        return {"elements": towers} if "lighthouse" in query else plain(url, q, form)
+
+    app.net._overpass = overpass
+    ui.scan_frame("sights", "industry")
+    ui.step("lm-pick")
+    ui.check('#lm-groups [data-group="sights"]')
+    ui.check('#lm-groups [data-group="industry"]')
+    assert ui.text("#lm-check") == "Auswahl prüfen (85)"
+    ui.click("#lm-check")
+    ui.idle()
+    assert ui.page.locator("#lm-can li").count() == 85
+
+
 def test_own_building_is_built_and_opens_in_the_builder(app, ui):
     ui.fake_sites()
     ui.area("landmarks")

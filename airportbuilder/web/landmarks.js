@@ -134,7 +134,13 @@ function lmShow(id) { const it = lmItem(id); map.setView([it.lat, it.lon], Math.
 
 // ------------------------------------------------------------------ 3. Prüfen, was sich bauen lässt
 $("#lm-check").addEventListener("click", async () => {
-  const d = await withBusy("Umrisse, Höhen und Fotos werden geprüft …", () => api("/api/landmarks_check", { ids: [...LM.on] }));
+  // in Portionen: Der Server prüft höchstens 80 je Anfrage
+  const ids = [...LM.on];
+  const d = await withBusy("Umrisse, Höhen und Fotos werden geprüft …", async () => {
+    const items = [];
+    for (let i = 0; i < ids.length; i += 80) items.push(...(await api("/api/landmarks_check", { ids: ids.slice(i, i + 80) })).items);
+    return { items };
+  });
   if (!d) return;
   LM.can = new Map(d.items.map((x) => [x.id, x]));
   LM.build = new Set(d.items.filter((x) => x.ok).map((x) => x.id));
