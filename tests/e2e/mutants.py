@@ -39,6 +39,19 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "tests/e2e/test_region_choice.py::test_orthos_and_landmarks_share_one_change"),
     ("Klick beim Erzeugen verwirft die Frage nach den Landmarken", "web/route.js", "tileLandmarks(r.change, RT.jobTiles)",
      "tilePlan() && tileLandmarks(r.change, RT.jobTiles)", "tests/e2e/test_region_choice.py::test_landmark_question_survives_a_click_while_building"),
+    ("W2 Kachel ohne Paket fliegt aus der Auswahl", "web/orthotiles.js", "  tileSummary();\n  drawTiles();\n}\nfunction tileSummary() {",
+     "  for (const id of [...OT.sel]) if (!otMain(id)) OT.sel.delete(id);\n  tileSummary();\n  drawTiles();\n}\nfunction tileSummary() {",
+     "tests/e2e/test_orthos.py::test_selection_survives_a_reload_of_the_tiles"),
+    ("W2 Kachelnamen auf der Südhalbkugel", "web/tilegrid.js", "Math.min(89, Math.floor(p.lat))", "Math.min(89, Math.trunc(p.lat))",
+     "tests/e2e/test_orthos.py::test_tile_at"),
+    ("„Erzeugen“ importiert sofort", "web/route.js", "if (r && RT.autoImport) await importBuilt();", "if (r) await importBuilt();",
+     "tests/e2e/test_orthos.py::test_build_and_import_exactly_one_tile"),
+    ("F3 Neustart bricht einen Auftrag ohne Rückfrage ab", "web/app.js", "...(job.busy ? [job.busy, L.job,", "...(false ? [job.busy, L.job,",
+     "tests/e2e/test_restart.py::test_no_way_out_cuts_off_a_job"),
+    ("Rückgängig lässt den Eintrag in der scenery_packs.ini stehen", "scenery_ini.py", "    if len(left) == len(lines):\n        return False\n    write(root, left)",
+     "    return False\n    write(root, left)", "tests/test_disk_safety.py::test_undo_restores_every_byte"),
+    ("Knopf „Auswahl aufheben“ ohne Wirkung", "web/tilegrid.js", '$("#ot-clear").addEventListener("click", () => {', "void (() => {",
+     "tests/e2e/test_orthos.py::test_typed_tile_and_clear_button"),
 ]
 
 
