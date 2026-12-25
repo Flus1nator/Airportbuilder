@@ -9,6 +9,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      nur_bauen:
+        description: Pakete ohne die Tests bauen und prüfen (veröffentlicht nie)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -18,6 +23,7 @@ env:
 
 jobs:
   test:
+    if: ${{ !inputs.nur_bauen }}
     uses: ./.github/workflows/test.yml
     permissions:
       contents: read
@@ -49,7 +55,9 @@ jobs:
 
   windows:
     needs: [test, prepare]
-    if: needs.prepare.outputs.need_windows == 'true'
+    if: >-
+      !cancelled() && needs.prepare.outputs.need_windows == 'true' &&
+      (needs.test.result == 'success' || (inputs.nur_bauen && needs.test.result == 'skipped'))
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -123,7 +131,9 @@ jobs:
 
   linux:
     needs: [test, prepare]
-    if: needs.prepare.outputs.need_linux == 'true'
+    if: >-
+      !cancelled() && needs.prepare.outputs.need_linux == 'true' &&
+      (needs.test.result == 'success' || (inputs.nur_bauen && needs.test.result == 'skipped'))
     # ältere Ubuntu-Basis, damit die Binärdatei auch auf älteren Distributionen läuft (glibc)
     runs-on: ubuntu-22.04
     timeout-minutes: 45
