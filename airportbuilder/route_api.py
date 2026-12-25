@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING
 from . import changes, navdata, route_export
 from .airports import load_index
 from .geo import distance_m
-from .net import urlopen
+from .net import reason, urlopen
 from .osm import USER_AGENT
-from .route import Route, Waypoint
+from .route import Route, Waypoint, _checked
 from .settings import save_settings
 
 if TYPE_CHECKING:
@@ -44,6 +44,9 @@ def _point(a: dict) -> Waypoint:
 
 
 def _named(st: "AppState", r: Route) -> Route:
+    if not r.points:
+        raise ValueError("Die Route braucht mindestens zwei Punkte.")
+    _checked(r.points)
     base = route_export.base_name(r, _airports(st))
     r.name = route_export.next_name(base, st.root / route_export.FMS_DIR)
     return r
@@ -126,12 +129,14 @@ def api_simbrief(st: "AppState", body: dict) -> dict:
     try:
         with urlopen(req, timeout=30) as r:
             d = json.loads(r.read())
+        if not isinstance(d, dict):
+            raise ValueError("kein Flugplan")
     except urllib.error.HTTPError as ex:
         if ex.code == 400:
             raise ValueError("SimBrief kennt diesen Benutzer nicht oder er hat noch keinen Flugplan erstellt.") from ex
-        raise ValueError(f"SimBrief antwortet mit Fehler {ex.code}.") from ex
+        raise ValueError(f"SimBrief {reason(ex)}") from ex
     except (OSError, ValueError) as ex:
-        raise ValueError(f"SimBrief ist nicht erreichbar: {ex}") from ex
+        raise ValueError(f"SimBrief {reason(ex)}") from ex
     st.settings["simbrief_user"] = user
     save_settings(st.settings)
     return _named(st, parse_simbrief(d)).to_json()
