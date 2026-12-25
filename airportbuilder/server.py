@@ -39,6 +39,8 @@ from . import changes, changes_api, claude_api, instance, ortho4xp_import, ortho
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
+from .claude_prompt import ROUTES as CLAUDE_PROMPT_ROUTES
+from .claude_desktop import ROUTES as CLAUDE_DESKTOP_ROUTES
 from .subtypes import SUBTYPES, for_ui
 from .scene import MeshStore, TextureStore, base_scene, building_scene
 from .imagery import dds_to_jpeg, find_textures, texture_preview
@@ -687,7 +689,7 @@ POST_ROUTES = {
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
     **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES, **ortho_api.ROUTES,
     **LANDMARK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES, **route_api.ROUTES,
-    **region.ROUTES, **photo_search.ROUTES, **refine.ROUTES, **claude_api.ROUTES,
+    **region.ROUTES, **photo_search.ROUTES, **refine.ROUTES, **claude_api.ROUTES, **CLAUDE_PROMPT_ROUTES, **CLAUDE_DESKTOP_ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
