@@ -10,3 +10,77 @@ class AirportUi(BaseUi):
         self.page.locator("#icao").press("Enter")
         self.idle()
         self.page.wait_for_function("(i) => S.project?.icao === i", arg=icao, timeout=20000)
+
+    # -------------------------------------------------------------- Gebäude
+
+    def buildings_view(self) -> None:
+        self.step("buildings")
+        self.click('#body-buildings [data-view="buildings"]')
+        self.idle()
+
+    def building(self, name: str) -> str:
+        """Gebäude in der Liste anklicken, Ergebnis: seine Kennung."""
+        li = self.page.locator("#b-list li").filter(has_text=name).first
+        li.click()
+        self.idle()
+        return li.get_attribute("data-id")
+
+    def selected(self) -> str | None:
+        return self.page.evaluate("() => S.selected")
+
+    def live(self, ident: str | None = None) -> dict:
+        """Gebäude, wie es im geöffneten Projekt steht."""
+        return self.page.evaluate("(i) => S.project.buildings.find((b) => b.id === (i ?? S.selected)) ?? null", ident)
+
+    def all_live(self) -> list[dict]:
+        return self.page.evaluate("() => S.project.buildings")
+
+    def change(self, selector: str, value: str) -> None:
+        self.page.locator(selector).fill(value)
+        self.page.locator(selector).press("Tab")
+        self.idle()
+
+    def draw_polygon(self, corners: list[tuple[float, float]]) -> None:
+        self.click("#btn-draw")
+        for lat, lon in corners:
+            self.click_map(lat, lon)
+        self.click_map(*corners[0])
+
+    def screen(self, lat: float, lon: float) -> tuple[float, float]:
+        p = self.page.evaluate("([a, b]) => { const p = map.latLngToContainerPoint([a, b]), r = map.getContainer().getBoundingClientRect(); return [r.left + p.x, r.top + p.y]; }", [lat, lon])
+        return p[0], p[1]
+
+    def drag(self, start: tuple[float, float], end: tuple[float, float]) -> None:
+        self.page.mouse.move(*start)
+        self.page.mouse.down()
+        self.page.mouse.move(*end, steps=8)
+        self.page.mouse.up()
+        self.idle()
+
+    def look_at(self, lat: float, lon: float, zoom: float = 18) -> None:
+        self._view(lat, lon, zoom)
+
+    # -------------------------------------------------------------- 3D
+
+    def wait3d(self) -> str:
+        """Warten, bis die Szene samt Modellen geladen ist. Ergebnis: die Statuszeile (nach 6 Sekunden leert sie sich)."""
+        self.idle()
+        text = self.text("#v-status")
+        assert not text.startswith("Fehler"), text
+        return text
+
+    def picture(self, selector: str) -> bytes:
+        """Bild eines Elements nach dem nächsten gezeichneten Einzelbild."""
+        self.page.evaluate("() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))")
+        return self.page.locator(selector).screenshot()
+
+    def colours(self, selector: str) -> int:
+        import io
+        from PIL import Image
+        img = Image.open(io.BytesIO(self.picture(selector))).convert("RGB").resize((200, 120))
+        return len(img.getcolors(100000))
+
+    def turn_view(self, selector: str) -> None:
+        box = self.page.locator(selector).bounding_box()
+        x, y = box["x"] + box["width"] * .3, box["y"] + box["height"] * .6
+        self.drag((x, y), (x + 250, y - 40))
