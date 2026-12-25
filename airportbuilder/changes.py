@@ -126,6 +126,7 @@ def all_changes() -> list[Change]:
         except (OSError, ValueError, TypeError):
             continue
     gone = {i for c in out for i in c.get("absorbs", [])}      # schon in einem anderen Eintrag aufgegangen
+    out.sort(key=lambda c: c["id"] == LEGACY)                  # Neueste zuerst; das Sammelprotokoll der alten Pakete ist das älteste
     return [c for c in out if c["id"] not in gone]
 
 
