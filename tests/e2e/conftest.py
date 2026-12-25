@@ -188,6 +188,8 @@ def browser():
             path = os.environ.get("AB_CHROMIUM") or ("/opt/pw-browsers/chromium" if Path("/opt/pw-browsers/chromium").exists() else "")
             if path:
                 opt["executable_path"] = path
+            if os.environ.get("AB_CHANNEL"):                            # z. B. msedge, wie das Fenster unter Windows
+                opt["channel"] = os.environ["AB_CHANNEL"]
         b = getattr(p, BROWSER).launch(**opt)
         yield b
         b.close()

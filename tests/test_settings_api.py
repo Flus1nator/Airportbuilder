@@ -143,3 +143,18 @@ def test_unreadable_answer_is_german(monkeypatch):
     monkeypatch.setattr(update, "urlopen", lambda *a, **k: io.BytesIO(b"<html>"))
     with pytest.raises(ValueError, match="unverständliche Antwort"):
         server.api_update_check(None, {})
+
+
+@pytest.mark.parametrize("error,text", [
+    (PermissionError(13, "Permission denied", "/x/Custom Scenery/a.dsf"),
+     "Kein Zugriff auf „/x/Custom Scenery/a.dsf“. Ist die Datei noch in einem anderen Programm offen, zum Beispiel in X-Plane?"),
+    (FileNotFoundError(2, "No such file", "/x/a.dsf"), "„/x/a.dsf“ wurde nicht gefunden."),
+    (OSError(28, "No space left on device"), "Auf dem Laufwerk ist kein Platz mehr."),
+])
+def test_file_errors_are_readable(error, text):
+    assert server.error_text(error) == text
+
+
+def test_web_errors_keep_their_details():
+    from urllib.error import HTTPError
+    assert "HTTP Error 500" in server.error_text(HTTPError("https://dienst.example", 500, "kaputt", {}, None))

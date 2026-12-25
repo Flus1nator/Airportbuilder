@@ -20,6 +20,17 @@ class TestBrokenSettings:                                               # F4
         assert ui.page.locator("#log").is_visible()
 
 
+class TestBusyPort:                                                     # W4
+    @pytest.fixture
+    def app(self, app):
+        app.state.log("Port 28407 ist von einem anderen Programm belegt. Für diesen Start gilt Port 28408.")
+        return app
+
+    def test_fallback_port_is_shown(self, ui):
+        assert "Für diesen Start gilt Port 28408" in ui.text("#log")
+        assert ui.page.locator("#log").is_visible()
+
+
 def test_wrong_folder_is_refused_with_a_message(app, ui, tmp_path):     # F7
     ui.expect_error("Antwort 400 von /api/settings")
     ui.open_settings()

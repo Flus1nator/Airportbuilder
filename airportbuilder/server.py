@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import re
@@ -10,6 +11,7 @@ import secrets
 import threading
 import time
 import traceback
+import urllib.error
 import urllib.parse
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -114,6 +116,13 @@ def error_text(ex: BaseException) -> str:
     """Fehlertext für die Oberfläche, nie leer (z. B. bei AssertionError oder MemoryError ohne Text)."""
     if isinstance(ex, (ValueError, RuntimeError)) and str(ex):
         return str(ex)
+    if isinstance(ex, OSError) and not isinstance(ex, urllib.error.URLError):
+        if ex.errno == errno.ENOSPC:
+            return "Auf dem Laufwerk ist kein Platz mehr."
+        if isinstance(ex, PermissionError) and ex.filename:
+            return f"Kein Zugriff auf „{ex.filename}“. Ist die Datei noch in einem anderen Programm offen, zum Beispiel in X-Plane?"
+        if isinstance(ex, FileNotFoundError) and ex.filename:
+            return f"„{ex.filename}“ wurde nicht gefunden."
     where = traceback.extract_tb(ex.__traceback__)
     at = f" in {Path(where[-1].filename).name}:{where[-1].lineno}" if where else ""
     return f"{type(ex).__name__}{': ' + str(ex) if str(ex) else ''}{at}"

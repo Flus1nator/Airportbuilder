@@ -1452,9 +1452,9 @@ $("#update-install").addEventListener("click", async () => {
   setupCharts(); loadLibrary();
   if (st.settings.xplane_root) loadAirports();
   if (st.update_result) logLine("Update: " + st.update_result);
-  // Meldungen vom Programmstart (z. B. beschädigte Einstellungen) zeigen
+  // Meldungen vom Programmstart (beschädigte Einstellungen, belegter Port) zeigen
   await pollLog();
-  if ($("#log").textContent.includes("beschädigt")) $("#log").classList.remove("hidden");
+  if (/beschädigt|Port \d+ ist .* belegt/.test($("#log").textContent)) $("#log").classList.remove("hidden");
   checkTools();
   if (st.settings.check_updates ?? true) { checkUpdate(false); setProviders({ auto: true }); }
   if (st.settings.last_icao) $("#icao").value = st.settings.last_icao;
