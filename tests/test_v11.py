@@ -398,11 +398,11 @@ def test_names_are_numbered_and_the_plan_can_be_undone(xp):  # noqa: F811
     f = xp / "Output" / "FMS plans" / "EDXXEDXX01.fms"
     assert f.is_file()
     c = next(c for c in changes.all_changes() if c["title"].startswith("Flugplan EDXXEDXX01"))
-    text = f.read_text()
-    f.write_text(text + "x")
+    data = f.read_bytes()                       # als Bytes, sonst ändert Windows die Zeilenenden
+    f.write_bytes(data + b"x")
     with pytest.raises(ValueError, match="seither geändert"):
         changes.undo_groups(c, ["flightplan"], "delete", {}, xp, lambda m: None)
-    f.write_text(text)
+    f.write_bytes(data)
     changes.undo_groups(c, ["flightplan"], "delete", {}, xp, lambda m: None)
     assert not f.exists() and (f.parent / "EDXXEDXX02.fms").is_file()
     near = route_api.api_nearest(st, {"lat": 50.9, "lon": 7.2})["airports"]
