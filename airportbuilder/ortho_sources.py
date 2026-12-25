@@ -308,12 +308,14 @@ class TileStore:
         area = (math.floor(lat * 10), math.floor(lon * 10))
         last = self._last.get(area)
         parts = sorted((p for p in src.parts if p.covers(s, w, n, e)), key=lambda p: (p.key != last, -_inside(p, lat, lon)))
+        owner = max(parts, key=lambda p: _inside(p, lat, lon), default=None)
         out, gaps, error = None, None, None
         for p in parts:
             try:
                 data = self.get(p, z, x, y)
             except RuntimeError as ex:
-                error = ex
+                if p is owner:                          # fällt nur ein Randgebiet aus, geht es mit den anderen weiter
+                    error = ex
                 continue
             if not data:
                 continue

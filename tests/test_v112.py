@@ -66,6 +66,23 @@ def test_failed_service_is_not_taken_for_missing_images(tmp_path, monkeypatch):
     assert store.failures([(53.4, 7.6)], de) == ["Niedersachsen"] and not list(tmp_path.rglob("*.jpg"))
 
 
+def test_failed_neighbour_does_not_stop_the_tile(tmp_path, monkeypatch):
+    """Schleswig-Holstein reicht als Rechteck bis vor die Küste Niedersachsens und darf dort nichts aufhalten."""
+    store = TileStore(tmp_path)
+    half = np.full((2048, 2048, 3), 255, np.uint8)
+    half[:, :1100] = (60, 120, 60)
+
+    def fetch(url, *_):
+        if "gdi-sh" in url:
+            raise RuntimeError("Netz weg")
+        return jpg(Image.fromarray(half))
+    monkeypatch.setattr(store, "_fetch", fetch)
+    de = next(s for s in SOURCES if s.key == "DEU")
+    x, y = (int(v) // 8 * 8 for v in tile_xy(53.6, 7.95, 15))
+    im = np.asarray(Image.open(io.BytesIO(store.get(de, 15, x + 4, y))))
+    assert im[128, 20, 1] > 100 and im[128, 200].max() < 20
+
+
 def test_settings_choose_the_source(tmp_path, monkeypatch):
     store = TileStore(tmp_path)
     have = {"DEU": 3, "PDOK": 9}
