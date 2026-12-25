@@ -25,6 +25,8 @@
 ## Ursachen (nachgesehen, Stand 0.13.0)
 
 - **W1:** `web/region.js` `rgDraw()` gibt Kacheln und Landmarken als reine Textlisten aus. Es gibt keine Checkboxen.
+- **W1, Absturz (F1):** Seit 0.13.0 fehlt in `web/landmarks.js` `LM_STATE` der Eintrag `fehlt`. `rgDraw()` und `rgMap()` brechen deshalb ab, sobald eine Landmarke fehlt: Liste und Karte bleiben leer, eine Meldung erscheint nicht.
+- **Stille Fehler (F2):** Unbehandelte Fehler im Browser werden nirgends angezeigt.
 - **W2:** `web/orthotiles.js` `drawTiles()` zeichnet nur Kacheln, für die es schon ein Paket gibt. Alle anderen sind nicht anklickbar, und `loadTiles()` entfernt sie sogar aus der Auswahl. Ortho4XP rechnet den Klick selbst in eine Kachel um (`floor(lat)`, `floor(lon)`), jede Kachel der Welt ist wählbar. Vorhandene sind nach ZL eingefärbt.
 - **W4:** `server.start_server(port=0)` lässt das Betriebssystem bei jedem Start einen zufälligen Port wählen. Auch der Schlüssel `?t=` in der Adresse wechselt.
 - **Warum es durchrutschte:** Kein Test bediente die Oberfläche. Die Browser-Prüfungen waren einmalige Skripte für den jeweils neuen Teil.
@@ -67,12 +69,12 @@
 
 ## Reihenfolge und Modelle
 
-0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. Aufgabe 6 ist unabhängig und kann neben 4 laufen, sonst teilen sich die Aufgaben Dateien.
+0 → 1 → 1b → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. Aufgabe 6 ist unabhängig und kann neben 4 laufen, sonst teilen sich die Aufgaben Dateien.
 
 | Aufgabe | Umsetzung | Durchsicht |
 |---|---|---|
 | 0, 1, 2, 5, 9 | Opus 5.6 | Sonnet 5.6 |
-| 3, 4, 6, 7, 8 | Sonnet 5.6 | Opus 5.6 |
+| 1b, 3, 4, 6, 7, 8 | Sonnet 5.6 | Opus 5.6 |
 | Testläufe, Screenshots | Haiku 5.5 | Opus 5.6 |
 
 ---
@@ -82,7 +84,7 @@
 **Files:** keine im Repo. Mockup als Artifact, Bilder nach `Vorschau-0.14.0/` im Projektordner.
 
 - [ ] **Step 1:** Klickbares Mockup mit fünf Ansichten: Kachelgitter mit gewählter leerer Kachel, Region-Ergebnis mit Checkboxen, Leiste „1 Kachel, 3 Landmarken ausgewählt“, Knopf „Neu starten“ links neben „Änderungen“, Auswahl der drei Claude-Wege mit je einem Fenster.
-- [ ] **Step 2:** Robin zeigen. Die Aufgaben 3 bis 7 beginnen erst nach dem OK, 1 und 2 sind davon unabhängig.
+- [ ] **Step 2:** Robin zeigen. Die Aufgaben 3 bis 7 beginnen erst nach dem OK, 1, 1b und 2 sind davon unabhängig.
 
 ---
 
@@ -97,7 +99,7 @@
   - `fakenet.FakeNet.install(monkeypatch) -> FakeNet`, Attribut `calls: list[str]`; `open(url)`, `hold_imagery()`; unbekannte Adresse wirft `AssertionError("Unerwarteter Abruf: <host>")`
   - Fixture `app -> App` mit `root: Path`, `state: AppState`, `url: str`, `net: FakeNet`, `packs() -> list[str]` (vom Airportbuilder angelegte Ordner in Custom Scenery), `ini() -> list[str]`, `changes() -> list[dict]`, `library() -> list[str]`
   - Fixture `ui -> Ui` mit `page`, `area(name)`, `step(name)`, `click(selector)`, `answer(button_text)` (Dialog von `ask()`), `idle()`, `text(selector) -> str`, `expect_error(pattern)`, `check_errors()`, `dialog() -> str`, `dialog_buttons() -> list[str]`, `pick(selector, value)`, `check(selector)`, `resize(w, h)`, `buttons_outside_view() -> list[str]`, `job_done()` (wartet auf das Ende eines Auftrags), `click_map(lat, lon)` (verschiebt die Karte, falls nötig, und klickt), `show_tile(id)` (Rahmen auf die Kachel), `selected_tiles() -> list[str]` (aus `OT.sel`)
-  - Helfer eines Bereichs kommen mit der Aufgabe, die sie braucht, in dieselbe Klasse: `open_airport(icao)`, `move_first_building()`, `start_ortho_build()` (3), `scan_region(id)` (5), `make_landmarks(n)`, `edit_landmark(i)`, `commit_landmarks()` (6), `set_claude_way(way)`, `open_builder()`, `first_chat_line()` (7)
+  - Helfer eines Bereichs kommen mit der Aufgabe, die sie braucht, in dieselbe Klasse: `open_airport(icao)`, `move_first_building()`, `start_ortho_build()` (3), `scan_region(id)` (1b), `make_landmarks(n)`, `edit_landmark(i)`, `commit_landmarks()` (6), `set_claude_way(way)`, `open_builder()`, `first_chat_line()` (7)
   - `ledger.Ledger` mit `seen: set[str]`, `used: set[str]`, `routes: set[str]`, `missing(exempt: dict[str, str]) -> set[str]`
 
 Entscheidungen: Der Server läuft im Testprozess, damit die Nachbildungen greifen. `FakeNet` ersetzt `urlopen` in jedem Modul, das es importiert, und den eigenen Opener in `photo_search`. Kartenkacheln beantwortet `page.route` mit einem grauen Bild. Der Testordner bekommt Gelände für `+39+002` und `+39+003` (Bildquelle Spanien, nachgebildet) und für `+30+003` (keine Bildquelle), dazu eine fremde Ortho-Kachel `+50+007`. `FakeNet.landmark_ids` nennt drei Landmarken in `+39+002`. `AB_CHROMIUM` gibt optional den Pfad des Browsers an. Schlüssel eines Elements im Ledger: `#id`, sonst `data-*`-Name oder Klasse, ohne Werte. Ein `MutationObserver` meldet jedes sichtbar gewordene Bedienelement, ein Klick- und Änderungs-Horcher jedes bediente.
@@ -129,6 +131,38 @@ def test_ledger_reports_unused_controls(ui, ledger):
 - [ ] **Step 3:** Fixtures und Klassen wie unter Interfaces umsetzen. `ui` prüft beim Abbau: keine `pageerror`, kein `console.error`, keine Antwort ≥ 400 ohne vorheriges `expect_error`, kein unerwarteter Browser-Dialog.
 - [ ] **Step 4:** Gleicher Befehl → PASS, danach `python -m pytest -q tests --ignore tests/e2e` → 387 passed
 - [ ] **Step 5:** Commit `Testumgebung: Oberfläche im Browser bedienen, Netz nachgebildet`
+
+---
+
+### Task 1b: Absturz bei „Region untersuchen“ und stille Fehler (F1, F2)
+
+**Files:**
+- Modify: `airportbuilder/web/landmarks.js` (`LM_STATE`, `lmRow`), `airportbuilder/web/app.js`
+- Test: `tests/e2e/test_region.py`, `tests/e2e/test_smoke.py`
+
+**Interfaces:**
+- Consumes: `app`, `ui` (Aufgabe 1)
+- Produces: `ui.scan_region(id)`; `LM_STATE` hat einen Eintrag für jeden Status, den `landmark_scan` liefert: `importiert`, `vorhanden`, `einfach`, `fehlt`
+
+- [ ] **Step 1: Failing tests**
+
+```python
+def test_missing_landmarks_are_listed_and_on_the_map(app, ui):
+    ui.scan_region("+39+002")                             # alle drei haben den Status „fehlt“
+    assert ui.page.locator("#rg-marks li").count() == 3
+    assert "fehlt" in ui.text("#rg-marks")
+    assert ui.page.evaluate("RG.layer.getLayers().length") >= 4      # drei Landmarken, eine Kachel
+
+@pytest.mark.parametrize("js", ["setTimeout(() => { throw new Error('kaputt') })", "Promise.reject(new Error('kaputt'))"])
+def test_errors_in_the_page_are_shown(ui, js):
+    ui.expect_error("kaputt"); ui.page.evaluate(f"void ({js})")
+    assert "Fehler in der Oberfläche: kaputt" in ui.text("#log")
+```
+
+- [ ] **Step 2:** `python -m pytest -q tests/e2e/test_region.py tests/e2e/test_smoke.py` → FAIL, `undefined is not iterable`
+- [ ] **Step 3:** `fehlt: ["ch-back", "fehlt"]` wieder aufnehmen, `lmRow` zeigt für `fehlt` weiter keine Plakette. `window`-Horcher für `error` und `unhandledrejection` schreiben über `logLine` ins Protokoll und klappen es auf.
+- [ ] **Step 4:** Test → PASS
+- [ ] **Step 5:** Commit `Region untersuchen: Absturz bei fehlenden Landmarken behoben, Fehler sichtbar`
 
 ---
 
