@@ -6,6 +6,8 @@ import io
 import pytest
 from PIL import Image, ImageChops, ImageStat
 
+from airportbuilder import ortho_build
+
 from .ui_base import WAIT
 from .ui_region import GPX
 
@@ -111,7 +113,8 @@ def test_width_of_the_corridor(ui):
 
 
 @pytest.mark.timeout(300)
-def test_cancel_then_build_and_import_in_one_go(ui, app):
+def test_cancel_then_build_and_import_in_one_go(ui, app, monkeypatch):
+    monkeypatch.setattr(ortho_build.Clock, "left", lambda self, done, total: 200.0)     # sonst hängt die Restzeit vom Rechner ab
     ui.plan_route()
     ui.check("#rt-landmarks", False)
     app.net.hold_imagery()
@@ -122,6 +125,7 @@ def test_cancel_then_build_and_import_in_one_go(ui, app):
     assert app.state.orthos.job is None and "Geprüft" in ui.text("#rt-note")
     ui.click("#rt-build")
     ui.page.locator("#rt-progress").wait_for()
+    ui.page.locator("#rt-step", has_text="noch etwa 3 Minuten").wait_for(timeout=WAIT * 1000)
     ui.click("#rt-cancel")
     app.net.release()
     ui.job_done()
