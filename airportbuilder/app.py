@@ -6,8 +6,9 @@ import os
 import threading
 import webbrowser
 
-from . import __version__
+from . import __version__, instance
 from .server import AppState, start_server
+from .settings import load_settings, settings_path
 
 
 def _window(url: str, st: AppState) -> bool:
@@ -35,7 +36,8 @@ def _window(url: str, st: AppState) -> bool:
                 w.destroy()
 
         threading.Thread(target=close_on_quit, daemon=True).start()
-        webview.start()
+        # Eigener Ordner statt „privat“: So merkt sich das Fenster Legende, Filter und Ansicht über den Neustart
+        webview.start(private_mode=False, storage_path=str(settings_path().with_name("fenster")))
         return True
     except Exception as e:  # noqa: BLE001 – kein Backend verfügbar
         st.pick_folder = None
@@ -43,8 +45,30 @@ def _window(url: str, st: AppState) -> bool:
         return False
 
 
-def run_app() -> None:
-    srv, st, url = start_server()
+def _start(wait: float):
+    """Server auf dem festen Port. None, wenn das Programm schon läuft: Dann öffnet sich dessen Oberfläche."""
+    settings = load_settings()
+    url, port, moved = None if wait else instance.mine(settings), 0, False
+    if not url:
+        port, moved = instance.claim(settings, wait)
+        url = instance.mine(settings) if moved else None
+    if url:
+        print(f"Airportbuilder läuft schon: {url}", flush=True)
+        webbrowser.open(url)
+        return None
+    srv, st, url = start_server(port)
+    instance.remember(st.boot)
+    if moved:
+        st.log(f"Port {instance.ports(settings)[0]} ist von einem anderen Programm belegt. Für diesen Start gilt Port {port}.")
+    return srv, st, url
+
+
+def run_app(wait: float = 0) -> None:
+    """wait: Sekunden, die nach Neustart oder Update auf den eigenen Port gewartet wird."""
+    started = _start(wait)
+    if started is None:
+        return
+    srv, st, url = started
     try:
         if not _window(url, st):
             st.browser_mode = True
@@ -57,3 +81,4 @@ def run_app() -> None:
                 pass
     finally:
         srv.shutdown()
+        srv.server_close()

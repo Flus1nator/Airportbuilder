@@ -289,7 +289,7 @@ def finish_update(app: str, pid: str) -> int:
         log.write_text(f"FEHLER: {ex}\n", encoding="utf-8")
         code = 1
     if (target / exe_name()).is_file():
-        _spawn([str(target / exe_name())], target)
+        _spawn([str(target / exe_name()), "--restarted"], target)
     return code
 
 

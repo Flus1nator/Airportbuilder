@@ -22,9 +22,9 @@ def main(argv: list[str] | None = None) -> int:
     if len(argv) == 2 and argv[0] == "--net-check":
         from .selfcheck import net_check
         return net_check(argv[1])
-    if not argv:
+    if argv in ([], ["--restarted"]):
         from .app import run_app
-        run_app()
+        run_app(wait=10 if argv else 0)      # nach Neustart oder Update gibt das alte Programm den Port gleich frei
         return 0
 
     ap = argparse.ArgumentParser(prog="airportbuilder", description="Erzeugt X-Plane-12-Custom-Scenery für einen Airport.")

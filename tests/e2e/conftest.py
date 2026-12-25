@@ -105,11 +105,8 @@ class App:
         self.start()
         net.job_running = lambda: (j := self.state.orthos.job) is not None and not j.finished
 
-    def start(self, port: int = 0, token: str = "") -> None:
+    def start(self, port: int = 0) -> None:
         self.srv, self.state, self.url = start_server(port)
-        if token:                               # bis der Schlüssel dauerhaft ist (Aufgabe 2)
-            self.state.token = token
-            self.url = f"{self.url.split('?')[0]}?t={token}"
         self.state.browser_mode = True
 
     def stop(self) -> None:
@@ -119,9 +116,9 @@ class App:
             self.srv = None
 
     def restart(self) -> None:
-        port, token = self.srv.server_address[1], self.state.token
+        port = self.srv.server_address[1]
         self.stop()
-        self.start(port, token)
+        self.start(port)
 
     def packs(self) -> list[str]:
         """Ordner, die der Airportbuilder in Custom Scenery angelegt hat."""

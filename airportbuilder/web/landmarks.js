@@ -1,10 +1,19 @@
 /* Bereich „Landmarken“: Rahmen untersuchen, Funde auswählen, prüfen, erzeugen, ansehen und als Set übernehmen. */
 "use strict";
 
+// Unlesbares im Browserspeicher darf die Seite nicht anhalten
+function lmStoredCats() {
+  try {
+    const cats = JSON.parse(localStorage.getItem("ab-lm-cats"));
+    if (Array.isArray(cats)) return new Set(cats);
+  } catch { /* gilt wie nie gespeichert */ }
+  return new Set(["lock", "sights", "stadium", "industry", "harbour"]);
+}
+
 const LM = {
   cats: [{ id: "lock", title: "Schleusen", color: "#4fd0ff" }, { id: "sights", title: "Wahrzeichen", color: "#ffd45e" }, { id: "stadium", title: "Stadien", color: "#ff8fb0" },
     { id: "industry", title: "Industrie und Kraftwerke", color: "#ff9d5c" }, { id: "harbour", title: "Häfen", color: "#9fe07a" }],
-  want: new Set(JSON.parse(localStorage.getItem("ab-lm-cats") || '["lock","sights","stadium","industry","harbour"]')),
+  want: lmStoredCats(),
   items: [], on: new Set(), can: new Map(), build: new Set(), photos: new Map(), made: [], off: new Set(), sel: null, open: new Set(), built: [],
   layer: L.layerGroup(), pins: new Map(), picking: false, title: "", change: "", notes: [], scanned: false,
 };

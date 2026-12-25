@@ -18,7 +18,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from airportbuilder import tools
+from airportbuilder import instance, tools
 
 from .dsf_fixture import make_xplane
 
@@ -44,6 +44,8 @@ def main() -> None:
                 env.pop("APPDATA", None)
             (cfg / "Airportbuilder").mkdir(parents=True)
             (cfg / "Airportbuilder" / "settings.json").write_text(json.dumps({"xplane_root": str(root)}), encoding="utf-8")
+
+        quiet = {} if sys.platform == "win32" else {"BROWSER": "/bin/true"}
 
         def copied(app: Path) -> bool:
             return all((app / "tools" / tools.file_name(t)).is_file()
@@ -87,6 +89,24 @@ def main() -> None:
             text = seen.read_text()
             assert "url=http://127.0.0.1:" in text and text.strip().endswith("lib=/eigene"), text
             print("Browser: startet mit den Bibliotheken des Systems")
+
+        # Zweimal nacheinander gestartet: gleiche Adresse. Ein zweites Programm daneben endet sofort.
+        app, keys = tmp / "programm 1", []
+        for _ in range(2):
+            p = subprocess.Popen([str(app / exe.name)], env={**env, **quiet})
+            try:
+                end = time.monotonic() + 90
+                while instance.running(instance.PORT) is None:
+                    assert p.poll() is None and time.monotonic() < end, "Programm antwortet nicht auf dem festen Port"
+                    time.sleep(.2)
+                assert subprocess.run([str(app / exe.name)], env={**env, **quiet}, timeout=90).returncode == 0, "Zweiter Start"
+                assert instance.running(instance.PORT) and p.poll() is None, "Das erste Programm läuft nicht weiter"
+            finally:
+                p.kill()
+                p.wait()
+            keys += [json.loads(f.read_text(encoding="utf-8"))["token"] for f in tmp.glob("*/**/Airportbuilder/session.json")]
+        assert len(keys) == 2 and keys[0] == keys[1], "Adresse hat sich geändert"
+        print(f"Adresse: zweimal Port {instance.PORT} mit demselben Schlüssel")
 
         if "--window" in sys.argv:
             app = tmp / "programm 2"

@@ -33,7 +33,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import changes, changes_api, claude_api, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api
+from . import changes, changes_api, claude_api, instance, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -51,7 +51,8 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 
 class AppState:
     def __init__(self) -> None:
-        self.token = secrets.token_urlsafe(16)
+        self.token = instance.token()        # bleibt über Neustarts gleich
+        self.boot = secrets.token_hex(8)     # je Start neu, sichtbar in /api/ping
         self.browser_mode = False            # Oberfläche läuft im Standardbrowser (kein eigenes Fenster)
         self.pick_folder = None              # Ordnerauswahl des eigenen Fensters (app.py)
         self.quit_event = threading.Event()  # "Beenden" im Browser-Modus
@@ -203,12 +204,14 @@ def api_settings(st: AppState, body: dict) -> dict:
     new = dict(st.settings)
     for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
               "check_updates", "openaip_key", "ortho_dir", "work_dir", "backup_dir", "backup_on", "simbrief_user",
-              "ortho_sources", "ortho_source", "photo_sources"):
+              "ortho_sources", "ortho_source", "photo_sources", "port"):
         if k in body:
             new[k] = body[k]
     root = body.get("xplane_root")
     if root and root != st.settings.get("xplane_root") and not is_xplane_root(root):
         raise ValueError("Das ist kein X-Plane-12-Ordner. Der bisherige Ordner bleibt eingestellt.")
+    if new.get("port") is not None and not instance.valid(new["port"]):
+        raise ValueError("Der Port muss zwischen 1024 und 65535 liegen.")
     changes.check_folders(new)
     st.settings.update(new)
     save_settings(st.settings)
@@ -703,10 +706,18 @@ def make_handler(st: AppState):
             tok = self.headers.get("X-Token") or (query.get("t") or [""])[0]
             return secrets.compare_digest(tok, st.token)
 
+        def _local(self) -> bool:
+            """Der Schlüssel gilt dauerhaft. Eine fremde Seite, deren Name auf 127.0.0.1 zeigt, kommt trotzdem nicht herein."""
+            return re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d+)?", self.headers.get("Host") or "", re.I) is not None
+
         def do_GET(self) -> None:  # noqa: N802
+            if not self._local():
+                return self._send(403, b"Forbidden", "text/plain")
             url = urllib.parse.urlparse(self.path)
             q = urllib.parse.parse_qs(url.query)
             path = url.path
+            if path == "/api/ping":              # ohne Schlüssel, verrät deshalb nichts über den Rechner
+                return self._json(200, {"app": "airportbuilder", "version": __version__, "boot": st.boot})
             if path in ("/", "/index.html"):
                 if not self._authorized(q):
                     return self._send(403, b"Forbidden", "text/plain")
@@ -779,7 +790,7 @@ def make_handler(st: AppState):
 
         def do_POST(self) -> None:  # noqa: N802
             url = urllib.parse.urlparse(self.path)
-            if not self._authorized(urllib.parse.parse_qs(url.query)):
+            if not self._local() or not self._authorized(urllib.parse.parse_qs(url.query)):
                 return self._send(403, b"Forbidden", "text/plain")
             fn = POST_ROUTES.get(url.path)
             if fn is None:
@@ -796,9 +807,17 @@ def make_handler(st: AppState):
     return Handler
 
 
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False         # setzt instance.exclusive je nach System
+
+    def server_bind(self) -> None:
+        instance.exclusive(self.socket)
+        super().server_bind()
+
+
 def start_server(port: int = 0) -> tuple[ThreadingHTTPServer, AppState, str]:
     st = AppState()
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(st))
+    srv = Server(("127.0.0.1", port), make_handler(st))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_address[1]}/?t={st.token}"
     return srv, st, url
