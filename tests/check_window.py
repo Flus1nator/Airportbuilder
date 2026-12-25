@@ -1,7 +1,7 @@
 """Bedient das eigene Fenster des fertigen Programms unter Windows (WebView2), aufgerufen von check_program.py.
 
-Alle übrigen Oberflächentests laufen in einem normalen Browser. Das Fenster öffnet dafür nur hier eine Fernsteuerung,
-über eine Umgebungsvariable von WebView2. Nicht prüfbar sind die Ordnerdialoge des Systems („Fotos speichern“, „Erweiterung speichern“)."""
+Alle übrigen Oberflächentests laufen in einem normalen Browser. Das Fenster öffnet dafür nur hier eine Fernsteuerung
+(Umgebungsvariable, siehe app.py; die von WebView2 selbst übergeht pywebview). Nicht prüfbar sind die Ordnerdialoge des Systems („Fotos speichern“, „Erweiterung speichern“)."""
 import subprocess
 import sys
 import time
@@ -10,7 +10,7 @@ import urllib.request
 from .check_dsftool import NEW, _ring
 
 DEBUG_PORT = 9333
-ENV = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={DEBUG_PORT}"}
+ENV = {"AIRPORTBUILDER_FENSTERTEST": str(DEBUG_PORT)}
 AREAS = ("airport", "orthos", "landmarks", "route", "changes", "settings")
 WAIT = 60_000
 

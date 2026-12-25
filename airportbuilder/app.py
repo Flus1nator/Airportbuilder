@@ -52,6 +52,8 @@ def _window(url: str, st: AppState) -> bool:
                 w.destroy()
 
         threading.Thread(target=close_on_quit, daemon=True).start()
+        if (port := os.environ.get("AIRPORTBUILDER_FENSTERTEST", "")).isdigit():       # nur tests/check_window.py setzt das
+            webview.settings["REMOTE_DEBUGGING_PORT"] = int(port)
         # Eigener Ordner statt „privat“: So merkt sich das Fenster Legende, Filter und Ansicht über den Neustart
         webview.start(private_mode=False, storage_path=str(settings_path().with_name("fenster")))
         return True
