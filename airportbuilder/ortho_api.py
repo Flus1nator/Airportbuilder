@@ -1,0 +1,481 @@
+"""Oberfläche für Route und Orthos: Route einlesen, planen, Vorschau liefern, im Hintergrund erzeugen."""
+
+from __future__ import annotations
+
+import io
+import math
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import numpy as np
+from PIL import Image
+
+from . import ortho_build, ortho_tex
+from .dsf import Tile, find_dsftool, tile_name
+from .geo import distance_m, meters_per_degree
+from .ortho_grid import MAX_ZL, MIN_ZL, TILES, Cell, cell_at, tile_lat, tile_lon
+from .ortho_mesh import Mesh, load_mesh
+from .ortho_plan import (LandMask, Options, Samples, existing_ortho, existing_overlay, plan_cells, sample_route, scenery_packs, summary,
+                         tiles_of_route)
+from .ortho_sources import BY_KEY, Source, TileStore, capture_date, choose
+from .ortho_tex import Tone, apply_tones, cell_image, neighbour_tones, shore_alpha
+from .route import Route, Waypoint, parse_route
+
+if TYPE_CHECKING:
+    from .server import AppState
+
+
+@dataclass
+class TilePlan:
+    tile: Tile
+    state: str                              # neu | vorhanden | meer | ohne_quelle | ohne_gelaende
+    cells: list[Cell] = field(default_factory=list)
+    source: Source | None = None
+    date: str = ""
+    mesh: Mesh | None = None
+    mask: LandMask | None = None
+    tones: list[Tone] = field(default_factory=list)
+    existing: dict | None = None
+    missing_zl: int = 0                     # so viele Detailstufen liegen vorhandene Orthos unter dem Wunsch
+
+    def to_json(self) -> dict:
+        lat, lon = self.tile
+        return {"id": tile_name(self.tile), "bounds": [[lat, lon], [lat + 1, lon + 1]], "state": self.state,
+                "source": self.source.title if self.source else "", "credit": self.source.credit if self.source else "",
+                "date": self.date, "existing": self.existing, "missing_zl": self.missing_zl,
+                "matched": [t.side for t in self.tones],
+                "cells": [[c.zl, *[round(v, 6) for v in c.bounds]] for c in self.cells], **summary(self.cells)}
+
+
+class Plan:
+    def __init__(self, route: Route, options: Options, samples: Samples) -> None:
+        self.route, self.options, self.samples = route, options, samples
+        self.tiles: dict[Tile, TilePlan] = {}
+        self.version = str(time.time_ns())
+
+    def leaf(self, zl: int, x: int, y: int) -> tuple[TilePlan, Cell] | None:
+        """Geplante Textur, in der diese Kachel liegt."""
+        lat, lon = tile_lat(y + 0.5, zl), tile_lon(x + 0.5, zl)
+        tp = self.tiles.get((math.floor(lat), math.floor(lon)))
+        if tp is None or tp.state != "neu":
+            return None
+        known = self.known(tp)
+        for z in range(MAX_ZL, MIN_ZL - 1, -1):
+            c = cell_at(lat, lon, z)
+            if c in known:
+                return tp, c
+        return None
+
+    def known(self, tp: TilePlan) -> set[Cell]:
+        if not hasattr(tp, "_known"):
+            tp._known = set(tp.cells)
+        return tp._known
+
+    def lands(self, tile: Tile) -> list[np.ndarray]:
+        """Land dieser Kachel und ihrer Nachbarn: die Küste geht über Kachelgrenzen hinweg."""
+        return [t.mesh.land for k, t in self.tiles.items() if t.mesh and max(abs(k[0] - tile[0]), abs(k[1] - tile[1])) <= 1]
+
+
+class Job:
+    def __init__(self) -> None:
+        self.step, self.done, self.total, self.error, self.finished = "Vorbereiten", 0, 0, "", False
+        self.stop = threading.Event()
+        self.clock = ortho_build.Clock()
+        self.result: dict | None = None
+
+    def to_json(self) -> dict:
+        return {"step": self.step, "done": self.done, "total": self.total, "error": self.error,
+                "finished": self.finished, "result": self.result,
+                "left_s": None if self.finished else self.clock.left(self.done, self.total)}
+
+
+class Orthos:
+    """Zustand der Oberfläche: aktueller Plan, Kachelspeicher, laufende Erzeugung."""
+
+    def __init__(self, cache: Path) -> None:
+        self.cache = cache
+        self.store = TileStore(cache / "ortho_kacheln")
+        self.plan: Plan | None = None
+        self.job: Job | None = None
+        self.lock = threading.Lock()
+
+
+def _tool(st: "AppState") -> Path:
+    tool = find_dsftool(st.settings.get("dsftool") or None, st.root)
+    if tool is None:
+        raise ValueError("Für Orthos und Overlays wird DSFTool gebraucht (Einstellungen, Laminars Werkzeuge laden).")
+    return tool
+
+
+def _target(st: "AppState") -> Path | None:
+    t = str(st.settings.get("ortho_dir") or "").strip()
+    return Path(t) if t else None
+
+
+# ------------------------------------------------------------------ Route und Plan
+
+def api_import(st: "AppState", body: dict) -> dict:
+    return parse_route(str(body["name"]), str(body["text"])).to_json()
+
+
+def api_airport(st: "AppState", body: dict) -> dict:
+    """„Route“ aus einem einzigen Flughafen: Orthos im Umkreis, ohne Flugplanung."""
+    ap = st.airport(str(body["icao"]))
+    lat, lon = ap.reference_point()
+    r = Route([Waypoint(lat, lon, ap.icao, None, True)], f"Umgebung {ap.icao}")
+    return r.to_json()
+
+
+def make_plan(st: "AppState", route: Route, opt: Options, renew: set[str]) -> Plan:
+    if not route.points:
+        raise ValueError("Die Route hat keine Wegpunkte.")
+    if route.length_m() > 3_000_000:
+        raise ValueError("Die Route ist länger als 1600 NM. Bitte in Abschnitten planen.")
+    root, tool, o = st.root, _tool(st), st.orthos
+    rough = sample_route(route, opt)
+    tiles = tiles_of_route(rough, opt.corridor_m if len(route.points) > 1 else opt.airport_m)
+    packs = scenery_packs(root)
+    meshes: dict[Tile, Mesh | None] = {}
+    for t in tiles:
+        st.log(f"Gelände {tile_name(t)} aus X-Plane lesen …")
+        meshes[t] = load_mesh(tool, root, t, o.cache)
+
+    def ground(lat: float, lon: float) -> float:
+        m = meshes.get((math.floor(lat), math.floor(lon)))
+        return m.ground_ft(lat, lon) if m else 0.0
+
+    s = sample_route(route, opt, ground)
+    plan = Plan(route, opt, s)
+    for t in tiles:
+        mesh = meshes[t]
+        tp = plan.tiles[t] = TilePlan(t, "neu", mesh=mesh)
+        ex = existing_ortho(packs, t)
+        if ex is not None:
+            tp.existing = {"pack": ex.pack.name, "own": ex.own, "zl": {str(k): v for k, v in sorted(ex.zls.items())}}
+        if mesh is None:
+            tp.state = "vorhanden" if ex else "ohne_gelaende"
+            continue
+        tp.mask = LandMask(mesh)
+        if not tp.mask.land.any():
+            tp.state = "meer"
+            continue
+        tp.cells = plan_cells(t, s, tp.mask, opt.max_zl)
+        if ex is not None and tile_name(t) not in renew:
+            tp.state = "vorhanden"
+            want = max(c.zl for c in tp.cells)
+            tp.missing_zl = max(0, want - max(ex.zls)) if ex.zls else 0
+            continue
+        inside = [(c.bounds[0] + c.bounds[2]) / 2 for c in tp.cells], [(c.bounds[1] + c.bounds[3]) / 2 for c in tp.cells]
+        pts = list(zip(*inside))[::max(1, len(tp.cells) // 8)]
+        tp.source = choose(o.store, t, pts)
+        if tp.source is None:
+            tp.state = "ohne_quelle"
+            continue
+        tp.date = capture_date(tp.source, *pts[len(pts) // 2])
+        tp.tones = neighbour_tones(packs, t, tp.source, o.store)
+    st.log(f"Route geprüft: {sum(len(t.cells) for t in plan.tiles.values() if t.state == 'neu')} neue Texturen")
+    return plan
+
+
+def _profile(plan: Plan) -> list[list[float]]:
+    s, out, d = plan.samples, [], 0.0
+    ground = lambda la, lo: (m.ground_ft(la, lo) if (t := plan.tiles.get((math.floor(la), math.floor(lo)))) and (m := t.mesh) else 0)  # noqa: E731
+    for i in range(len(s.lat)):
+        if i:
+            d += distance_m((s.lon[i - 1], s.lat[i - 1]), (s.lon[i], s.lat[i]))
+        out.append([round(d / 1852, 2), round(float(s.alt_ft[i])), int(s.zl[i]), round(ground(s.lat[i], s.lon[i])),
+                    round(float(s.lat[i]), 5), round(float(s.lon[i]), 5)])
+    return out
+
+
+def api_plan(st: "AppState", body: dict) -> dict:
+    st.log_lines.clear()
+    plan = make_plan(st, Route.from_json(body["route"]), Options.from_json(body.get("options") or {}),
+                     set(body.get("renew") or []))
+    o = st.orthos
+    with o.lock:
+        o.plan = plan
+    cells = [c for t in plan.tiles.values() if t.state == "neu" for c in t.cells]
+    folder = _target(st) or st.root / "Custom Scenery"
+    return {"version": plan.version, "tiles": [t.to_json() for t in plan.tiles.values()], "total": summary(cells),
+            "profile": _profile(plan), "length_nm": round(plan.route.length_m() / 1852, 1), "folder": str(folder),
+            "free_mb": ortho_build.free_mb(folder)}
+
+
+# ------------------------------------------------------------------ Vorschau
+
+def preview_tile(o: Orthos, z: int, x: int, y: int) -> tuple[bytes, str] | None:
+    """Kartenkachel genau in der Schärfe und Farbe, die später in X-Plane liegt."""
+    plan = o.plan
+    if plan is None or not 10 <= z <= 21:
+        return None
+    if z < MIN_ZL:                          # aus der gröbsten Stufe, darunter hat der Dienst andere Farben
+        hit = _coarse_leaf(plan, z, x, y)
+        if hit is None:
+            return None
+        k = 2 ** (MIN_ZL - z)
+        im = o.store.mosaic(hit.source, MIN_ZL, x * k, y * k, k).resize((256, 256), Image.BOX)
+        tp = hit
+    else:
+        found = plan.leaf(z, x, y)
+        if found is None:
+            return None
+        tp, c = found
+        if z <= c.zl:
+            data = o.store.get(tp.source, z, x, y)
+            if data is None:
+                return None
+            im = Image.open(io.BytesIO(data)).convert("RGB")
+        else:
+            k = 2 ** (z - c.zl)
+            data = o.store.get(tp.source, c.zl, x // k, y // k)
+            if data is None:
+                return None
+            w = 256 / k
+            box = (x % k * w, y % k * w, (x % k + 1) * w, (y % k + 1) * w)
+            im = Image.open(io.BytesIO(data)).convert("RGB").resize((256, 256), Image.BILINEAR, box)
+    bounds = tile_lat(y + 1, z), tile_lon(x, z), tile_lat(y, z), tile_lon(x + 1, z)
+    im = apply_tones(im, bounds, tp.tile, tp.tones)
+    show = np.zeros((256, 256), np.uint8)
+    for t in plan.tiles.values():           # an Kachelgrenzen gehört die Küste zu zwei Rastern
+        if t.mask is not None and t.state == "neu":
+            show = np.maximum(show, _near_mask(t.mask, bounds))
+    if show.min() == 255:
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=88)
+        return buf.getvalue(), "image/jpeg"
+    if show.max() == 0:
+        return None
+    im.putalpha(Image.fromarray(show))
+    buf = io.BytesIO()
+    im.save(buf, "WEBP", quality=88)
+    return buf.getvalue(), "image/webp"
+
+
+def _coarse_leaf(plan: Plan, z: int, x: int, y: int) -> TilePlan | None:
+    for fx, fy in ((.5, .5), (.05, .05), (.95, .05), (.05, .95), (.95, .95)):
+        lat, lon = tile_lat(y + fy, z), tile_lon(x + fx, z)
+        tp = plan.tiles.get((math.floor(lat), math.floor(lon)))
+        if tp is not None and tp.state == "neu":
+            return tp
+    return None
+
+
+def _near_mask(mask: LandMask, bounds: tuple[float, float, float, float]) -> np.ndarray:
+    s, w, n, e = bounds
+    lat, lon = mask.tile
+    z = mask.size
+    im = Image.fromarray((mask.near * np.uint8(255)))
+    box = ((w - lon) * z, (lat + 1 - n) * z, (e - lon) * z, (lat + 1 - s) * z)
+    if box[2] <= 0 or box[3] <= 0 or box[0] >= z or box[1] >= z:
+        return np.zeros((256, 256), np.uint8)
+    return np.asarray(im.transform((256, 256), Image.AFFINE, ((box[2] - box[0]) / 256, 0, box[0], 0, (box[3] - box[1]) / 256, box[1]),
+                                   Image.BILINEAR))
+
+
+def preview_texture(o: Orthos, zl: int, x: int, y: int, size: int) -> bytes | None:
+    """Textur für die 3D-Vorschau, an der Küste mit derselben Ausblendung wie in X-Plane."""
+    plan, c = o.plan, Cell(zl, x, y)
+    hit = plan.leaf(zl, x + TILES // 2, y + TILES // 2) if plan else None
+    if hit is None or hit[1] != c:
+        return None
+    tp = hit[0]
+    im = cell_image(o.store, tp.source, c, tp.tile, tp.tones, min(2048, max(256, size)))
+    alpha = shore_alpha(c, plan.lands(tp.tile), im.width)
+    buf = io.BytesIO()
+    if alpha is None:
+        im.save(buf, "JPEG", quality=88)
+    else:
+        im.putalpha(Image.fromarray(ortho_tex.hide_missing(im, alpha)))
+        im.save(buf, "WEBP", quality=88)
+    return buf.getvalue()
+
+
+def api_view(st: "AppState", body: dict) -> dict:
+    """Gelände und Texturen rund um einen Punkt der Route für die 3D-Vorschau."""
+    plan = st.orthos.plan
+    if plan is None:
+        raise ValueError("Bitte zuerst die Route prüfen.")
+    lat0, lon0 = float(body["lat"]), float(body["lon"])
+    radius = min(30000.0, float(body.get("radius_m") or 14000))
+    mx, my = meters_per_degree(lat0)
+    patches = []
+    for tp in plan.tiles.values():
+        if tp.state != "neu":
+            continue
+        for c in tp.cells:
+            s, w, n, e = c.bounds
+            d = math.hypot(max(w - lon0, lon0 - e, 0) * mx, max(s - lat0, lat0 - n, 0) * my)
+            if d > radius:
+                continue
+            k = min(64, max(16, 16 * 2 ** (MAX_ZL - c.zl)))         # ein Höhenpunkt je rund 100 m
+            v = np.linspace(0, 1, k + 1)
+            lats = np.array([tile_lat(c.y + TILES * f, c.zl) for f in v])
+            lons = w + (e - w) * v
+            patches.append({"zl": c.zl, "x": c.x, "y": c.y, "n": k + 1, "dist": round(d),
+                            "px": 2048 if d < 2500 else 1024 if d < 7000 else 512,
+                            "xs": [round((v - lon0) * mx, 1) for v in lons], "zs": [round((lat0 - v) * my, 1) for v in lats],
+                            "h": _heights(plan, lats, lons)})
+    return {"patches": patches, "origin": [lon0, lat0], "version": plan.version}
+
+
+def _heights(plan: Plan, lats: np.ndarray, lons: np.ndarray) -> list[float]:
+    la, lo = np.meshgrid(lats, lons, indexing="ij")
+    out = np.zeros(la.shape)
+    for (tlat, tlon), t in plan.tiles.items():
+        if t.mesh is None:
+            continue
+        ok = (la >= tlat) & (la <= tlat + 1) & (lo >= tlon) & (lo <= tlon + 1)
+        if not ok.any():
+            continue
+        e = t.mesh.elevation
+        h, w = e.shape
+        i, j = (la[ok] - tlat) * (h - 1), (lo[ok] - tlon) * (w - 1)
+        i0, j0 = np.minimum(i.astype(int), h - 2), np.minimum(j.astype(int), w - 2)
+        fi, fj = i - i0, j - j0
+        out[ok] = (e[i0, j0] * (1 - fi) * (1 - fj) + e[i0 + 1, j0] * fi * (1 - fj) + e[i0, j0 + 1] * (1 - fi) * fj
+                   + e[i0 + 1, j0 + 1] * fi * fj)
+    return [round(float(v), 1) for v in np.maximum(out, 0).ravel()]
+
+
+# ------------------------------------------------------------------ Erzeugen
+
+def run_job(st: "AppState", job: Job, plan: Plan, overlays: bool) -> None:
+    root, tool, o, target = st.root, _tool(st), st.orthos, _target(st)
+    todo = [t for t in plan.tiles.values() if t.state == "neu" and t.cells]
+    job.total = sum(len(t.cells) for t in todo)
+    orthos, over, warnings, base = [], [], [], 0
+    failed = o.store.failed
+    for tp in todo:
+        name = tile_name(tp.tile)
+        folder = ortho_build.pack_folder(root, tp.tile, target)
+        job.step = f"Luftbilder {name}"
+        st.log(f"{name}: {len(tp.cells)} Texturen aus {tp.source.title}")
+
+        def progress(done: int, _: int, start: int = base) -> None:
+            job.done = start + done
+
+        alphas, gaps = ortho_build.build_textures(folder, tp.tile, tp.cells, tp.source, o.store, plan.lands(tp.tile),
+                                                  tp.tones, job.stop, progress)
+        base += len(tp.cells)
+        if gaps:
+            warnings.append(f"{name}: In {len(gaps)} Texturen fehlt auf Land stellenweise das Luftbild.")
+        job.step = f"Gelände {name}"
+        out = ortho_build.build_terrain(folder, tool, tp.mesh, tp.cells, tp.source, alphas)
+        st.log(f"{name}: Gelände geschrieben ({out.stat().st_size / 1e6:.0f} MB)")
+        orthos.append(folder)
+    if orthos:                              # zuerst: das Overlay prüft, ob hier Orthos eingetragen sind
+        job.step = "In X-Plane eintragen"
+        if ortho_build.register(root, [], orthos):
+            st.log("Orthos in die scenery_packs.ini eingetragen (die vorige Fassung liegt als .bak daneben)")
+    if overlays:
+        over, more = make_overlays(st, list(plan.tiles), job)
+        warnings += more
+    if o.store.failed > failed:
+        warnings.append(f"{o.store.failed - failed} Bildkacheln ließen sich nicht laden.")
+    if over and ortho_build.register(root, over, []):
+        st.log("Overlay in die scenery_packs.ini eingetragen")
+    for w in warnings:
+        st.log("WARNUNG: " + w)
+    job.result = {"orthos": [str(p) for p in orthos], "overlays": [str(p) for p in over], "warnings": warnings}
+
+
+def make_overlays(st: "AppState", tiles: list[Tile], job: Job | None = None) -> tuple[list[Path], list[str]]:
+    root, tool = st.root, _tool(st)
+    folder, warnings = None, []
+    packs = scenery_packs(root)
+    for t in tiles:
+        if job is not None:
+            if job.stop.is_set():
+                raise ortho_build.Cancelled
+            job.step = f"Overlay {tile_name(t)}"
+        if other := existing_overlay(packs, t):         # sonst stünde alles doppelt
+            st.log(f"Overlay {tile_name(t)}: „{other.name}“ deckt die Kachel schon ab.")
+            continue
+        if existing_ortho(scenery_packs(root), t) is None:
+            warnings.append(f"Overlay {tile_name(t)} ausgelassen: Ohne Orthos zeigt X-Plane Straßen, Wälder und Autogen "
+                            "dort selbst, mit Overlay stünden sie doppelt.")
+            continue
+        p = ortho_build.build_overlay(root, t, tool, st.orthos.cache, st.log, _target(st))
+        if p is None:
+            warnings.append(f"Kein Overlay für {tile_name(t)}: X-Planes Standardszenerie fehlt dort.")
+        folder = p or folder
+    return ([folder] if folder else []), warnings
+
+
+def api_build(st: "AppState", body: dict) -> dict:
+    o = st.orthos
+    with o.lock:
+        plan = o.plan
+        if plan is None or plan.version != body.get("version"):
+            raise ValueError("Der Plan ist nicht mehr aktuell. Bitte die Route noch einmal prüfen.")
+        if o.job is not None and not o.job.finished:
+            raise ValueError("Es werden bereits Orthos erzeugt.")
+        need = summary([c for t in plan.tiles.values() if t.state == "neu" for c in t.cells])["disk_mb"]
+        free = ortho_build.free_mb(_target(st) or st.root / "Custom Scenery")
+        if need * 1.05 > free:
+            raise ValueError(f"Zu wenig Speicherplatz: gebraucht werden rund {need / 1000:.1f} GB, frei sind {free / 1000:.1f} GB. "
+                             "In den Einstellungen lässt sich ein anderer Ordner für Orthos wählen.")
+        _tool(st)
+        st.log_lines.clear()
+        job = o.job = Job()
+
+    def work() -> None:
+        from .server import error_text, log_error
+        try:
+            run_job(st, job, plan, bool(body.get("overlays")))
+        except ortho_build.Cancelled:
+            job.error = "abgebrochen"
+            st.log("Abgebrochen. Fertige Texturen bleiben, beim nächsten Start geht es dort weiter.")
+        except Exception as ex:  # noqa: BLE001
+            log_error("Ortho-Erzeugung")
+            job.error = error_text(ex)
+            st.log(f"FEHLER: {job.error}")
+        finally:
+            job.finished = True
+
+    threading.Thread(target=work, daemon=True, name="orthos").start()
+    return job.to_json()
+
+
+def api_status(st: "AppState", body: dict) -> dict:
+    return st.orthos.job.to_json() if st.orthos.job else {"finished": True, "result": None, "error": ""}
+
+
+def api_cancel(st: "AppState", body: dict) -> dict:
+    if st.orthos.job:
+        st.orthos.job.stop.set()
+    return {}
+
+
+def airport_tiles(ap) -> list[Tile]:
+    pts = ap.coordinates()
+    return sorted({(math.floor(la), math.floor(lo)) for la, lo in pts})
+
+
+def overlays_for_airport(st: "AppState", ap) -> list[str]:
+    """Beim Bauen eines Airports: Overlay seiner Kachel(n), ganz ohne Route."""
+    folders, warnings = make_overlays(st, airport_tiles(ap))
+    if folders and ortho_build.register(st.root, folders, []):
+        st.log("Overlay in die scenery_packs.ini eingetragen")
+    return warnings
+
+
+ROUTES = {"/api/route/import": api_import, "/api/route/airport": api_airport, "/api/route/plan": api_plan,
+          "/api/route/view": api_view, "/api/route/build": api_build, "/api/route/status": api_status,
+          "/api/route/cancel": api_cancel}
+
+
+def get(st: "AppState", path: str, q: dict) -> tuple[bytes, str] | None:
+    """Bilder für Karte und 3D-Vorschau"""
+    try:
+        zl, x, y = (int(q[k][0]) for k in ("z", "x", "y"))
+    except (KeyError, ValueError, IndexError):
+        return None
+    if path == "/api/route/tile":
+        return preview_tile(st.orthos, zl, x, y)
+    data = preview_texture(st.orthos, zl, x, y, int((q.get("px") or ["1024"])[0]))
+    return (data, "image/webp" if data[:4] == b"RIFF" else "image/jpeg") if data else None

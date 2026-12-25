@@ -51,6 +51,7 @@
       <button data-tab="lighting">Beleuchtung</button>
       <button data-tab="layout">Rollwege</button>
       <button data-tab="import">Import</button>
+      <button data-tab="route">Route &amp; Orthos</button>
       <button data-tab="sceneries">Szenerien <span id="scn-badge" class="badge hidden"></span></button>
       <button data-tab="settings" title="Einstellungen">⚙ Einstellungen</button>
     </nav>
@@ -65,6 +66,11 @@
           <button id="base-3d" class="btn primary">In 3D vergleichen und austauschen</button>
           <button id="base-restore" class="btn hidden" title="Die vom Airportbuilder geänderten Dateien des Pakets durch die gesicherten Originale ersetzen">Paket zurücksetzen</button>
         </div>
+      </div>
+      <div id="extra-card" class="card hidden">
+        <div class="card-title">Beim Bauen zusätzlich</div>
+        <label class="check" title="Wie bei Ortho4XP: Straßen, Wälder und Autogen der X-Plane-Standardszenerie als eigenes Paket über den Orthos"><input id="opt-overlays" type="checkbox"> Overlays für die Kachel des Airports erzeugen</label>
+        <button id="btn-airport-ortho" class="btn">Orthos rund um den Airport …</button>
       </div>
       <div class="row">
         <select id="draw-category" title="Typ für neue Gebäude"></select>
@@ -219,6 +225,55 @@
         Bitte nur Szenerien verwenden, die du selbst nutzen darfst.</div>
     </section>
 
+    <section id="tab-route" class="tab">
+      <div class="card">
+        <div class="card-title"><span id="rt-title">Flugroute</span><span id="rt-length" class="pill hidden"></span></div>
+        <div id="rt-info" class="muted small">Unterstützt werden Pläne aus X-Plane (.fms), Little Navmap (.lnmpln), GPX, KML und MSFS (.pln).</div>
+        <div class="row wrap">
+          <button id="rt-open" class="btn primary grow">Route öffnen …</button>
+          <button id="rt-draw" class="btn" title="Wegpunkte auf der Karte anklicken, Doppelklick beendet">Einzeichnen</button>
+          <input id="rt-file" type="file" accept=".fms,.lnmpln,.gpx,.kml,.pln" class="hidden">
+        </div>
+        <div id="rt-options" class="hidden">
+          <div class="rt-rules" role="group" aria-label="Flugregeln">
+            <button type="button" class="btn" data-rules="vfr">VFR</button><button type="button" class="btn" data-rules="ifr">IFR</button>
+          </div>
+          <div id="rt-rules-note" class="muted small"></div>
+          <div class="grid2">
+            <label>Reiseflughöhe (ft) <input id="rt-alt" type="number" min="500" max="60000" step="500" value="5000"></label>
+            <label title="So weit links und rechts der Route gilt die volle Detailstufe. Mit jeder Verdopplung des Abstands sinkt sie um eins.">Breite je Seite (km) <input id="rt-width" type="number" min="0.5" max="15" step="0.5" value="3"></label>
+          </div>
+          <button id="rt-plan" class="btn primary wide">Route prüfen</button>
+        </div>
+      </div>
+      <div id="rt-result" class="hidden">
+        <div class="card">
+          <div class="card-title">Höhe und Detailstufe</div>
+          <svg id="rt-profile" class="rt-profile" preserveAspectRatio="none"></svg>
+          <div id="rt-legend" class="rt-legend"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Kacheln entlang der Route</div>
+          <ul id="rt-tiles" class="rt-tiles"></ul>
+        </div>
+        <div class="card">
+          <div class="card-title">Vorschau</div>
+          <label class="check"><input id="rt-show-img" type="checkbox" checked> Neue Luftbilder auf der Karte</label>
+          <label class="check"><input id="rt-show-grid" type="checkbox" checked> Texturen mit Detailstufe</label>
+          <button id="rt-3d" class="btn primary wide">Route in 3D ansehen</button>
+        </div>
+        <div class="card">
+          <div class="card-title">Erzeugen</div>
+          <div id="rt-size" class="small"></div>
+          <label class="check"><input id="rt-overlays" type="checkbox" checked> Overlays mit erzeugen (Straßen, Wälder, Autogen)</label>
+          <button id="rt-build" class="btn accent wide">Orthos erzeugen und in X-Plane einbinden</button>
+          <div id="rt-progress" class="hidden"><div class="ab-bar"><div></div></div>
+            <div class="row"><span id="rt-step" class="muted small grow"></span><button id="rt-cancel" class="btn tiny">Abbrechen</button></div></div>
+          <div id="rt-note" class="small"></div>
+        </div>
+      </div>
+    </section>
+
     <section id="tab-sceneries" class="tab">
       <p class="muted small">Beim Öffnen eines Airports wird nach fertigen X-Plane-Szenerien gesucht.
         Angezeigt werden nur Funde, die besser wären als das, was für diesen Airport schon installiert ist.
@@ -246,6 +301,9 @@
         <label for="set-library">Ordner der eigenen Bibliothek (leer = Standardordner)</label>
         <div class="turn"><input id="set-library" type="text" spellcheck="false">
           <button type="button" class="btn browse hidden" data-for="set-library">Durchsuchen …</button></div>
+        <label for="set-ortho">Ordner für neue Orthos und Overlays (leer = Custom Scenery)</label>
+        <div class="turn"><input id="set-ortho" type="text" spellcheck="false">
+          <button type="button" class="btn browse hidden" data-for="set-ortho">Durchsuchen …</button></div>
         <div id="tools-status" class="muted small"></div>
         <label>Suchrand um den Airport (m) <input id="set-margin" type="number" min="0" max="3000" step="50"></label>
         <label class="check"><input id="set-nrw" type="checkbox"> Amtliche Gebäudedaten NRW (LoD2) nutzen</label>
@@ -262,7 +320,8 @@
       </div>
       <div class="card muted small">
         Gebäudedaten: Geobasis NRW (dl-de/zero-2-0), © OpenStreetMap-Mitwirkende (ODbL).
-        Luftbilder: deine lokalen Ortho4XP-Kacheln. Kartengrundlage online: © OpenStreetMap.
+        Luftbilder: deine lokalen Ortho4XP-Kacheln. Neue Orthos: PNOA CC-BY 4.0 scne.es (Spanien), basemap.at (CC BY 4.0),
+        © swisstopo, Beeldmateriaal.nl (CC BY 4.0), © IGN BD ORTHO (Licence Ouverte 2.0). Kartengrundlage online: © OpenStreetMap.
         Luftfahrtkarten: © open flightmaps, openAIP (CC BY-NC). Nicht für die echte Navigation.
         Flughafen-Steckbriefe: aus der apt.dat deiner X-Plane-Installation.
       </div>
@@ -456,6 +515,17 @@
   </div>
 </div>
 
+<div id="rt-root" class="viewer rt-view hidden">
+  <div class="viewer-bar">
+    <strong>Route in 3D</strong>
+    <button id="rt-play" class="btn tiny primary">Abfliegen</button>
+    <input id="rt-pos" type="range" min="0" max="1000" value="0" aria-label="Position auf der Route">
+    <span id="rt-where" class="small"></span>
+    <button id="rt-close" class="btn tiny">Schließen</button>
+  </div>
+  <div id="rt-canvas" class="viewer-canvas"><div id="rt-status" class="viewer-status muted small"></div><div id="rt-credit" class="rt-credit small"></div></div>
+</div>
+
 <div id="busy" class="busy hidden"><div class="spinner"></div><div id="busy-text">Bitte warten …</div></div>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
@@ -466,6 +536,8 @@
 <script src="/static/texedit.js"></script>
 <script src="/static/replace.js"></script>
 <script src="/static/xpimport.js"></script>
+<script src="/static/route.js"></script>
+<script type="module" src="/static/route3d.js"></script>
 <script type="module" src="/static/viewer.js"></script>
 <script type="module" src="/static/fotobau.js"></script>
 <script type="module" src="/static/autobau.js"></script>

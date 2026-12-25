@@ -220,6 +220,7 @@ function drawBaseSources() {
   }).join("");
   $("#base-fill").checked = S.project.base.fill_gaps ?? S.project.base.kind !== "custom";
   $("#base-card").classList.remove("hidden");
+  $("#extra-card").classList.remove("hidden");
 }
 function baseSummary(i) {
   if (!i || i.kind === "none") return "";
@@ -1075,7 +1076,7 @@ $("#btn-save").addEventListener("click", async () => {
 $("#btn-build").addEventListener("click", async () => {
   if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
   stopEditing();
-  const r = await withBusy("Szenerie wird gebaut …", () => api("/api/build", { project: S.project }));
+  const r = await withBusy("Szenerie wird gebaut …", () => api("/api/build", { project: S.project, overlays: $("#opt-overlays").checked }));
   if (!r) return;
   setDirty(false);
   loadAirports();                        // Markierung „Custom Scenery“ auffrischen
@@ -1164,6 +1165,7 @@ function fillSettings() {
   $("#set-library").value = s.library_dir || "";
   $("#set-library").placeholder = S.libraryDefault || "";
   $("#set-openaip").value = s.openaip_key || "";
+  $("#set-ortho").value = s.ortho_dir || "";
   $("#set-margin").value = s.margin_m ?? 400;
   $("#set-nrw").checked = s.use_nrw ?? true;
   $("#set-inside").checked = s.only_inside_aerodrome ?? true;
@@ -1175,7 +1177,7 @@ $("#btn-settings").addEventListener("click", async () => {
     xplane_root: $("#set-root").value.trim(), dsftool: $("#set-dsftool").value.trim(),
     margin_m: Number($("#set-margin").value) || 400, use_nrw: $("#set-nrw").checked,
     only_inside_aerodrome: $("#set-inside").checked, exclude_autogen: $("#set-excl").checked,
-    check_updates: $("#set-updates").checked, openaip_key: $("#set-openaip").value.trim(),
+    check_updates: $("#set-updates").checked, openaip_key: $("#set-openaip").value.trim(), ortho_dir: $("#set-ortho").value.trim(),
   });
   const moved = S.settings.xplane_root !== d.settings.xplane_root;
   S.settings = d.settings;

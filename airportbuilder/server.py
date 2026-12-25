@@ -31,6 +31,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
+from . import ortho_api
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -67,6 +68,7 @@ class AppState:
         self.textures = TextureStore(self.cache_dir)
         self.meshes = MeshStore(self.cache_dir, self.textures)
         self.photos = PhotoStore(self.cache_dir / "fotos")
+        self.orthos = ortho_api.Orthos(self.cache_dir)
         self.auto = None                     # laufende Erzeugung aus Fotos (auto_api.Job)
 
     def names(self) -> dict[str, str]:
@@ -148,7 +150,7 @@ def api_state(st: AppState, _: dict) -> dict:
 
 def api_settings(st: AppState, body: dict) -> dict:
     for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
-              "check_updates", "openaip_key"):
+              "check_updates", "openaip_key", "ortho_dir"):
         if k in body:
             st.settings[k] = body[k]
     save_settings(st.settings)
@@ -501,6 +503,8 @@ def api_build(st: AppState, body: dict) -> dict:
     res = build_project(project, st.root, dsftool=Path(dsftool) if dsftool else None,
                         exclude_autogen=bool(st.settings.get("exclude_autogen", True)),
                         airport=st.airport(project.icao), log=st.log)
+    if body.get("overlays"):
+        res.warnings += ortho_api.overlays_for_airport(st, st.airport(project.icao))
     return {"output_dir": str(res.output_dir), "compiled": res.compiled, "warnings": res.warnings,
             "buildings": len(res.buildings), "log": st.log_lines}
 
@@ -589,7 +593,7 @@ POST_ROUTES = {
     "/api/import_replace": api_import_replace, "/api/libmap": api_libmap, "/api/libobjects": api_libobjects,
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
-    **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES,
+    **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES, **ortho_api.ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
@@ -650,6 +654,11 @@ def make_handler(st: AppState):
                         return self._send(404, b"unknown", "text/plain")
                     jpg = dds_to_jpeg(st.ortho[key], st.cache_dir)
                     return self._send(200, jpg.read_bytes(), "image/jpeg", cache=True)
+                if path in ("/api/route/tile", "/api/route/texture"):
+                    hit = ortho_api.get(st, path, q)
+                    if hit is None:
+                        return self._send(404, b"kein Bild", "text/plain")
+                    return self._send(200, hit[0], hit[1], cache=True)
                 if path == "/api/mesh":
                     ref = (q.get("ref") or [""])[0]
                     d = st.meshes.obj_json(ref, st.library())
