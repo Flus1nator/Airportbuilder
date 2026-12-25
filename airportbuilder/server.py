@@ -56,6 +56,7 @@ class AppState:
         self.pick_folder = None              # Ordnerauswahl des eigenen Fensters (app.py)
         self.quit_event = threading.Event()  # "Beenden" im Browser-Modus
         self.settings = load_settings()
+        from .settings import broken_file      # erst nach dem Laden lesen
         if not self.settings.get("xplane_root"):
             roots = detect_xplane_roots()
             if roots:
@@ -75,6 +76,9 @@ class AppState:
         self.landmark_choices: dict[str, dict] = {}   # zuletzt gefundene OSM-Gebäude (landmarks_api)
         self.task = None                     # laufender Import oder Rückbau (changes_api.Task)
         self.auto = None                     # laufende Erzeugung aus Fotos (auto_api.Job)
+        if broken_file:
+            self.log(f"Die Einstellungen waren beschädigt. Es gelten wieder die Vorgaben; "
+                     f"die alte Datei liegt unter {broken_file}.")
 
     def names(self) -> dict[str, str]:
         return objmap.load_name_index(self.cache_dir / "msfs_names.json")
@@ -202,6 +206,9 @@ def api_settings(st: AppState, body: dict) -> dict:
               "ortho_sources", "ortho_source", "photo_sources"):
         if k in body:
             new[k] = body[k]
+    root = body.get("xplane_root")
+    if root and not is_xplane_root(root):
+        raise ValueError("Das ist kein X-Plane-12-Ordner. Der bisherige Ordner bleibt eingestellt.")
     changes.check_folders(new)
     st.settings.update(new)
     save_settings(st.settings)
@@ -216,13 +223,17 @@ def api_open(st: AppState, body: dict) -> dict:
     save_settings(st.settings)
     ap = st.airport(icao)
     st.log(f"{ap.icao} {ap.name} geladen")
-    project = None if body.get("reload_buildings") else load_project(icao)
+    def broken(path: Path) -> None:
+        st.log(f"Die gespeicherte Bearbeitung von {icao} war beschädigt. Der Flughafen wird neu geladen; "
+               f"die alte Datei liegt unter {path}.")
+
+    project = None if body.get("reload_buildings") else load_project(icao, on_broken=broken)
     if project is None:
         blds, sources = collect_buildings(
             ap, st.cache_dir, float(st.settings.get("margin_m", 400)),
             bool(st.settings.get("only_inside_aerodrome", True)), bool(st.settings.get("use_nrw", True)),
             log=st.log)
-        old = load_project(icao)
+        old = load_project(icao, on_broken=broken)
         project = Project(icao=icao, buildings=blds, sources=sources,
                           layout_edits=old.layout_edits if old else {"runways": {}, "points": [], "added": []},
                           base=old.base if old else {})

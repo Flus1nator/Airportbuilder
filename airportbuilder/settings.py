@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
+
+from . import safefile
+
+# Beiseitegelegte defekte Einstellungsdatei. Nur der erste Aufruf von load_settings() sieht sie,
+# deshalb hier gemerkt; AppState meldet sie im Protokoll.
+broken_file: Path | None = None
 
 
 def settings_path() -> Path:
@@ -13,17 +18,17 @@ def settings_path() -> Path:
 
 
 def load_settings() -> dict:
-    p = settings_path()
+    global broken_file
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data, broken = safefile.read_json(settings_path())
+    except OSError:
         return {}
+    broken_file = broken or broken_file
+    return data or {}
 
 
 def save_settings(data: dict) -> None:
-    p = settings_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    safefile.write_json(settings_path(), data, indent=2)
 
 
 def is_xplane_root(path: os.PathLike | str) -> bool:

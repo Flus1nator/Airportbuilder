@@ -9,14 +9,17 @@ Der Ordner "tools" (DSFTool) und fremde Dateien im Programmordner bleiben erhalt
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -64,10 +67,29 @@ def _asset(release: dict) -> dict | None:
     return next((a for a in release.get("assets") or [] if want and a.get("name", "").endswith(want)), None)
 
 
+class HttpStatusError(urllib.error.HTTPError, ValueError):
+    """HTTP-Fehler mit deutschem Text. Bleibt ein HTTPError (selfcheck wertet den Status aus)."""
+
+    def __str__(self) -> str:
+        return f"GitHub hat mit dem HTTP-Status {self.code} geantwortet. Bitte später noch einmal versuchen."
+
+
 def check(url: str = API) -> dict:
     """Neueste veröffentlichte Version abfragen und mit der eigenen vergleichen."""
-    with _open(url) as r:
-        rel = json.loads(r.read().decode("utf-8"))
+    try:
+        with _open(url) as r:
+            data = r.read()
+    except urllib.error.HTTPError as ex:
+        raise HttpStatusError(ex.url, ex.code, ex.msg, ex.hdrs, ex.fp) from ex
+    except (OSError, http.client.HTTPException) as ex:      # URLError und Zeitüberschreitung sind OSError
+        if isinstance(getattr(ex, "reason", ex), ssl.SSLCertVerificationError):
+            raise ValueError("Sichere Verbindung zu GitHub nicht möglich: Das Zertifikat wurde abgelehnt. "
+                             "Bitte Datum, Uhrzeit und Virenscanner prüfen.") from ex
+        raise ValueError("Keine Internetverbindung. GitHub ist nicht erreichbar.") from ex
+    try:
+        rel = json.loads(data.decode("utf-8"))
+    except ValueError as ex:
+        raise ValueError("GitHub hat eine unverständliche Antwort geschickt. Bitte später noch einmal versuchen.") from ex
     latest = str(rel.get("tag_name") or "").lstrip("v")
     asset = _asset(rel)
     newer = version_tuple(latest) > version_tuple(__version__)
