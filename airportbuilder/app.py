@@ -6,7 +6,7 @@ import os
 import threading
 import webbrowser
 
-from . import __version__, instance
+from . import __version__, instance, server
 from .server import AppState, start_server
 from .settings import load_settings, settings_path
 
@@ -29,6 +29,22 @@ def _window(url: str, st: AppState) -> bool:
             return (res if isinstance(res, str) else res[0]) if res else ""
 
         st.pick_folder = pick_folder
+
+        def closing():
+            """Fenster schließen: Läuft ein Auftrag oder ist etwas ungespeichert, fragt erst die Seite (False = bleibt offen)."""
+            if st.quit_event.is_set() or not (server.busy_reason(st) or st.unsaved):
+                return None
+
+            def ask_page() -> None:
+                try:
+                    win.evaluate_js("setTimeout(quitApp)")
+                except Exception:  # noqa: BLE001 – ohne Seite bleibt sonst kein Weg hinaus
+                    st.quit_event.set()
+
+            threading.Thread(target=ask_page, daemon=True).start()     # nicht im Fenster-Thread, das hinge
+            return False
+
+        win.events.closing += closing
 
         def close_on_quit() -> None:            # z. B. nach dem Laden eines Updates
             st.quit_event.wait()
@@ -58,13 +74,15 @@ def _start(wait: float):
         return None
     srv, st, url = start_server(port)
     instance.remember(st.boot)
+    st.moved = moved
     if moved:
         st.log(f"Port {instance.ports(settings)[0]} ist von einem anderen Programm belegt. Für diesen Start gilt Port {port}.")
     return srv, st, url
 
 
-def run_app(wait: float = 0) -> None:
-    """wait: Sekunden, die nach Neustart oder Update auf den eigenen Port gewartet wird."""
+def run_app(wait: float = 0, reopen: bool = True) -> None:
+    """wait: Sekunden, die nach Neustart oder Update auf den eigenen Port gewartet wird.
+    reopen: im Browser-Modus die Oberfläche öffnen. Nach „Neu starten“ nicht, die offene Seite lädt sich selbst neu."""
     started = _start(wait)
     if started is None:
         return
@@ -74,7 +92,8 @@ def run_app(wait: float = 0) -> None:
             st.browser_mode = True
             print(f"Airportbuilder läuft im Browser: {url}", flush=True)
             print("Beenden: Knopf „Beenden“ oben rechts oder Strg+C.", flush=True)
-            webbrowser.open(url)
+            if reopen or st.moved:            # auf einem Ausweichport findet die alte Seite das Programm nicht
+                webbrowser.open(url)
             try:
                 st.quit_event.wait()
             except KeyboardInterrupt:

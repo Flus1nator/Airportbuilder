@@ -8,4 +8,7 @@ WISHES: list[tuple[str, str]] = [
     ("F7 Falscher X-Plane-Ordner", "test_messages.py::test_wrong_folder_is_refused_with_a_message"),
     ("F8 Rohe Meldungen", "test_messages.py::test_messages_without_server_and_without_network"),
     ("F9 Anzeige", "test_messages.py::test_building_height_is_readable"),
+    ("W6 Knopf „Neu starten“", "test_restart.py::test_restart_button_sits_left_of_changes"),
+    ("W7 Liste leeren", "test_landmarks_list.py::test_clear_the_list"),
+    ("F3 Beenden bricht Arbeit ab", "test_restart.py::test_no_way_out_cuts_off_a_job"),
 ]

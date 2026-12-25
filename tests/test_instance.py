@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 
@@ -295,3 +296,44 @@ def test_page_may_open_many_connections_at_once(own_port):
             s.close()
         srv.server_close()
     assert len(waiting) == 60
+
+
+# ------------------------------------------------------------------ Neustart
+
+def test_restart_command_names_the_old_process(monkeypatch):
+    assert instance.restart_command() == [sys.executable, "-m", "airportbuilder", "--after", str(os.getpid())]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert instance.restart_command() == [sys.executable, "--after", str(os.getpid())]
+
+
+def test_after_waits_for_the_old_process_and_opens_no_tab(monkeypatch):
+    steps = []
+    monkeypatch.setattr(update, "wait_for_exit", lambda pid, timeout=60: steps.append(("wartet", pid)) or True)
+    monkeypatch.setattr(app, "run_app", lambda wait=0, reopen=True: steps.append(("start", wait, reopen)))
+    assert cli.main(["--after", "4711"]) == 0
+    assert steps == [("wartet", 4711), ("start", 10, False)]
+
+
+@pytest.mark.parametrize("reopen,moved,tabs", [(True, False, 1), (False, False, 0), (False, True, 1)])
+def test_tab_is_opened_only_when_needed(own_port, busy, start, opened, monkeypatch, reopen, moved, tabs):
+    """Nach einem Neustart lädt sich die offene Seite selbst neu, außer die Adresse hat sich geändert."""
+    def started(port):
+        srv, st, url = start(port)
+        st.quit_event.set()
+        return srv, st, url
+
+    monkeypatch.setattr(app, "start_server", started)
+    monkeypatch.setattr(app, "_window", lambda url, st: False)
+    if moved:
+        busy(own_port)
+    app.run_app(wait=0.2, reopen=reopen)
+    assert len(opened) == tabs
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Zombie-Prozesse gibt es nur unter Linux")
+def test_ended_but_not_collected_process_counts_as_gone():
+    p = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        assert update.wait_for_exit(p.pid, 10)
+    finally:
+        p.wait()

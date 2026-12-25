@@ -360,16 +360,19 @@ def api_use(st: AppState, body: dict) -> dict:
 
 
 def api_drop(st: AppState, body: dict) -> dict:
-    """Erzeugte Landmarke verwerfen, samt gemerktem Modell. Einträge der Bibliothek bleiben."""
-    ident, state = str(body["id"]), landmarks.load_state()
-    state["made"].pop(ident, None)
-    it = landmarks.own_model(ident, state)
-    if it and it.get("draft"):
-        used = any(x.get("item") == it["id"] for c in changes.all_changes() for x in c.get("landmarks") or [])
-        if not used:
+    """Erzeugte Landmarken verwerfen ({id} oder {ids}), samt gemerkten Modellen. Einträge der Bibliothek bleiben."""
+    state = landmarks.load_state()
+    used = {x.get("item") for c in changes.all_changes() for x in c.get("landmarks") or []}
+    deleted = False
+    for ident in dict.fromkeys(str(i) for i in (body["ids"] if "ids" in body else [body["id"]])):
+        state["made"].pop(ident, None)
+        it = landmarks.own_model(ident, state)
+        if it and it.get("draft") and it["id"] not in used:
             userlib.delete(it["id"])
-            userlib.register(st.library())
             state["models"].pop(ident, None)
+            deleted = True
+    if deleted:
+        userlib.register(st.library())
     landmarks.save_state(state)
     return api_list(st, {})
 

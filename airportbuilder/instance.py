@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import socket
@@ -50,6 +51,17 @@ def token() -> str:
 def remember(boot: str) -> None:
     """Kennung des laufenden Programms merken. Daran erkennt ein zweiter Start das eigene Programm."""
     _save({**_session(), "token": token(), "boot": boot})
+
+
+def restart_command() -> list[str]:
+    """Aufruf des Programms, das beim Neustart das laufende ablöst (es wartet, bis dieses beendet ist)."""
+    own = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "airportbuilder"]
+    return [*own, "--after", str(os.getpid())]
+
+
+def restart_folder() -> Path:
+    """Arbeitsordner dafür: beim Programm bzw. dort, wo „python -m airportbuilder“ das Paket findet."""
+    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 
 
 def exclusive(sock: socket.socket) -> None:

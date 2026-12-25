@@ -69,6 +69,7 @@ async function withBusy(text, fn) {
 }
 function setDirty(v = true) {
   S.dirty = v;
+  setTimeout(reportUnsaved);
   if (v) scheduleXpPreview();
   $("#dirty").textContent = v ? "● ungespeichert" : "";
   $("#btn-save").classList.toggle("hidden", !v);
@@ -1375,11 +1376,82 @@ $("#btn-settings").addEventListener("click", async () => {
   $("#set-status").textContent = d.xplane_ok ? "✓ X-Plane-Ordner gefunden, gespeichert." : "✗ Im angegebenen Ordner wurde kein X-Plane 12 gefunden.";
 });
 
-$("#btn-quit").addEventListener("click", async () => {
-  if (S.dirty && !confirm("Ungespeicherte Änderungen verwerfen und beenden?")) return;
-  await api("/api/quit", {}).catch(() => {});
-  document.body.insertAdjacentHTML("beforeend", '<div style="position:fixed;inset:0;z-index:99999;background:#0f1115;color:#ccc;padding:40px;font:16px sans-serif">Airportbuilder wurde beendet. Dieser Tab kann geschlossen werden.</div>');
+// ------------------------------------------------------------------ Neu starten, Beenden, Update: eine Rückfrage
+const LEAVE = {
+  restart: { title: "Neu starten?", job: "Ein Neustart bricht den Auftrag ab.", word: "neu starten" },
+  quit: { title: "Beenden?", job: "Beenden bricht den Auftrag ab.", word: "beenden" },
+  update: { title: "Aktualisieren?", job: "Das Update bricht den Auftrag ab.", word: "aktualisieren" },
+};
+const builderDirty = () => !!window.AB_photo?.state.dirty;
+const farewell = (text) => document.body.insertAdjacentHTML("beforeend", `<div class="farewell">${esc(text)}</div>`);
+let leaving = false;
+// Fragt, wenn ein Auftrag läuft oder etwas ungespeichert ist, und führt dann send(force) aus.
+// send liefert { busy } (inzwischen läuft doch etwas: neu fragen) oder { done }. Ergebnis: true, wenn es losgeht.
+async function leaveApp(verb, send, intro = "") {
+  if (leaving || $("#ask").open) return false;
+  leaving = true;
+  try {
+    for (;;) {
+      const job = await api("/api/busy", {}).catch((e) => { if (verb === "quit") return {}; throw e; });
+      const unsaved = [S.dirty && S.project ? `Der Flughafen ${S.project.icao} hat ungespeicherte Änderungen.` : "",
+        builderDirty() ? "Das Gebäude im Baukasten ist nicht gespeichert." : ""].filter(Boolean);
+      const L = LEAVE[verb];
+      const lines = [intro, ...(job.busy ? [job.busy, L.job, job.keeps ? "Fertige Texturen bleiben erhalten." : ""] : []), ...unsaved].filter(Boolean);
+      if (lines.length) {
+        const buttons = [["", "Abbrechen"]];
+        if (unsaved.length) {
+          buttons.push(["go", `Verwerfen und ${L.word}`, "danger"]);
+          // Ein Gebäude speichert man im Baukasten selbst, dort fehlt sonst zum Beispiel noch der Name
+          if (!builderDirty()) buttons.push(["save", `Speichern und ${L.word}`, "primary"]);
+        } else buttons.push(job.busy ? ["go", `Trotzdem ${L.word}`, "danger"] : ["go", "Installieren", "primary"]);
+        const answer = await ask(L.title, lines.map((t) => `<p>${esc(t)}</p>`).join(""), buttons);
+        if (!answer) return false;
+        if (answer === "save") { await api("/api/save", { project: S.project }); setDirty(false); }
+      }
+      const r = await send(!!job.busy);
+      if (r.busy) continue;
+      if (r.done) { setDirty(false); if (window.AB_photo) window.AB_photo.state.dirty = false; }   // sonst fragt der Browser beim Neuladen noch einmal
+      return r.done;
+    }
+  } catch (e) {
+    logLine("FEHLER: " + e.message); $("#log").classList.remove("hidden");
+    return false;
+  } finally { leaving = false; }
+}
+const quitApp = () => leaveApp("quit", async (force) => {
+  const r = await api("/api/quit", { force }).catch(() => ({}));       // schon beendet ist auch beendet
+  if (r.busy) return r;
+  farewell("Airportbuilder wurde beendet. Dieser Tab kann geschlossen werden.");
+  return { done: true };
 });
+// Im Browser auf das neue Programm warten (gleiche Adresse, neue Kennung) und die Seite neu laden
+async function awaitRestart(boot) {
+  for (let i = 0; i < 240; i++) {
+    await new Promise((ok) => { setTimeout(ok, 500); });
+    try {
+      if ((await (await fetch("/api/ping", { cache: "no-store" })).json()).boot !== boot) return location.reload();
+    } catch (_) { /* noch nicht da */ }
+  }
+  $(".farewell").textContent = "Der Neustart ist nicht zurückgekommen. Bitte den Airportbuilder neu starten.";
+}
+$("#btn-quit").addEventListener("click", quitApp);
+$("#btn-restart").addEventListener("click", () => leaveApp("restart", async (force) => {
+  const { boot } = await api("/api/ping");
+  const r = await api("/api/restart", { force });
+  if (r.busy) return r;
+  farewell("Airportbuilder startet neu …");
+  if (S.browserMode) awaitRestart(boot);
+  return { done: true };
+}));
+// Das eigene Fenster fragt vor dem Schließen nur nach, wenn die Seite Ungespeichertes gemeldet hat
+let reported = false;
+function reportUnsaved() {
+  const now = !!(S.dirty || builderDirty());
+  if (now === reported) return;
+  reported = now;
+  api("/api/unsaved", { dirty: now }).catch(() => { reported = !now; });
+}
+setInterval(reportUnsaved, 700);
 
 // ------------------------------------------------------------------ DSFTool und DDSTool
 function showTools(t) {
@@ -1420,16 +1492,16 @@ async function checkUpdate(manual) {
 $("#btn-update-check").addEventListener("click", () => checkUpdate(true));
 $("#update-later").addEventListener("click", () => $("#update-bar").classList.add("hidden"));
 $("#update-notes").addEventListener("click", () => alert(`Neu in ${S.update.latest}\n\n${S.update.notes || "Keine Angaben."}`));
-$("#update-install").addEventListener("click", async () => {
+$("#update-install").addEventListener("click", () => {
   const u = S.update;
   if (!u.can_install) return openExternal(u.page);
-  if (!confirm(`Version ${u.latest} laden und installieren? Airportbuilder startet danach neu.`
-    + (S.dirty ? " Das offene Projekt wird vorher gespeichert." : ""))) return;
-  const r = await withBusy(`Version ${u.latest} wird geladen …`, async () => {
-    if (S.project && S.dirty) { await api("/api/save", { project: S.project }); setDirty(false); }
-    return api("/api/update_install", {});
-  });
-  if (r) document.body.insertAdjacentHTML("beforeend", `<div class="farewell">Version ${esc(r.version)} wird eingespielt. Airportbuilder startet gleich neu, dieses Fenster kann geschlossen werden.</div>`);
+  return leaveApp("update", async (force) => {
+    const r = await withBusy(`Version ${u.latest} wird geladen …`, () => api("/api/update_install", { force }));
+    if (!r) return { done: false };                 // die Meldung zeigt withBusy
+    if (r.busy) return r;
+    farewell(`Version ${r.version} wird eingespielt. Airportbuilder startet gleich neu, dieses Fenster kann geschlossen werden.`);
+    return { done: true };
+  }, `Version ${u.latest} laden und installieren? Airportbuilder startet danach neu.`);
 });
 
 (async function init() {
@@ -1438,6 +1510,7 @@ $("#update-install").addEventListener("click", async () => {
   $$(".browse").forEach((x) => x.classList.toggle("hidden", !st.can_pick_folder));
   S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings; S.orthoSources = st.ortho_sources;
   $("#version").textContent = "v" + st.version;
+  S.browserMode = st.browser_mode;
   $("#btn-quit").classList.toggle("hidden", !st.browser_mode);
   const catOpts = Object.entries(st.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
   $("#be-category").innerHTML = catOpts;
