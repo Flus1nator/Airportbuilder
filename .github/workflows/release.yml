@@ -115,6 +115,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install Pillow certifi numpy "opencv-python-headless>=5.0,<6" pytest pyinstaller
           python -m pytest -q tests
+      - name: Bildanbieter von GitHub laden (nur Hinweis, ein Ausfall hält das Release nicht auf)
+        continue-on-error: true
+        run: python -c "from airportbuilder import ortho4xp_import as o; s, p = o.from_github(); print(s, [e['key'] for e in p])"
       - name: Programm bauen
         # Unter Linux öffnet sich die Oberfläche im Standardbrowser (kein pywebview nötig).
         run: |

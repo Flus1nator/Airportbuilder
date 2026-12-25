@@ -60,16 +60,24 @@ def test_other_files_are_refused(text):
         read(text)
 
 
-def test_settings_keep_providers(tmp_path, monkeypatch):
+@pytest.fixture
+def st(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "save_settings", lambda d: None)
-    st = SimpleNamespace(settings={})
-    server.api_settings(st, {"provider_file": file(LIST)})
-    d = server.api_settings(st, {"margin_m": 300})                                      # Datei wird nur einmal gebraucht
-    assert [s["key"] for s in d["ortho_sources"] if s["extern"]] == ["QUAD", "TILES", "WMS"]
+    monkeypatch.setattr(server, "settings_path", lambda: tmp_path / "cfg" / "settings.json")
+    return SimpleNamespace(settings={})
+
+
+def extern(d):
+    return [s["key"] for s in d["ortho_sources"] if s["extern"]]
+
+
+def test_settings_keep_providers(st):
+    server.api_providers(st, {"file": file(LIST)})
+    assert extern(server.api_settings(st, {"margin_m": 300})) == ["QUAD", "TILES", "WMS"]   # Datei wird nur einmal gebraucht
     with pytest.raises(ValueError):
-        server.api_settings(st, {"provider_file": "{}"})
+        server.api_providers(st, {"file": "{}"})
     assert st.settings["ortho_providers"] == LIST
-    server.api_settings(st, {"provider_file": ""})
+    server.api_providers(st, {"remove": True})
     assert not external(st.settings)
 
 
@@ -140,13 +148,10 @@ def o4xp(tmp_path):
     return tmp_path / "O4"
 
 
-def test_file_is_made_from_ortho4xp(o4xp, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "save_settings", lambda d: None)
-    monkeypatch.setattr(server, "settings_path", lambda: tmp_path / "cfg" / "settings.json")
-    st = SimpleNamespace(settings={})
+def test_file_is_made_from_ortho4xp(o4xp, tmp_path, st):
     with pytest.raises(ValueError, match="Providers"):
-        server.api_settings(st, {"ortho4xp_import": str(tmp_path)})
-    server.api_settings(st, {"ortho4xp_import": str(o4xp)})
+        server.api_providers(st, {"dir": str(tmp_path)})
+    server.api_providers(st, {"dir": str(o4xp)})
     shutil.rmtree(o4xp)                                                                 # ab jetzt ohne Ortho4XP
     ext = {s.key: s for s in external(st.settings)}
     assert list(ext) == ["BING", "ESRI", "GOOGLE", "OXPLC"]
@@ -158,10 +163,75 @@ def test_file_is_made_from_ortho4xp(o4xp, tmp_path, monkeypatch):
     assert read(made.read_text(encoding="utf-8")) == st.settings["ortho_providers"]     # auf einem anderen Rechner ladbar
 
 
-def test_folder_is_found_from_scenery_packs(o4xp, tmp_path):
-    root = tmp_path / "xp"
-    (root / "Custom Scenery").mkdir(parents=True)
-    (root / "Custom Scenery" / "scenery_packs.ini").write_text(
-        f"I\n1000 Version\nSCENERY\n\nSCENERY_PACK {o4xp / 'Tiles ZL18' / 'zOrtho4XP_+50+007'}/\n")
-    assert ortho4xp_import.detect(root) == str(o4xp / "Ortho4XP")
-    assert ortho4xp_import.detect(None) == ""
+@pytest.fixture
+def github(o4xp, monkeypatch):
+    """Antworten von GitHub: Dateiliste und einzelne Dateien aus dem Beispielordner."""
+    base = o4xp / "Ortho4XP"
+    hub = SimpleNamespace(stamp="a1", calls=[], fail=None)
+
+    def answer(req, timeout):
+        hub.calls.append(req.full_url)
+        if hub.fail:
+            raise hub.fail
+        if req.full_url == ortho4xp_import.API:
+            files = [{"path": p.relative_to(base).as_posix(), "type": "blob", "sha": "x"} for p in base.rglob("*.*")]
+            return io.BytesIO(json.dumps({"tree": [{"path": "Providers", "type": "tree", "sha": hub.stamp}, *files,
+                                                   {"path": "Providers/../../weg.lay", "type": "blob", "sha": "x"}]}).encode())
+        return io.BytesIO((base / req.full_url.removeprefix(ortho4xp_import.RAW)).read_bytes())
+    monkeypatch.setattr(ortho4xp_import, "urlopen", answer)
+    return hub
+
+
+def test_first_start_loads_from_github(st, github, o4xp):
+    d = server.api_providers(st, {"auto": True})
+    assert d["changed"] and extern(d) == ["BING", "ESRI", "GOOGLE", "OXPLC"]
+    assert allowed(st.settings) == list(SOURCES)                                        # alle aus
+    assert not [u for u in github.calls if ".." in u or not u.startswith("https://")]
+    github.calls.clear()
+    assert not server.api_providers(st, {"auto": True})["changed"] and not github.calls     # höchstens einmal am Tag
+
+    st.settings |= {"ortho_provider_checked": 0, "ortho_sources": {"BING": True}}
+    assert not server.api_providers(st, {"auto": True})["changed"] and len(github.calls) == 1   # gleicher Stand: nur die Liste
+
+    st.settings["ortho_provider_checked"] = 0
+    github.stamp = "b2"
+    (o4xp / "Ortho4XP/Providers/Global/BI.lay").write_text("grid_type=webmercator\nurl_template=http://neu.example.org/{quadkey}\n")
+    assert server.api_providers(st, {"auto": True})["changed"]
+    assert [s.url for s in allowed(st.settings) if s.extern] == ["http://neu.example.org/{quadkey}"]     # bleibt eingeschaltet
+
+
+@pytest.mark.parametrize("body", [{"file": file(LIST)}, {"remove": True}])
+def test_own_choice_is_not_replaced(st, github, body):
+    server.api_providers(st, body)
+    before = dict(st.settings)
+    server.api_providers(st, {"auto": True})
+    assert st.settings == before and not github.calls
+    assert extern(server.api_providers(st, {"dir": ""}))[0] == "BING"                   # Knopf ohne Pfad: GitHub
+
+
+def test_providers_from_0_12_0_and_switched_off_search_stay(st, github):
+    st.settings["ortho_providers"] = LIST
+    server.api_providers(st, {"auto": True})
+    st.settings = {"check_updates": False}
+    server.api_providers(st, {"auto": True})
+    assert not github.calls
+
+
+def test_github_outage_keeps_providers(st, github):
+    server.api_providers(st, {"dir": ""})
+    before = dict(st.settings)
+    github.fail = urllib.error.HTTPError("https://api.github.com", 403, "rate limit", {}, None)
+    with pytest.raises(ValueError, match="später"):
+        server.api_providers(st, {"dir": ""})
+    github.fail = OSError("kein Netz")
+    with pytest.raises(ValueError, match="kein Netz"):
+        server.api_providers(st, {"dir": ""})
+    assert st.settings == before
+
+
+@pytest.mark.parametrize("url", ["https://a.org/{zoom}/{x}/{y}.jpg?access_token=pk.1", "https://a.org/services;key=1/{zoom}/{x}/{y}",
+                                 "https://a.org/{zoom}/{x}/{y}?a=1&apiKey=2"])
+def test_foreign_keys_are_refused(tmp_path, url):
+    p = tmp_path / "Mapbox.lay"
+    p.write_text(f"grid_type=webmercator\nurl_template={url}\n")
+    assert ortho4xp_import.parse(p) is None

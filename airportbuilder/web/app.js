@@ -1199,7 +1199,9 @@ function fillSources() {
   $("#set-extern").innerHTML = ext.map(box).join("");
   $("#set-source").innerHTML = `<option value="">Automatisch</option>${list.map((q) => `<option value="${esc(q.key)}">${esc(q.title)}</option>`).join("")}`;
   $("#set-source").value = S.settings.ortho_source || "";
-  $("#set-extern-note").textContent = ext.length ? "Auf diesem Rechner gespeichert, Ortho4XP wird dafür nicht mehr gebraucht." + (S.settings.ortho_provider_file ? ` Deine Anbieterdatei: ${S.settings.ortho_provider_file}` : "") : "Noch keine vorhanden. Einmal den Ordner von Ortho4XP angeben, danach geht es ohne Ortho4XP.";
+  $("#set-extern-note").textContent = !ext.length ? "Noch keine geladen."
+    : (S.settings.ortho_provider_origin === "github" ? "Von GitHub geladen (Projekt Ortho4XP), Änderungen dort werden beim Start übernommen." : "Aus deiner eigenen Datei oder deinem Ortho4XP-Ordner.")
+      + (S.settings.ortho_provider_file ? ` Gespeichert in ${S.settings.ortho_provider_file}` : "");
   $("#set-extern-new").open = !ext.length;
   $("#set-extern-clear").classList.toggle("hidden", !ext.length);
   $("#set-credits").textContent = list.filter((q) => !q.extern || on[q.key]).map((q) => q.credit).join(", ");
@@ -1216,7 +1218,6 @@ function fillSettings() {
   $("#set-work").value = s.work_dir || "";
   $("#set-backup").value = s.backup_dir || "";
   $("#set-backup-on").checked = s.backup_on ?? true;
-  $("#set-ortho4xp").value = S.ortho4xpFound || "";
   backupNote();
   $("#set-margin").value = s.margin_m ?? 400;
   $("#set-nrw").checked = s.use_nrw ?? true;
@@ -1228,24 +1229,27 @@ function fillSettings() {
 async function setProviders(body) {
   const on = Object.fromEntries($$("#set-sources input, #set-extern input").map((x) => [x.dataset.source, x.checked])), first = $("#set-source").value;
   let d;
-  try { d = await api("/api/settings", body); } catch (e) { $("#set-extern-status").textContent = "✗ " + e.message; return; }
+  if (!body.auto) $("#set-extern-status").textContent = body.dir === "" ? "Anbieter werden von GitHub geladen …" : "";
+  try { d = await api("/api/providers", body); } catch (e) {
+    if (body.auto) logLine(e.message); else $("#set-extern-status").textContent = "✗ " + e.message;
+    return;
+  }
+  if (body.auto && !d.changed) return;
   S.settings = d.settings; S.orthoSources = d.ortho_sources; fillSources();
   for (const b of $$("#set-sources input, #set-extern input")) if (b.dataset.source in on) b.checked = on[b.dataset.source];
   $("#set-source").value = d.ortho_sources.some((q) => q.key === first) ? first : "";
   const n = d.ortho_sources.filter((q) => q.extern).length;
+  if (body.auto) return logLine(`${n} weitere Bildanbieter von GitHub geladen. Einschalten unter Einstellungen, Bildquellen.`);
   $("#set-extern-status").textContent = n ? `✓ ${n} Anbieter geladen. Gewünschte ankreuzen und auf „Übernehmen“ klicken.` : "Anbieter entfernt.";
 }
 $("#set-extern-load").addEventListener("click", () => $("#set-extern-file").click());
 $("#set-extern-file").addEventListener("change", async (e) => {
   const f = e.target.files[0];
   e.target.value = "";
-  if (f) await setProviders({ provider_file: await f.text() });
+  if (f) await setProviders({ file: await f.text() });
 });
-$("#set-extern-clear").addEventListener("click", () => setProviders({ provider_file: "" }));
-$("#set-ortho4xp-load").addEventListener("click", () => {
-  const dir = $("#set-ortho4xp").value.trim();
-  if (dir) setProviders({ ortho4xp_import: dir }); else $("#set-extern-status").textContent = "✗ Bitte zuerst den Ordner von Ortho4XP angeben.";
-});
+$("#set-extern-clear").addEventListener("click", () => setProviders({ remove: true }));
+$("#set-ortho4xp-load").addEventListener("click", () => setProviders({ dir: $("#set-ortho4xp").value.trim() }));
 // Eine bevorzugte Quelle muss auch eingeschaltet sein
 $("#set-source").addEventListener("change", (e) => { const b = $$("#set-sources input, #set-extern input").find((x) => x.dataset.source === e.target.value); if (b) b.checked = true; });
 $("#btn-settings").addEventListener("click", async () => {
@@ -1327,7 +1331,7 @@ $("#update-install").addEventListener("click", async () => {
   const st = await api("/api/state");
   S.subtypes = st.subtypes; S.libraryDefault = st.library_default;
   $$(".browse").forEach((x) => x.classList.toggle("hidden", !st.can_pick_folder));
-  S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings; S.orthoSources = st.ortho_sources; S.ortho4xpFound = st.ortho4xp_found;
+  S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings; S.orthoSources = st.ortho_sources;
   $("#version").textContent = "v" + st.version;
   $("#btn-quit").classList.toggle("hidden", !st.browser_mode);
   const catOpts = Object.entries(st.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
@@ -1344,7 +1348,7 @@ $("#update-install").addEventListener("click", async () => {
   if (st.settings.xplane_root) loadAirports();
   if (st.update_result) logLine("Update: " + st.update_result);
   checkTools();
-  if (st.settings.check_updates ?? true) checkUpdate(false);
+  if (st.settings.check_updates ?? true) { checkUpdate(false); setProviders({ auto: true }); }
   if (st.settings.last_icao) $("#icao").value = st.settings.last_icao;
   // Liste aller X-Plane-Objekte für die Zuordnung (einmalig)
   api("/api/libobjects", {}).then((d) => {

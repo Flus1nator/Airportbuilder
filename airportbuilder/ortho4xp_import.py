@@ -1,22 +1,35 @@
-"""Anbieterdatei aus einer vorhandenen Ortho4XP-Installation erzeugen.
+"""Anbieterdatei aus Ortho4XP erzeugen: aus einer Installation auf diesem Rechner oder aus dem Projekt auf GitHub.
 
 Ortho4XP beschreibt jeden Anbieter in einer kleinen .lay-Datei. Der Airportbuilder bringt diese Anbieter nicht mit. Er
-liest sie einmal aus dem Ordner auf diesem Rechner und schreibt daraus die private Anbieterdatei (provider_file.py),
-danach geht es ohne Ortho4XP. Übernommen werden Kachel- und WMS-Dienste in Web Mercator. Anbieter, die nur mit fremden
-Zugangsdaten oder einer vorgetäuschten Herkunft antworten (fake_headers, Sitzungsschlüssel in O4_Custom_URL.py), bleiben
-außen vor."""
+liest sie aus dem Ortho4XP-Ordner oder von GitHub und schreibt daraus die private Anbieterdatei (provider_file.py),
+eine Ortho4XP-Installation ist dafür nicht nötig. Übernommen werden Kachel- und WMS-Dienste in Web Mercator. Anbieter, die nur mit fremden
+Zugangsdaten oder einer vorgetäuschten Herkunft antworten (fake_headers, Schlüssel in der Adresse, Sitzungsschlüssel in
+O4_Custom_URL.py), bleiben außen vor."""
 
 from __future__ import annotations
 
+import json
 import re
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import scenery_ini
+from . import __version__
+from .net import urlopen
 from .provider_file import check
 
 NAMES = {"BI": ("BING", "Bing"), "GO2": ("GOOGLE", "Google"), "Arc": ("ESRI", "Esri World Imagery"), "Arc@": ("ESRIC", "Esri Clarity"),
          "PL": ("PLGEO", "Polen: Geoportal")}
-SKIP = {"OSM", "SEA", "USA2", "SP"}         # Straßenkarte, Meeresfarben, Doppel von Arc und PNOA
+# Straßenkarte, Meeresfarben und Doppel oder ältere Stände der mitgelieferten Quellen
+SKIP = {"OSM", "SEA", "USA2", "SP", "SP2012", "SP2015", "OST", "FRorth", "GeoPunt2012", "GeoPunt2015"}
+SECRET = re.compile(r"[?&;/](access_token|token|ticket|api_?key|key|connectid|signature)=", re.I)       # fremde Zugangsdaten
+REPO = "oscarpilote/Ortho4XP"
+API = f"https://api.github.com/repos/{REPO}/git/trees/HEAD?recursive=1"
+RAW = f"https://raw.githubusercontent.com/{REPO}/HEAD/"
+LAY = re.compile(r"Providers/[\w-]+/[\w@.-]+\.lay")
 
 
 def _fields(p: Path) -> dict[str, str]:
@@ -36,7 +49,8 @@ def _key(code: str) -> str:
 def parse(p: Path) -> dict | None:
     """Eintrag für die Anbieterdatei oder None, wenn der Anbieter nicht passt."""
     f, code = _fields(p), p.stem
-    if code in SKIP or f.get("fake_headers", "").replace(" ", "") not in ("", "{}"):
+    if code in SKIP or f.get("fake_headers", "").replace(" ", "") not in ("", "{}") \
+            or SECRET.search(f.get("url_template", "") + " " + f.get("url_prefix", "")):
         return None
     key, title = NAMES.get(code) or (_key(code), f"{code} ({p.parent.name.replace('_', ' ')})")
     out = {"key": key, "title": title, "credit": title}
@@ -45,8 +59,7 @@ def parse(p: Path) -> dict | None:
         if "/MapServer/tile/" in url and "?" not in url:
             url += "?blankTile=false"       # ArcGIS: „kein Bild“ statt einer grauen Hinweiskachel
         out["url"] = url
-    elif f.get("request_type") == "wms" and f.get("epsg_code") == "3857" and f.get("layers") \
-            and "ticket=" not in f.get("url_prefix", "").lower():
+    elif f.get("request_type") == "wms" and f.get("epsg_code") == "3857" and f.get("layers"):
         out |= {"url": f.get("url_prefix", "").rstrip("?&"), "layer": f["layers"]}
     else:
         return None
@@ -88,20 +101,32 @@ def read_providers(folder: str | Path) -> list[dict]:
     return sorted(found.values(), key=lambda e: (e["key"] not in known, e["title"].lower()))
 
 
-def detect(root: Path | None) -> str:
-    """Ortho4XP-Ordner anhand der Kacheln, auf die die scenery_packs.ini mit vollem Pfad verweist."""
-    if root is None:
-        return ""
-    seen = set()
-    for line in scenery_ini.read(Path(root)):
-        path = line.partition(" ")[2].strip()
-        if not line.startswith("SCENERY_PACK") or "ortho4xp" not in path.lower() or not re.match(r"[A-Za-z]:[\\/]|/", path):
-            continue
-        for up in list(Path(path).parents)[:4]:
-            if up in seen:
-                break
-            seen.add(up)
-            d = providers_dir(up)
-            if d:
-                return str(d.parent)
-    return ""
+def _get(url: str, limit: int, accept: str = "*/*") -> bytes:
+    with urlopen(urllib.request.Request(url, headers={"User-Agent": f"Airportbuilder/{__version__}", "Accept": accept}), timeout=20) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Die Antwort von GitHub ist unerwartet groß.")
+    return data
+
+
+def from_github(known: str = "") -> tuple[str, list[dict]] | None:
+    """Anbieter aus dem Ortho4XP-Projekt auf GitHub: (Stand, Einträge), oder None, wenn der Stand `known` noch gilt.
+
+    Geladen werden nur die kleinen .lay-Dateien. Der Stand ist die Prüfsumme des Ordners „Providers“ im Projekt."""
+    try:
+        tree = json.loads(_get(API, 5_000_000, "application/vnd.github+json"))["tree"]
+        stamp = next(str(t["sha"]) for t in tree if t["path"] == "Providers" and t["type"] == "tree")
+        if stamp == known:
+            return None
+        paths = [t["path"] for t in tree if t["type"] == "blob" and LAY.fullmatch(t["path"])][:300]
+        with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(8) as pool:
+            for path, data in zip(paths, pool.map(lambda q: _get(RAW + urllib.parse.quote(q), 100_000), paths)):
+                f = Path(d) / path
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(data)
+            return stamp, read_providers(d)
+    except urllib.error.HTTPError as ex:
+        why = "GitHub lässt gerade keine weiteren Abfragen zu, bitte später noch einmal versuchen" if ex.code in (403, 429) else f"HTTP {ex.code}"
+        raise ValueError(f"Die Anbieter ließen sich nicht von GitHub laden: {why}.") from ex
+    except (OSError, KeyError, TypeError, StopIteration, json.JSONDecodeError) as ex:
+        raise ValueError(f"Die Anbieter ließen sich nicht von GitHub laden: {ex or type(ex).__name__}") from ex

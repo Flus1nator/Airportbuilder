@@ -8,6 +8,7 @@ import re
 import mimetypes
 import secrets
 import threading
+import time
 import traceback
 import urllib.parse
 from datetime import datetime
@@ -150,12 +151,48 @@ def api_state(st: AppState, _: dict) -> dict:
             "detected_roots": [str(p) for p in detect_xplane_roots()],
             "categories": CATEGORY_LABELS, "default_heights": DEFAULT_HEIGHTS, "subtypes": for_ui(),
             "library_default": str(userlib.default_dir()), "can_pick_folder": st.pick_folder is not None,
-            **_sources(st), "ortho4xp_found": ortho4xp_import.detect(Path(st.settings["xplane_root"]) if st.settings.get("xplane_root") else None)}
+            **_sources(st)}
 
 
 def _sources(st: AppState) -> dict:
     return {"ortho_sources": [{"key": s.key, "title": s.title, "credit": s.credit, "extern": s.extern}
                               for s in ortho_sources.catalog(st.settings)]}
+
+
+def api_providers(st: AppState, body: dict) -> dict:
+    """Weitere Bildanbieter laden: `file` Inhalt einer Anbieterdatei, `dir` Ortho4XP-Ordner (leer: von GitHub),
+    `remove` entfernen, `auto` Abfrage beim Start."""
+    old = dict(st.settings)
+    # Herkunft: "" noch nie geladen, "github", "eigene" (Datei oder Ordner) oder "aus" (entfernt)
+    origin = old.get("ortho_provider_origin") or ("eigene" if old.get("ortho_providers") else "")
+    new: dict = {"ortho_provider_file": "", "ortho_provider_stamp": ""}
+    changed = True
+    if body.get("remove"):
+        new |= {"ortho_providers": [], "ortho_provider_origin": "aus"}
+    elif "file" in body:
+        new |= {"ortho_providers": provider_file.read(body["file"]), "ortho_provider_origin": "eigene"}
+    elif body.get("dir"):
+        new |= {"ortho_providers": ortho4xp_import.read_providers(body["dir"]), "ortho_provider_origin": "eigene"}
+    elif body.get("auto") and (origin not in ("", "github") or not old.get("check_updates", True)
+                               or time.time() - old.get("ortho_provider_checked", 0) < 86400):
+        changed = False
+    else:
+        found = ortho4xp_import.from_github(old.get("ortho_provider_stamp", "") if origin == "github" and old.get("ortho_providers") else "")
+        if body.get("auto") and st.settings.get("ortho_provider_origin") != old.get("ortho_provider_origin"):   # inzwischen selbst gewählt
+            return {"changed": False, "settings": st.settings, **_sources(st)}
+        if found:
+            new |= {"ortho_providers": found[1], "ortho_provider_stamp": found[0], "ortho_provider_origin": "github"}
+        else:
+            changed, new = False, {}
+        new["ortho_provider_checked"] = time.time()
+    if changed and new.get("ortho_providers") and "file" not in body:       # zum Mitnehmen auf einen anderen Rechner
+        path = settings_path().with_name("Bildanbieter.json")
+        provider_file.write(new["ortho_providers"], path)
+        new["ortho_provider_file"] = str(path)
+    if changed or "ortho_provider_checked" in new:
+        st.settings.update(new)
+        save_settings(st.settings)
+    return {"changed": changed, "settings": st.settings, **_sources(st)}
 
 
 def api_settings(st: AppState, body: dict) -> dict:
@@ -166,14 +203,6 @@ def api_settings(st: AppState, body: dict) -> dict:
         if k in body:
             new[k] = body[k]
     changes.check_folders(new)
-    if "provider_file" in body:                         # Inhalt einer Anbieterdatei; leer entfernt die Anbieter wieder
-        new["ortho_providers"] = provider_file.read(body["provider_file"]) if body["provider_file"] else []
-        new["ortho_provider_file"] = ""
-    if body.get("ortho4xp_import"):                     # Anbieterdatei aus Ortho4XP erzeugen, sie liegt neben den Einstellungen
-        new["ortho_providers"] = ortho4xp_import.read_providers(body["ortho4xp_import"])
-        path = settings_path().with_name("Bildanbieter.json")
-        provider_file.write(new["ortho_providers"], path)
-        new["ortho_provider_file"] = str(path)
     st.settings.update(new)
     save_settings(st.settings)
     ok = bool(st.settings.get("xplane_root")) and is_xplane_root(st.settings["xplane_root"])
@@ -638,6 +667,7 @@ POST_ROUTES = {
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
     "/api/tools_check": api_tools_check, "/api/tools_download": api_tools_download,
+    "/api/providers": api_providers,
     "/api/update_check": api_update_check, "/api/update_install": api_update_install, "/api/open_url": api_open_url,
 }
 
