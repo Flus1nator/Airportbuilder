@@ -1,4 +1,4 @@
-"""Reiter „Landmarken“: Ausschnitt oder Route untersuchen, auswählen, erzeugen, ansehen, importieren."""
+"""Schritt „Landmarken“: Ausschnitt oder Route untersuchen, auswählen, erzeugen, ansehen, importieren."""
 
 from __future__ import annotations
 
