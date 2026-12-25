@@ -247,7 +247,7 @@ def ui(app, browser, ledger, request):
             ledger.functions.update(_functions(cdp))
         found = u.finish()
         if found or not (rep and rep.passed):
-            _keep_evidence(request.node.name, u, app)
+            _keep_evidence(request.node.name, u, app, found)
     finally:
         with contextlib.suppress(Exception):
             ctx.close()
@@ -267,11 +267,11 @@ def _functions(cdp) -> dict[str, bool]:
     return out
 
 
-def _keep_evidence(name: str, u: BaseUi, app: App) -> None:
+def _keep_evidence(name: str, u: BaseUi, app: App, found: list[str]) -> None:
     folder = Path(os.environ.get("AB_E2E_OUT") or HERE.parents[1] / "build" / "e2e")
     folder.mkdir(parents=True, exist_ok=True)
     base = folder / re.sub(r"[^\w.-]+", "_", name)[:100]
     with contextlib.suppress(Exception):
         u.page.screenshot(path=f"{base}.png", timeout=5000)
-    lines = ["Protokoll:", *app.state.log_lines, "", "Konsole:", *u.console, "", "Abrufe:", *app.net.calls]
+    lines = ["Funde:", *found, "", "Protokoll:", *app.state.log_lines, "", "Konsole:", *u.console, "", "Abrufe:", *app.net.calls]
     Path(f"{base}.txt").write_text("\n".join(lines), encoding="utf-8")
