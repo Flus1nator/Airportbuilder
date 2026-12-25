@@ -86,6 +86,14 @@ def shut_out(monkeypatch) -> None:
 
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    no_proxy_env(monkeypatch)
+
+
+def no_proxy_env(monkeypatch) -> None:
+    """Ein Proxy auf 127.0.0.1 umginge die Sperre."""
+    for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
 
 
 class FakeNet:
@@ -118,9 +126,7 @@ class FakeNet:
     @classmethod
     def install(cls, monkeypatch) -> "FakeNet":
         net = cls()
-        for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):     # ein Proxy auf 127.0.0.1 umginge die Sperre
-            monkeypatch.delenv(name, raising=False)
-            monkeypatch.delenv(name.upper(), raising=False)
+        no_proxy_env(monkeypatch)
         real_open, real_connect, real_find = urllib.request.urlopen, socket.socket.connect, socket.getaddrinfo
 
         def urlopen(req, *a, **k):              # net.urlopen ruft genau diese Funktion auf

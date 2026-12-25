@@ -119,12 +119,13 @@ def test_reason_is_shown_at_once(ui, lat, lon, text):
 def test_service_outage_keeps_the_tile_selectable(ui, monkeypatch):
     def down(*_, **__):
         raise RuntimeError("Luftbilddienst nicht erreichbar")
+    works = ortho_sources.TileStore._fetch
     monkeypatch.setattr(ortho_sources.TileStore, "_fetch", down)
     ui.area("orthos")
     ui.click_map(39.5, 3.5)
     assert ui.selected_tiles() == ["+39+003"] and NO_CHECK in ui.text("#ot-list")
     assert NO_IMAGES not in ui.text("#ot-list") and ui.page.locator("#or-plan").is_enabled()
-    monkeypatch.undo()
+    monkeypatch.setattr(ortho_sources.TileStore, "_fetch", works)       # undo() nähme auch das nachgebildete Internet weg
     ui.click_map(39.5, 3.5)
     ui.click_map(39.5, 3.5)                                 # neu gewählt: es wird neu gefragt
     assert "Quelle: " in ui.text("#ot-list")

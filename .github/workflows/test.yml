@@ -26,7 +26,7 @@ jobs:
             part: Firefox
     name: ${{ matrix.part }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -50,6 +50,8 @@ jobs:
         run: python -m playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} ${{ matrix.part == 'Firefox' && 'firefox' || 'chromium' }}
       - name: Tests der Oberfläche
         if: matrix.part == 'Oberfläche'
+        env:
+          AB_WAIT: 60                          # die Windows-Rechner brauchen zum Laden der Seite manchmal über 20 Sekunden
         run: python -m pytest -q tests/e2e -n 3 --durations 10 --dist loadfile
       - name: Oberfläche öffnet sich in Firefox
         if: matrix.part == 'Firefox'
