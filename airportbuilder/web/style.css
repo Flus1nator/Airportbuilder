@@ -338,3 +338,16 @@ input[type=range] { padding: 0; }
 .rt-wp { background: rgba(15, 17, 21, .8); color: var(--text); border: none; box-shadow: none; font-size: 11px; padding: 1px 6px; border-radius: 4px; }
 .rt-wp::before { display: none; }
 .rt-warn { color: var(--warn); margin-top: 6px; }
+
+/* Landmarken */
+.lm-list { padding: 0; margin: 4px 0 0; max-height: none; }
+.lm-list li { display: flex; gap: 8px; align-items: flex-start; list-style: none; cursor: default; }
+.lm-list input[type=checkbox] { width: auto; margin: 3px 0 0; }
+.lm-text { flex: 1; min-width: 0; }
+.lm-go { background: none; border: 0; padding: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.lm-go:hover, .lm-go:focus-visible { text-decoration: underline; }
+.lm-h { display: inline-flex; gap: 4px; align-items: center; margin: 0; }
+.lm-h input { width: 64px; padding: 1px 4px; }
+.lm-status:empty { display: none; }
+.lm-status { color: var(--accent); }
+.lm-group { margin: 0; }

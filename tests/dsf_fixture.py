@@ -84,11 +84,11 @@ def text_to_dsf(text, enc=3):
     geo_pool, geo_scal = b"", b""
     for kind, depth in order:
         pts = pools[kind, depth]
-        spec = [(1.0, 7.0), (1.0, 50.0)]
+        spec = [(1.0, TILE[1]), (1.0, TILE[0])]
         if kind == "obj":
             spec += [(360.0, 0.0), (1000.0, 0.0)]
         else:
-            spec += {2: [], 3: [(0, 0)], 4: [(1.0, 7.0), (1.0, 50.0)], 5: [(0, 0), (1.0, 7.0), (1.0, 50.0)]}[depth]
+            spec += {2: [], 3: [(0, 0)], 4: [(1.0, TILE[1]), (1.0, TILE[0])], 5: [(0, 0), (1.0, TILE[1]), (1.0, TILE[0])]}[depth]
         data = struct.pack("<IB", len(pts), depth)
         for p in range(depth):
             sc, off = spec[p]

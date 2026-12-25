@@ -27,6 +27,7 @@ from .geo import expand_bbox
 from .geo import centroid, point_in_ring
 from .imports import load_import_data, new_import, object_edit, replacement_category
 from . import airports, objmap
+from .landmarks_api import ROUTES as LANDMARK_ROUTES
 from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
@@ -69,6 +70,7 @@ class AppState:
         self.meshes = MeshStore(self.cache_dir, self.textures)
         self.photos = PhotoStore(self.cache_dir / "fotos")
         self.orthos = ortho_api.Orthos(self.cache_dir)
+        self.landmark_choices: dict[str, dict] = {}   # zuletzt gefundene OSM-Gebäude (landmarks_api)
         self.auto = None                     # laufende Erzeugung aus Fotos (auto_api.Job)
 
     def names(self) -> dict[str, str]:
@@ -594,6 +596,7 @@ POST_ROUTES = {
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
     **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES, **ortho_api.ROUTES,
+    **LANDMARK_ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,

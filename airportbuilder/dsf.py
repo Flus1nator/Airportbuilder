@@ -62,9 +62,10 @@ def _clip_bbox(bbox: tuple[float, float, float, float], tile: Tile) -> tuple[flo
 
 
 def dsf_text(tile: Tile, buildings: list[Building],
-             exclusion_bbox: tuple[float, float, float, float] | None = None,
+             exclusion_bbox: tuple[float, float, float, float] | list[tuple[float, float, float, float]] | None = None,
              exclude: Iterable[str] = ("obj", "fac", "for"), items: "Iterable[DsfItem]" = ()) -> str:
-    """items: unverändert übernommene Elemente der Ausgangsszenerie (kommen vor den Gebäuden)."""
+    """items: unverändert übernommene Elemente der Ausgangsszenerie (kommen vor den Gebäuden).
+    exclusion_bbox: ein Ausschlussbereich (Süd, West, Nord, Ost) oder eine Liste davon."""
     lat, lon = tile
     defs: list[str] = []
     index: dict[str, int] = {}
@@ -94,8 +95,8 @@ def dsf_text(tile: Tile, buildings: list[Building],
     if any(p.lower().endswith(".agp") for p in obj_defs):
         out.append("PROPERTY sim/require_agpoint 1/0")
     out.append("PROPERTY sim/creation_agent Airportbuilder")
-    if exclusion_bbox:
-        clipped = _clip_bbox(exclusion_bbox, tile)
+    for box in exclusion_bbox if isinstance(exclusion_bbox, list) else filter(None, [exclusion_bbox]):
+        clipped = _clip_bbox(box, tile)
         if clipped:
             s, w, n, e = clipped
             for kind in exclude:
