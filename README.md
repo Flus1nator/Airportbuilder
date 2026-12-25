@@ -17,6 +17,7 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
 - **Kopieren und eigene Bibliothek:** Gebäude kopieren, drehen und an jedem Airport wiederverwenden.
 - **Gebäude aus Fotos:** Eigene Fotos auf Wände legen und Gebäude realitätsnah nachbauen, offline im Programm.
 - **Austausch in 3D:** Gebäude in der 3D-Vorschau anklicken und durch ein Gebäude aus der Bibliothek ersetzen.
+- **Route und Orthos:** Flugplan öffnen, fehlende Orthos entlang der Route ansehen, erzeugen und in X-Plane einbinden, auf Wunsch mit Overlays.
 - **Textur-Editor:** Werbung, Flugzeuge und andere Störungen aus Gebäudetexturen entfernen, ohne die Originaldateien zu ändern.
 - **Beleuchtung:** Runway-Randbefeuerung, Mittellinie, Anflugbefeuerung, TDZ und REIL je Runway. PAPI, Windsack und Beacon lassen sich setzen und verschieben. „Beleuchtung vorschlagen“ ergänzt Fehlendes.
 - **Austausch einzelner Gebäude:** Der X-Plane-Standard bzw. ein vorhandenes Custom-Scenery-Paket wird geladen und in 3D gezeigt; je Gebäude entscheidest du, ob das Original bleibt oder das erzeugte Gebäude eingesetzt wird.
@@ -153,6 +154,17 @@ Die Bilderkennung nutzt ein kleines Netz des MIT CSAIL (ADE20K, BSD-Lizenz, sieh
 Die ZIP-Datei enthält auch die Originalfotos, damit sich das Gebäude weiter bearbeiten lässt. In gebaute Szenerien kommen
 die Originalfotos nicht.
 
+## Route und Orthos
+
+1. Reiter *Route & Orthos*: Flugplan öffnen (.fms, .lnmpln, .gpx, .kml, .pln) oder einzeichnen, *VFR* oder *IFR* und Reiseflughöhe wählen, *Route prüfen*.
+2. Das Programm zeigt je Kachel, ob schon Orthos eingebunden sind. Neue lassen sich vorab auf der Karte und in 3D ansehen.
+3. *Orthos erzeugen und in X-Plane einbinden* lädt die Luftbilder, schreibt die Pakete `zAirportbuilder_Ortho_*` und trägt sie in die `scenery_packs.ini` ein.
+
+- **Detailstufe:** nach Höhe über Grund, 18 an Start und Ziel, 14 ab etwa FL100. *VFR* nimmt für die ganze Route Stufe 18. Abseits der Route sinkt die Stufe mit dem Abstand.
+- **Gelände:** Netz, Höhen und Wasser stammen aus deiner X-Plane-Standardszenerie, nur die Texturen werden ersetzt. Die Pakete enthalten deshalb Daten von Laminar und dürfen nicht weitergegeben werden.
+- **Overlays:** Straßen, Wälder und Autogen der Standardszenerie als `yAirportbuilder_Overlays`. Sie entstehen nur, wo Orthos liegen und kein anderes Overlay-Paket die Kachel abdeckt.
+- **Gebiete:** Spanien, Österreich, Schweiz, Niederlande, Frankreich.
+
 ## Landmarken
 
 Der Reiter „Landmarken“ erzeugt Wahrzeichen wie das Gasometer Oberhausen oder den Tetraeder Bottrop als eigene
@@ -213,6 +225,7 @@ zurückholen* und *Rückgängig* machen den Tausch rückgängig. Das geht mit er
 - Luftfahrtkarten: © open flightmaps, © openAIP (CC BY-NC 4.0).
 - Google-Maps-Bilder werden bewusst nicht verwendet (Nutzungsbedingungen).
 - Mitgeliefert: [Leaflet](https://leafletjs.com) (BSD-2), [Leaflet-Geoman](https://geoman.io) (MIT), [three.js](https://threejs.org) (MIT), [Liberation Sans](https://github.com/liberationfonts/liberation-fonts) (SIL OFL 1.1).
+- **Luftbilder für neue Orthos:** PNOA CC-BY 4.0 scne.es (Spanien), basemap.at (CC BY 4.0), © swisstopo, Beeldmateriaal.nl/PDOK (CC BY 4.0), © IGN BD ORTHO (Licence Ouverte 2.0).
 
 ## Entwicklung
 
