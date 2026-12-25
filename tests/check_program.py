@@ -21,7 +21,7 @@ from pathlib import Path
 
 from airportbuilder import instance, tools
 
-from . import check_dsftool
+from . import check_dsftool, check_window
 from .dsf_fixture import make_xplane
 
 
@@ -160,13 +160,15 @@ def main() -> None:
         if "--window" in sys.argv:
             app = tmp / "programm 2"
             shutil.copytree(exe.parent, app, symlinks=True)
-            p = subprocess.Popen([str(app / exe.name)], env=env)
+            p = subprocess.Popen([str(app / exe.name)], env={**env, **check_window.ENV})
             try:
                 end = time.monotonic() + 90
                 while not copied(app):
                     assert p.poll() is None, "Programm hat sich beendet"
                     assert time.monotonic() < end, "Oberfläche hat die Werkzeuge nicht kopiert"
                     time.sleep(1)
+                post("/api/save", {"project": check_window.project()})
+                check_window.check()
             finally:
                 p.kill()
                 p.wait()

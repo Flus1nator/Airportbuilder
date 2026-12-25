@@ -30,7 +30,7 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
 ## Download und Voraussetzungen
 
 - Jede Version steht unter **Releases** auf GitHub als `Airportbuilder-<Version>-windows.zip` bereit. ZIP entpacken und `Airportbuilder.exe` starten. Python wird dafür nicht gebraucht.
-- **Linux:** `Airportbuilder-<Version>-linux-x86_64.tar.gz` entpacken (`tar xzf …`) und `Airportbuilder/Airportbuilder` starten. Die Oberfläche öffnet sich im Standardbrowser; beendet wird über „Beenden“ oben rechts. X-Plane wird über `~/.x-plane/x-plane_install_12.txt` bzw. den Steam-Ordner gefunden, sonst in den Einstellungen angeben.
+- **Linux:** `Airportbuilder-<Version>-linux-x86_64.tar.gz` entpacken (`tar xzf …`) und `Airportbuilder/Airportbuilder` starten. Die Oberfläche öffnet sich im Standardbrowser; beendet wird über „Beenden“ oben rechts. Die Adresse bleibt immer gleich (Port 28407, änderbar unter *Einstellungen*, *Programm*), eine offene Seite verbindet sich nach *Neu starten* von selbst. X-Plane wird über `~/.x-plane/x-plane_install_12.txt` bzw. den Steam-Ordner gefunden, sonst in den Einstellungen angeben.
 - Windows 10/11 mit **Edge WebView2** (ist meist schon installiert). Fehlt es, öffnet sich die Oberfläche im Standardbrowser.
 - **DSFTool** von Laminar (kostenlos, Teil der [XPTools](https://developer.x-plane.com/tools/xptools/)). Beim Start prüft der Airportbuilder, ob `DSFTool` und `DDSTool` im Ordner `tools` liegen. Fehlende kopiert er aus deinem X-Plane-Ordner, falls sie dort irgendwo liegen. X-Plane 12 selbst bringt sie nicht mit; findet er nichts, lädt *Von Laminar laden* sie direkt vom Hersteller. Ein eigener Pfad lässt sich weiterhin in den Einstellungen angeben.
 - Internet für OSM und NRW-LoD2 (beides wird zwischengespeichert: `%LOCALAPPDATA%\Airportbuilder\cache`).
@@ -42,7 +42,7 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
 3. Unter **Flughafen** den ICAO-Code eingeben und **Öffnen**. Gebäude werden automatisch geladen und als Projekt gespeichert (`%APPDATA%\Airportbuilder\projects`).
 4. Gebäude, Rollwege und Beleuchtung prüfen und anpassen, dann unten **Erzeugen** und danach **Importieren**.
 
-Oben stehen die Bereiche **Flughafen**, **Orthos**, **Landmarken** und **Route**, rechts **Änderungen** und **Einstellungen**. Jeder Bereich hat nummerierte Schritte. Ein Klick auf den Namen klappt einen Schritt auf und zu, ein Klick auf die Nummer hakt ihn ab. Beim Wechsel des Bereichs wird der Flughafen geschlossen, vorher fragt das Programm nach dem Speichern. Die Schritte unter *Flughafen*: 1 Flughafen wählen, 2 Gebäude, 3 Rollwege und Runways, 4 Beleuchtung, 5 Umgebung (Overlays und Orthos rund um den Airport), 6 Speichern und importieren. Geänderte Gebäude sind bis dahin nur gemerkt und gehen in Schritt 6 zusammen mit dem Flughafen in Bibliothek und X-Plane.
+Oben stehen die Bereiche **Flughafen**, **Orthos**, **Landmarken** und **Route**, rechts **Neu starten**, **Änderungen** und **Einstellungen**. Jeder Bereich hat nummerierte Schritte. Ein Klick auf den Namen klappt einen Schritt auf und zu, ein Klick auf die Nummer hakt ihn ab. Beim Wechsel des Bereichs wird der Flughafen geschlossen, vorher fragt das Programm nach dem Speichern. Die Schritte unter *Flughafen*: 1 Flughafen wählen, 2 Gebäude, 3 Rollwege und Runways, 4 Beleuchtung, 5 Umgebung (Overlays und Orthos rund um den Airport), 6 Speichern und importieren. Geänderte Gebäude sind bis dahin nur gemerkt und gehen in Schritt 6 zusammen mit dem Flughafen in Bibliothek und X-Plane.
 
 Kommandozeile ohne Oberfläche (aus dem Quellcode):
 
@@ -135,9 +135,16 @@ anklickbar.
 **Baukasten:** *Gebäude ändern* öffnet für neue und vorhandene Gebäude dasselbe Werkzeug. Körper lassen sich mit der Maus
 verschieben, drehen, in der Höhe ziehen und an ihren Ecken verformen.
 
-**Claude um Hilfe bitten:** ein Chat im Baukasten, der Änderungen am Modell vorschlägt. Er braucht deinen eigenen
-API-Schlüssel von Anthropic, einzutragen unter *Einstellungen*, *Claude*. Er bleibt auf deinem Rechner, die Nutzung wird bei
-Anthropic nach Verbrauch abgerechnet. Nachricht, Modell und dessen Fotos gehen dabei an Anthropic.
+**Claude um Hilfe bitten:** Claude schlägt Änderungen am Modell vor, du setzt sie ein oder verwirfst sie. Unter
+*Einstellungen*, *Claude* wählst du einen von drei Wegen:
+
+- **Prompt kopieren** (Vorgabe, ohne Schlüssel): Wunsch eintippen, den fertigen Text ansehen und bei Bedarf ändern, kopieren, bei
+  Claude einfügen und die Antwort zurück in den Baukasten kopieren. Das Programm sendet dabei nichts. *Fotos speichern* legt die
+  Fotos des Gebäudes in einen Ordner, damit du sie bei Claude anhängen kannst.
+- **Claude Desktop** (Windows und macOS): *Erweiterung speichern* und die Datei `Airportbuilder.mcpb` in Claude Desktop öffnen.
+  Danach schreibst du dort, was sich ändern soll, und der Vorschlag erscheint im Baukasten.
+- **API-Schlüssel:** Chat direkt im Baukasten mit deinem eigenen Schlüssel von Anthropic. Er bleibt auf deinem Rechner, die Nutzung
+  wird bei Anthropic nach Verbrauch abgerechnet. Nachricht, Modell und dessen Fotos gehen dabei an Anthropic.
 
 1. Gebäude auf der Karte auswählen und *Aus Fotos bauen*, oder in der 3D-Vorschau anklicken und *Aus Fotos bauen*.
    Grundriss, Höhe und Standort kommen dann von der Karte. Ohne Karte geht es in der Ansicht *Bibliothek* mit
@@ -175,6 +182,7 @@ die Originalfotos nicht.
 5. *Erzeugen* schreibt die Pakete in den Arbeitsordner, erst *In X-Plane importieren* ändert den Simulator. *Erzeugen + importieren* macht beides nacheinander.
 6. Jede Kachel bekommt einen eigenen Ordner, benannt wie bei Ortho4XP (`zOrtho4XP_+53+007`). Liegt in Custom Scenery schon einer mit diesem Namen, hebt der Import ihn auf; beim Rückgängigmachen kommt er zurück.
 
+- **Kachel wählen:** Im Reiter *Orthos* lässt sich jede Kachel auf der Karte anklicken, auch ohne vorhandene Orthos. *Prüfen* nennt Bildquelle und Datenmenge.
 - **Vorhandene Kacheln:** grün = aktiv, orange = inaktiv oder im Backup, durchgezogen = vom Airportbuilder, gestrichelt = schon vorher da. Im Reiter *Orthos* lassen sie sich nach dem Anklicken schalten, in einer anderen Detailstufe neu erzeugen (unten *Prüfen*, *Erzeugen*, *Importieren*) und auf Landmarken prüfen.
 - **Backup:** Beim Aktivieren aus dem Backup fragt das Programm, ob es die Orthos nur verknüpfen (sie bleiben auf der Backup-Platte) oder verschieben soll. Beim Deaktivieren einer verknüpften Kachel verschwinden nur Verknüpfung und Eintrag.
 - **Bildquellen:** amtliche Luftbilder für Deutschland (alle Bundesländer), Spanien, Österreich, die Schweiz, die Niederlande, Frankreich, Flandern und Tschechien. In den Einstellungen lassen sie sich einzeln abschalten, eine lässt sich bevorzugen. An Landesgrenzen ergänzen sie sich.
@@ -194,6 +202,8 @@ Im Reiter *Orthos* prüft *Region untersuchen* alles im Kartenrahmen auf einmal 
 - **Orthos:** aktive, inaktive und fehlende Kacheln mit Detailstufe
 - **Airports:** eigene Szenerie, Standard mit oder ohne 3D-Gebäude (Hubschrauber- und Wasserplätze nur mit eigener Szenerie)
 - **Landmarken:** vorhandene und fehlende
+
+Kacheln und Landmarken lassen sich einzeln ankreuzen, in der Liste oder auf der Karte, und unten zusammen erzeugen. Sie stehen dann in einer gemeinsamen Änderung.
 
 Darüber stehen Vorschläge, zum Beispiel Kacheln einschalten, fehlende Orthos erzeugen, Detailstufe erhöhen, Overlays ergänzen oder einen Airport ausbauen. Der Knopf am Vorschlag öffnet den passenden Schritt; in X-Plane ändert sich dabei noch nichts.
 

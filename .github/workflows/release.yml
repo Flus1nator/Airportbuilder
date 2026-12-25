@@ -100,7 +100,15 @@ jobs:
       - name: 3D-Vorschau und Werkzeuge mit der fertigen exe prüfen
         env:
           PYTHONUTF8: "1"
-        run: python -m tests.check_program dist/Airportbuilder/Airportbuilder.exe --window
+        run: |
+          python -m pip install "playwright>=1.60"
+          python -m tests.check_program dist/Airportbuilder/Airportbuilder.exe --window
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fenster
+          path: fenster.png
+          if-no-files-found: ignore
       - name: Update vom veröffentlichten 0.13.0 prüfen
         env:
           PYTHONUTF8: "1"
