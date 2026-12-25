@@ -108,10 +108,13 @@ def build_textures(folder: Path, tile: Tile, cells: list[Cell], src: Source, sto
             if alpha is not None and old.get("hidden"):     # Deckkraft hing vom Bild ab
                 alpha = np.load(tex / f"{name}.npy")
             return cell, alpha, old["missing"]
-        im = cell_image(store, src, cell, tile, tones, stop=stop)
+        lost: list[str] = []
+        im = cell_image(store, src, cell, tile, tones, stop=stop, lost=lost)
         if stop.is_set():
             raise Cancelled
         info = {"missing": missing_share(im, alpha), "hidden": False}
+        if lost and info["missing"] > .002:             # Ausfall trifft Land: nicht als Lücke festschreiben
+            raise RuntimeError(lost[0])
         if alpha is not None:
             shown = hide_missing(im, alpha)
             if shown is not alpha:

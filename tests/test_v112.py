@@ -1,13 +1,14 @@
 """0.11.2: zusammengesetzte Bildquellen, Verknüpfungen aus dem Backup, Kachelordner wie bei Ortho4XP."""
 
 import io
+import threading
 from pathlib import Path
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from airportbuilder import changes, links, ortho_sources, ortho_tiles, scenery_ini
+from airportbuilder import changes, links, ortho_build, ortho_sources, ortho_tiles, scenery_ini
 from airportbuilder.ortho_grid import tile_xy
 from airportbuilder.ortho_sources import GERMANY, SOURCES, Source, TileStore, allowed, choose
 from tests.test_v11 import root, settings, tile_pack  # noqa: F401
@@ -67,7 +68,7 @@ def test_failed_service_is_not_taken_for_missing_images(tmp_path, monkeypatch):
 
 
 def test_failed_neighbour_does_not_stop_the_tile(tmp_path, monkeypatch):
-    """Schleswig-Holstein reicht als Rechteck bis vor die Küste Niedersachsens und darf dort nichts aufhalten."""
+    """Fällt Schleswig-Holstein aus, geht es auf der niedersächsischen Seite der Elbe weiter."""
     store = TileStore(tmp_path)
     half = np.full((2048, 2048, 3), 255, np.uint8)
     half[:, :1100] = (60, 120, 60)
@@ -78,7 +79,7 @@ def test_failed_neighbour_does_not_stop_the_tile(tmp_path, monkeypatch):
         return jpg(Image.fromarray(half))
     monkeypatch.setattr(store, "_fetch", fetch)
     de = next(s for s in SOURCES if s.key == "DEU")
-    x, y = (int(v) // 8 * 8 for v in tile_xy(53.6, 7.95, 15))
+    x, y = (int(v) // 8 * 8 for v in tile_xy(53.5, 9.2, 15))
     im = np.asarray(Image.open(io.BytesIO(store.get(de, 15, x + 4, y))))
     assert im[128, 20, 1] > 100 and im[128, 200].max() < 20
 
@@ -275,3 +276,30 @@ def test_foreign_overlay_links_stay(root, settings, tmp_path):  # noqa: F811
     ortho_tiles.link(settings, root, str(far))
     ortho_tiles.switch(settings, root, str(root / "Custom Scenery" / far.name), False)
     assert links.is_link(mine)
+
+
+@pytest.mark.parametrize("on_land", [False, True])
+def test_outage_only_matters_on_land(tmp_path, monkeypatch, on_land):
+    """Fällt der Dienst nur über dem Meer aus, entsteht die Textur trotzdem."""
+    cell = ortho_build.cell_at(53.5, 7.5, 14)
+    s, w, n, e = cell.bounds
+    mid = (s + n) / 2
+    store = TileStore(tmp_path / "bilder")
+
+    def get(src, z, x, y):
+        if (y - cell.y) < 8 or on_land:                         # Nordhälfte: Meer
+            raise RuntimeError("Dienst weg")
+        return jpg(Image.new("RGB", (256, 256), (90, 120, 70)))
+    monkeypatch.setattr(store, "get", get)
+    south = mid - (n - s) / 8
+    p = [(w, s), (e, s), (e, south), (w, south)]
+    land = np.array([[(*p[i], 0) for i in t] for t in ((0, 1, 2), (0, 2, 3))], float)
+
+    def build():
+        return ortho_build.build_textures(tmp_path / "paket", (53, 7), [cell], SOURCES[1], store, [land], [],
+                                          threading.Event(), lambda *a: None)
+    if on_land:
+        with pytest.raises(RuntimeError, match="Dienst weg"):
+            build()
+    else:
+        assert build()[1] == []

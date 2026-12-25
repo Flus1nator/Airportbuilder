@@ -50,8 +50,9 @@ class Source:
         return any(a[0] < n and a[2] > s and a[1] < e and a[3] > w for a in self.areas)
 
 
-def _land(key: str, title: str, url: str, layer: str, area: tuple[float, float, float, float], credit: str, first_zl: int = 0) -> Source:
-    return Source(key, title, url, (area,), credit, layer=layer, first_zl=first_zl)
+def _land(key: str, title: str, url: str, layer: str, area: tuple[float, ...], credit: str, first_zl: int = 0,
+          more: tuple = ()) -> Source:
+    return Source(key, title, url, (area, *more), credit, layer=layer, first_zl=first_zl)
 
 
 # Digitale Orthophotos (20 cm) der Landesvermessungen, jeweils als offene Daten freigegeben
@@ -61,7 +62,7 @@ GERMANY = (
     _land("DENW", "Nordrhein-Westfalen", "https://www.wms.nrw.de/geobasis/wms_nw_dop", "nw_dop_rgb",
           (50.32, 5.86, 52.54, 9.47), "Geobasis NRW (dl-de/zero-2-0)"),
     _land("DESH", "Schleswig-Holstein", "https://dienste.gdi-sh.de/WMS_SH_DOP20col_OpenGBD", "sh_dop20_rgb",
-          (53.35, 7.8, 55.06, 11.35), "GeoBasis-DE/LVermGeo SH (CC BY 4.0)"),
+          (53.35, 8.85, 55.06, 11.35), "GeoBasis-DE/LVermGeo SH (CC BY 4.0)", more=((53.97, 7.8, 55.06, 8.85),)),   # Westküste und Helgoland
     _land("DEHH", "Hamburg", "https://geodienste.hamburg.de/HH_WMS_DOP", "DOP20",
           (53.39, 9.72, 53.75, 10.33), "FHH, LGV (dl-de/by-2-0)"),
     _land("DEHB", "Bremen", "https://geodienste.bremen.de/wms_dop20_2023", "DOP20_2023_HB",
@@ -98,7 +99,7 @@ SOURCES = (
            info_url="https://www.ign.es/wms-inspire/pnoa-ma?service=WMS&request=GetFeatureInfo&version=1.1.1"
                     "&layers=OI.MosaicElement&query_layers=OI.MosaicElement&styles=&srs=EPSG:4326"
                     "&format=image/png&width=101&height=101&x=50&y=50&info_format=text/plain&bbox={bbox}"),
-    Source("DEU", "Deutschland: Luftbilder der Bundesländer (DOP20)", "", tuple(p.areas[0] for p in GERMANY),
+    Source("DEU", "Deutschland: Luftbilder der Bundesländer (DOP20)", "", tuple(a for p in GERMANY for a in p.areas),
            "Landesvermessungen der Bundesländer", parts=GERMANY),
     Source("BMAT", "Österreich: basemap.at",
            "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg",
@@ -362,14 +363,23 @@ class TileStore:
             self.failed += 1
         raise RuntimeError(f"Luftbilddienst nicht erreichbar: {error}")
 
-    def mosaic(self, src: Source, z: int, x: int, y: int, n: int, stop: threading.Event | None = None) -> Image.Image:
-        """n x n Kacheln als ein Bild; fehlende Kacheln bleiben schwarz."""
+    def mosaic(self, src: Source, z: int, x: int, y: int, n: int, stop: threading.Event | None = None,
+               lost: list[str] | None = None) -> Image.Image:
+        """n x n Kacheln als ein Bild; fehlende Kacheln bleiben schwarz.
+
+        Mit `lost` landen Ausfälle des Dienstes dort, statt abzubrechen: Über offenem Meer sind sie belanglos."""
         out = Image.new("RGB", (n * 256, n * 256))
 
         def load(i: int):
             if stop is not None and stop.is_set():
                 return None
-            data = self.get(src, z, x + i % n, y + i // n)
+            try:
+                data = self.get(src, z, x + i % n, y + i // n)
+            except RuntimeError as ex:
+                if lost is None:
+                    raise
+                lost.append(str(ex))
+                return None
             return Image.open(io.BytesIO(data)).convert("RGB") if data else None
 
         for i, im in enumerate(self.pool.map(load, range(n * n))):

@@ -147,13 +147,13 @@ def apply_tones(im: Image.Image, bounds: tuple[float, float, float, float], tile
 # ------------------------------------------------------------------ Bild einer Textur
 
 def cell_image(store: TileStore, src: Source, cell: Cell, tile: Tile, tones: list[Tone], size: int = SIZE,
-               stop: threading.Event | None = None) -> Image.Image:
+               stop: threading.Event | None = None, lost: list[str] | None = None) -> Image.Image:
     """Farbbild der Textur; für Vorschauen aus gröberen Kacheln."""
     z, n = cell.zl, TILES
     while n * 256 > size and z > 14:
         z, n = z - 1, n // 2
     k = TILES // n
-    im = store.mosaic(src, z, cell.x // k, cell.y // k, n, stop)
+    im = store.mosaic(src, z, cell.x // k, cell.y // k, n, stop, lost)
     if im.width != size:
         im = im.resize((size, size), Image.LANCZOS)
     return apply_tones(im, cell.bounds, tile, tones)
