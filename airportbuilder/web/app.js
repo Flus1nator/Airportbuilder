@@ -1299,6 +1299,8 @@ function fillSettings() {
   $("#set-backup-on").checked = s.backup_on ?? true;
   backupNote();
   $("#set-margin").value = s.margin_m ?? 400;
+  $("#set-port").value = s.port ?? "";
+  portNote("");
   $("#set-nrw").checked = s.use_nrw ?? true;
   $("#set-inside").checked = s.only_inside_aerodrome ?? true;
   $("#set-excl").checked = s.exclude_autogen ?? true;
@@ -1336,10 +1338,28 @@ $("#set-extern-clear").addEventListener("click", () => setProviders({ remove: tr
 $("#set-ortho4xp-load").addEventListener("click", () => setProviders({ dir: $("#set-ortho4xp").value.trim() }));
 // Eine bevorzugte Quelle muss auch eingeschaltet sein
 $("#set-source").addEventListener("change", (e) => { const b = $$("#set-sources input, #set-extern input").find((x) => x.dataset.source === e.target.value); if (b) b.checked = true; });
+// Port: leer = Standard (null), sonst eine ganze Zahl von 1024 bis 65535. undefined = ungültig
+function portValue() {
+  const box = $("#set-port"), v = Number(box.value);
+  if (box.value === "" && !box.validity.badInput) return null;
+  return Number.isInteger(v) && v >= 1024 && v <= 65535 ? v : undefined;
+}
+function portNote(text) {
+  $("#set-port-note").textContent = text;
+  $("#set-port-note").classList.toggle("hidden", !text);
+}
+$("#set-port").addEventListener("input", () => portNote(""));
 $("#btn-settings").addEventListener("click", async () => {
+  const port = portValue();
+  if (port === undefined) {
+    portNote("Bitte eine Zahl von 1024 bis 65535 eingeben oder das Feld leer lassen. Nichts gespeichert.");
+    $("#setg-xp").open = true; $("#set-port").focus();
+    $("#set-status").textContent = "✗ Nicht gespeichert: Der Port ist ungültig.";
+    return;
+  }
   let d;
   try { d = await api("/api/settings", {
-    xplane_root: $("#set-root").value.trim(), dsftool: $("#set-dsftool").value.trim(),
+    xplane_root: $("#set-root").value.trim(), dsftool: $("#set-dsftool").value.trim(), port,
     margin_m: Number($("#set-margin").value) || 400, use_nrw: $("#set-nrw").checked,
     only_inside_aerodrome: $("#set-inside").checked, exclude_autogen: $("#set-excl").checked,
     check_updates: $("#set-updates").checked, openaip_key: $("#set-openaip").value.trim(), ortho_dir: $("#set-ortho").value.trim(),

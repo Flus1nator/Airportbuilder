@@ -549,6 +549,9 @@
         <div class="turn"><input id="set-dsftool" type="text" spellcheck="false">
           <button type="button" class="btn browse hidden" data-for="set-dsftool">Durchsuchen …</button></div>
         <div id="tools-status" class="muted small"></div>
+        <label for="set-port">Port der Oberfläche (leer = Standard 28407), gilt nach dem Neustart</label>
+        <input id="set-port" type="number" min="1024" max="65535" step="1" placeholder="28407">
+        <div id="set-port-note" class="small rt-warn hidden" role="alert"></div>
         </div></details>
         <details class="setg" id="setg-sources"><summary>Bildquellen für Orthos<small id="setg-sources-sub"></small></summary><div>
           <details class="set-sub"><summary>Freie Dienste <span id="set-free-n" class="muted small"></span></summary><div id="set-sources"></div></details>
