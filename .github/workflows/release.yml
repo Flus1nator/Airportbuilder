@@ -135,6 +135,11 @@ jobs:
             docker run --rm -v "$PWD/dist/Airportbuilder:/quelle:ro" "$image" sh -c \
               'cp -r /quelle /tmp/app && { /tmp/app/Airportbuilder --net-check /tmp/netz.json; code=$?; cat /tmp/netz.json; exit $code; }'
           done
+          # Arch: /bin/sh braucht eine neuere readline als die mitgelieferte (0.11.0 öffnete dort keinen Browser)
+          docker run --rm -v "$PWD/dist/Airportbuilder:/quelle:ro" archlinux:latest sh -c '
+            cp -r /quelle /tmp/app
+            printf "#!/bin/sh\necho \"\$1\" > /tmp/url\n" > /tmp/browser; chmod +x /tmp/browser
+            BROWSER=/tmp/browser timeout 20 /tmp/app/Airportbuilder; cat /tmp/url; grep -q "^http://127.0.0.1:" /tmp/url'
           tar -C dist -czf "Airportbuilder-${{ needs.prepare.outputs.version }}-linux-x86_64.tar.gz" Airportbuilder
       - uses: actions/upload-artifact@v4
         with:

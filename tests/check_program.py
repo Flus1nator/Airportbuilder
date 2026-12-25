@@ -71,6 +71,23 @@ def main() -> None:
         assert code == 0 and all((app / "tools" / tools.file_name(t)).is_file() for t in tools.TOOLS), "Netzwerktest"
         assert list(app.glob("_internal/certifi/cacert.pem")), "Zertifikate fehlen im Programm"
 
+        if sys.platform.startswith("linux"):            # der Browser darf keine mitgelieferten Bibliotheken laden
+            seen, browser = tmp / "browser.txt", tmp / "browser"
+            browser.write_text(f'#!/bin/sh\necho "url=$1 lib=$LD_LIBRARY_PATH" > "{seen}.neu"\nmv "{seen}.neu" "{seen}"\n')
+            browser.chmod(0o755)
+            p = subprocess.Popen([str(app / exe.name)], env={**env, "BROWSER": str(browser), "LD_LIBRARY_PATH": "/eigene"})
+            try:
+                end = time.monotonic() + 60
+                while not seen.is_file():
+                    assert p.poll() is None and time.monotonic() < end, "Browser nicht geöffnet"
+                    time.sleep(.2)
+            finally:
+                p.kill()
+                p.wait()
+            text = seen.read_text()
+            assert "url=http://127.0.0.1:" in text and text.strip().endswith("lib=/eigene"), text
+            print("Browser: startet mit den Bibliotheken des Systems")
+
         if "--window" in sys.argv:
             app = tmp / "programm 2"
             shutil.copytree(exe.parent, app, symlinks=True)
