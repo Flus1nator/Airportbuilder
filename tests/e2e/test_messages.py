@@ -98,3 +98,11 @@ def test_tools_bar_leaves_the_3d_bar_free(app, ui, width, height):      # F9
         return [...document.querySelectorAll('.update-bar')].filter((e) => e.checkVisibility()).filter((e) => { const r = e.getBoundingClientRect();
           return r.bottom > bar.top && r.top < bar.bottom; }).map((e) => e.id); }""")
     assert not covered and not bands
+
+
+def test_scenery_search_says_why_a_source_is_missing(app, ui):
+    app.net.fail("gateway", "500")
+    app.net.fail("simmarket", "timeout")
+    ui.open_airport("EDXX")
+    said = ui.text("#scn-status")
+    assert "X-Plane Scenery Gateway antwortet mit Fehler 500." in said and "simMarket ist nicht erreichbar." in said, said

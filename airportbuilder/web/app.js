@@ -1222,7 +1222,7 @@ function renderSceneries(r) {
   $("#scn-status").textContent = n ? `${n} Verbesserung${n === 1 ? "" : "en"} gefunden (Stand ${r.checked}).`
     : `Keine Szenerie gefunden, die besser wäre (Stand ${r.checked}).`;
   const errs = Object.entries(r.errors || {});
-  if (errs.length) $("#scn-status").textContent += ` Nicht erreichbar: ${errs.map((e) => e[0]).join(", ")}.`;
+  if (errs.length) $("#scn-status").textContent += ` ${errs.map((e) => e[1]).join(" ")}`;     // als Text: nichts zu maskieren
   $("#scn-badge").textContent = n; $("#scn-badge").classList.toggle("hidden", !n);
   const inst = r.installed.length ? r.installed.map((i) => i.name).join(", ") : "keine eigenen Pakete";
   $("#scn-installed").textContent = `Installiert: ${r.baseline} · Custom Scenery: ${inst}`;
