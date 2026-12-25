@@ -1,0 +1,7 @@
+# Nur zum Testen, gehört nicht ins Programm
+-r requirements.txt
+pytest>=9
+pytest-cov>=7
+pytest-timeout>=2.4
+pytest-xdist>=3.8
+playwright>=1.60
