@@ -52,6 +52,11 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "    return False\n    write(root, left)", "tests/test_disk_safety.py::test_undo_restores_every_byte"),
     ("Knopf „Auswahl aufheben“ ohne Wirkung", "web/tilegrid.js", '$("#ot-clear").addEventListener("click", () => {', "void (() => {",
      "tests/e2e/test_orthos.py::test_typed_tile_and_clear_button"),
+    ("Doppelklick startet zwei Programme", "instance.py", "        while not (held := _lock(f)) and time.monotonic() < end:", "        while not (held := True):",
+     "tests/test_instance.py::test_double_click_starts_only_one"),
+    ("„Tor nach links“ bleibt mittig", "claude_api.py", "    x0 = left if left >= 0 else (", "    x0 = (", "tests/test_claude_api.py::test_gate_can_stand_at_the_left_corner"),
+    ("W8 „Verwerfen“ setzt den Vorschlag ein", "web/claude.js", 'button("Verwerfen", "btn", () => decide(false))', 'button("Verwerfen", "btn", () => decide(true))',
+     "tests/e2e/test_claude.py::test_each_way_ends_in_the_same_card"),
 ]
 
 

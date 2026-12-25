@@ -15,4 +15,9 @@ WISHES: list[tuple[str, str]] = [
     ("W2 Jede Kachel wählbar", "test_orthos.py::test_select_a_tile_without_orthos"),
     ("W3 Einzelne Landmarken nach der Untersuchung", "test_region_choice.py::test_landmarks_without_orthos"),
     ("F5 Orthos und Landmarken in einer Änderung", "test_region_choice.py::test_orthos_and_landmarks_share_one_change"),
+    ("W8 Drei Wege zu Claude", "test_claude.py::test_each_way_ends_in_the_same_card"),
+    ("W8 Prompt erst ansehen, dann kopieren", "test_claude.py::test_prompt_is_shown_before_it_is_copied"),
+    ("W9 Ein Weg zur Zeit, die Wahl bleibt", "test_claude.py::test_way_is_kept_and_only_this_way_is_used"),
+    ("Erste Nachricht der Claude-Hilfe", "test_claude.py::test_greeting_comes_first_every_time"),
+    ("Erst erzeugen, dann importieren", "test_orthos.py::test_build_and_import_exactly_one_tile"),
 ]
