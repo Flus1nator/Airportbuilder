@@ -14,7 +14,7 @@ const lmCat = (it) => LM.cats.find((c) => c.id === (it.cat || "sights")) || LM.c
 const lmNum = (v) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 });
 const lmMade = (id) => LM.made.some((x) => x.id === id);
 const lmOrder = () => LM.cats.filter((c) => LM.items.some((x) => lmCat(x) === c));
-const LM_STATE = { importiert: ["rt-new", "in X-Plane"], vorhanden: ["rt-old", "schon vorhanden"], einfach: ["rt-old", "einfache Form"] };
+const LM_STATE = { importiert: ["rt-new", "in X-Plane"], vorhanden: ["rt-old", "schon vorhanden"], einfach: ["rt-old", "einfache Form"], fehlt: ["ch-back", "fehlt"] };
 const LM_MAX_KM = 650;
 
 // ------------------------------------------------------------------ Rahmen: feste Größe, die Karte darunter bestimmt den Bereich
@@ -80,7 +80,7 @@ function lmFacts(it) {
   return `${it.group !== lmCat(it).title && it.group !== "Mallorca" ? `${esc(it.group)}, ` : ""}${it.estimated ? "ca. " : ""}${lmNum(it.height)} m hoch`;
 }
 function lmRow(it) {
-  const st = lmMade(it.id) ? ["ch-ready", "erzeugt"] : LM_STATE[it.status];
+  const st = lmMade(it.id) ? ["ch-ready", "erzeugt"] : it.status === "fehlt" ? null : LM_STATE[it.status];    // „fehlt“ ist in dieser Liste der Normalfall
   return `<li data-id="${esc(it.id)}"><input type="checkbox" class="lm-on" aria-label="${esc(it.name)}"${LM.on.has(it.id) ? " checked" : ""}${it.status === "importiert" ? ' title="Ankreuzen, um sie neu zu erzeugen und beim Import zu aktualisieren"' : ""}>
     <div class="lm-text"><button type="button" class="lm-go" title="Auf der Karte zeigen">${esc(it.name)}</button>
       <div class="muted small">${it.estimated && it.height ? `<label class="lm-h" title="Höhe nicht belegt. Hier lässt sie sich anpassen.">ca. <input type="number" min="5" max="400" step="0.5" value="${it.height}"> m, geschätzt</label>` : lmFacts(it)}</div>

@@ -37,6 +37,13 @@ function logLine(msg) {
   el.scrollTop = el.scrollHeight;
   $("#log-last").textContent = msg;
 }
+// Unbehandelte Fehler sonst nirgends zu sehen: ins Protokoll schreiben und es aufklappen
+function showUiError(err, text) {
+  logLine(`Fehler in der Oberfläche: ${err?.message || text || err}`);
+  $("#log").classList.remove("hidden");
+}
+window.addEventListener("error", (e) => showUiError(e.error, e.message));
+window.addEventListener("unhandledrejection", (e) => showUiError(e.reason));
 async function pollLog() {
   try {
     const d = await api(`/api/log?since=${S.logNext}`);
