@@ -13,8 +13,8 @@ from typing import Iterable
 
 from PIL import Image, ImageOps
 
-from . import landmarks, photomodel
-from .geo import centroid, distance_m, oriented_dims, point_in_ring, to_local
+from . import geo, landmarks, photomodel
+from .geo import distance_m, oriented_dims, point_in_ring, to_local
 from .osm import join_rings
 
 Pt = tuple[float, float]
@@ -22,6 +22,12 @@ RADIUS = {"lock": 300.0, "stadium": 230.0, "industry": 600.0, "power": 600.0, "h
 MAX_PARTS = 44                          # so viele Bauten einer Anlage höchstens, die auffälligsten zuerst
 GROUND = 2.5                            # so tief reichen lange Bauten in den Boden, damit sie am Hang nicht schweben
 CONCRETE, STEEL, WATER = "#b4b0a6", "#6f8794", "#34525c"
+
+
+def centroid(pts: list[Pt]) -> Pt:
+    """Mitte eines Punkts, einer Linie oder eines Umrisses. Der doppelte Schlusspunkt eines Rings zählt nicht mit."""
+    pts = pts[:-1] if len(pts) > 1 and pts[0] == pts[-1] else pts
+    return geo.centroid(pts)
 
 
 class Frame:
@@ -201,7 +207,7 @@ def lock(e: dict, near: list[dict]) -> tuple[dict, list[str]]:
             a, b = b, a
         ln, wd = landmarks._metres(s["tags"].get("maxlength")), landmarks._metres(s["tags"].get("maxwidth")) or landmarks._metres(s["tags"].get("width")) or s.get("width")
         real = math.dist(a, b)
-        doors = sorted(p[0] for g in gates for p in [fr.ring([centroid(g["pts"]) if len(g["pts"]) > 2 else g["pts"][0]])[0]]
+        doors = sorted(p[0] for g in gates for p in [fr.ring([centroid(g["pts"])])[0]]
                        if a[0] - 15 <= p[0] <= b[0] + 15 and abs(p[1] - (a[1] + b[1]) / 2) < 14)
         x0, x1 = (doors[0], doors[-1]) if len(doors) > 1 and doors[-1] - doors[0] > 20 else (a[0], b[0])
         if x1 - x0 < 15 and ln:
@@ -354,7 +360,7 @@ def works(e: dict, near: list[dict], harbour: bool = False) -> tuple[dict, list[
     """Die auffälligsten Bauten einer Anlage: hohe Gebäude, Tanks, Silos, Schornsteine und Krane."""
     fr, kit = Frame(e["lon"], e["lat"]), Kit()
     area = next((s["pts"] for s in near if s["osm"] == e.get("osm") and s["closed"]), None)
-    inside = lambda s: area is None or point_in_ring(centroid(s["pts"]) if len(s["pts"]) > 2 else s["pts"][0], area)
+    inside = lambda s: area is None or point_in_ring(centroid(s["pts"]), area)
     todo, guess = [], 0
     for s in near:
         t, mm = s["tags"], s["tags"].get("man_made", "")
@@ -379,7 +385,7 @@ def works(e: dict, near: list[dict], harbour: bool = False) -> tuple[dict, list[
         if len(kit.bodies) > photomodel.MAX_BODIES - 7:
             break
         guess += not known
-        c = centroid(s["pts"]) if len(s["pts"]) > 2 else s["pts"][0]
+        c = centroid(s["pts"])
         x, y = fr.ring([c])[0]
         if kind == "crane":
             _crane(kit, x, y, h, s, fr)
