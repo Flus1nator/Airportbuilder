@@ -3,6 +3,7 @@
    als OBJ8 mit ihren Texturen, darunter die Ortho4XP-Luftbilder. */
 import * as THREE from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
+import { showFrame } from "./frames.js";
 
 const $ = (s) => document.querySelector(s);
 const V = {
@@ -113,8 +114,7 @@ function resize() {
 
 function loop() {
   V.raf = requestAnimationFrame(loop);
-  V.controls.update();
-  V.renderer.render(V.scene, V.camera);
+  showFrame(V, V.controls.update());
 }
 
 function close() {

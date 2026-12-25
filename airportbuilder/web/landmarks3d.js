@@ -2,6 +2,7 @@
 import * as THREE from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { geometry } from "./viewer.js";
+import { showFrame } from "./frames.js";
 
 const $ = (s) => document.querySelector(s);
 const W = { id: null, raf: 0, no: 0, keep: [] };
@@ -45,7 +46,7 @@ function resize() {
   W.camera.aspect = h.clientWidth / h.clientHeight;
   W.camera.updateProjectionMatrix();
 }
-function loop() { W.raf = requestAnimationFrame(loop); W.controls.update(); W.renderer.render(W.scene, W.camera); }
+function loop() { W.raf = requestAnimationFrame(loop); showFrame(W, W.controls.update()); }
 function close() { $("#lm-viewer").classList.add("hidden"); cancelAnimationFrame(W.raf); W.raf = 0; W.no++; }
 function step(d) {
   const ids = [...document.querySelectorAll("#lm-made li[data-id]")].map((x) => x.dataset.id).filter((x, i, a) => a.indexOf(x) === i);

@@ -2,6 +2,7 @@
 import * as THREE from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { geometry } from "./viewer.js";
+import { showFrame } from "./frames.js";
 
 const $ = (s) => document.querySelector(s);
 const FT = 0.3048, STEP_M = 4000, MARK_M = 14000;       // nach dieser Strecke wird das Gelände nachgeladen
@@ -186,7 +187,7 @@ function loop(t) {
     if (F.dist >= total()) { F.play = false; label(); }
     look();
   }
-  F.renderer.render(F.scene, F.camera);
+  showFrame(F, F.play);
 }
 async function open(plan) {
   if (!F.renderer) init();

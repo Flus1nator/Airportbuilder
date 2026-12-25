@@ -4,6 +4,7 @@ import * as THREE from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { geometry } from "./viewer.js";
 import { createKit, footprint, wallGroups, bbox, toWorld, outlineOk, applyOutline } from "./kit3d.js";
+import { showFrame } from "./frames.js";
 
 const MATS = { putz: "Putz", farbe: "Glatte Farbe", trapez: "Trapezblech", well: "Wellblech / Welleternit", ziegel: "Ziegelmauerwerk",
   beton: "Beton", holz: "Holzbretter", glas: "Glas", pappe: "Dachpappe", dachziegel: "Dachziegel" };
@@ -621,7 +622,7 @@ function init3D() {
   new ResizeObserver(resize).observe(el("3d"));
   new ResizeObserver(() => { P.view = null; drawPane(); }).observe(canvas.parentElement);
 }
-function loop() { G.raf = requestAnimationFrame(loop); G.controls.update(); G.kit.update(); G.renderer.render(G.scene, G.camera); }
+function loop() { G.raf = requestAnimationFrame(loop); const moved = G.controls.update(); G.kit.update(); showFrame(G, moved); }
 function resize() {
   if (el("root").classList.contains("hidden") || !G.renderer) return;
   const w = el("3d").clientWidth, h = el("3d").clientHeight;

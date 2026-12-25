@@ -3,6 +3,7 @@
 import * as THREE from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { geometry } from "./viewer.js";
+import { showFrame } from "./frames.js";
 
 const A = { recipe: null, near: [], picked: new Set(), photos: [], result: null, origin: {}, running: false, timer: 0, use: {}, choice: {}, saved: null, no: 0 };
 const G = {};
@@ -199,7 +200,7 @@ function resize() {
   G.renderer.setPixelRatio(window.devicePixelRatio || 1); G.renderer.setSize(w, h);
   G.camera.aspect = w / h; G.camera.updateProjectionMatrix();
 }
-function loop() { G.raf = requestAnimationFrame(loop); G.controls.update(); G.renderer.render(G.scene, G.camera); }
+function loop() { G.raf = requestAnimationFrame(loop); showFrame(G, G.controls.update()); }
 function clear3D() {
   for (const m of [...G.model.children]) { G.model.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); }
 }
