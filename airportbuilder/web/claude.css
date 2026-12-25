@@ -25,3 +25,11 @@ body.cl-open #pb-root { right: min(560px, 45vw); }
 .cl-note { padding: 4px 16px 10px; }
 .cl-bad { color: var(--danger); }
 .cl-return { position: fixed; right: 16px; bottom: 44px; z-index: 3300; box-shadow: 0 4px 18px rgba(0, 0, 0, .5); }
+.cl-way { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.cl-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.cl-acts { display: flex; gap: 8px; margin: 8px 0 4px; }
+.cl-acts > .btn { flex: 1; }
+.cl-compose textarea { width: 100%; }
+#cl-prompt { font: 12px/1.45 ui-monospace, Consolas, monospace; max-height: max(120px, calc(100vh - 480px)); resize: vertical; }
+.cl-steps { margin: 0 0 10px; padding-left: 20px; }
+.cl-steps li { margin: 0 0 8px; }

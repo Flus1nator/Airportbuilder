@@ -1,47 +1,211 @@
-/* „Claude um Hilfe bitten“: Chat rechts neben dem Baukasten (window.AB_claude).
-   Braucht api() aus app.js und goArea() aus nav.js. Texte kommen nur über textContent in die Seite. */
+/* „Claude um Hilfe bitten“: Chat rechts neben dem Baukasten (window.AB_claude), auf drei Wegen:
+   Prompt kopieren, Claude Desktop oder API-Schlüssel. Es gilt immer genau der in den Einstellungen gewählte.
+   Braucht api() und S aus app.js und goArea() aus nav.js. Texte kommen nur über textContent in die Seite. */
 "use strict";
 
 (() => {
-  const C = { opts: null, root: null, ui: {}, chat: null, set: false, outcome: [], busy: false, timer: 0, gen: 0, sig: "", bodies: "" };
+  const C = { opts: null, root: null, ui: {}, chat: null, set: false, outcome: [], busy: false, timer: 0, gen: 0, sig: "", bodies: "",
+    way: "prompt", last: "", bridge: "", sent: "", poll: 0 };
+  const WAYS = { prompt: "Prompt kopieren", desktop: "Claude Desktop", api: "API-Schlüssel" };
+  const NOTES = {
+    prompt: "Das Programm sendet nichts. Du entscheidest, was du bei Claude einfügst.",
+    desktop: "Der Chat läuft in Claude Desktop. Claude Desktop gibt es für Windows und macOS, für Linux nennt Anthropic solche Erweiterungen nicht.",
+    api: "Deine Nachricht und das Modell gehen an Anthropic, abgerechnet über deinen API-Schlüssel. Anthropic speichert Anfragen bis zu 30 Tage.",
+  };
+  const chosenWay = () => (Object.hasOwn(WAYS, S.settings?.claude_way) ? S.settings.claude_way : "prompt");
 
   const make = (tag, props = {}, kids = []) => {
     const e = Object.assign(document.createElement(tag), props);
     e.append(...kids);
     return e;
   };
-  const button = (text, className, onclick) => make("button", { type: "button", textContent: text, className, onclick });
+  const button = (text, className, onclick, id = "") => make("button", { type: "button", textContent: text, className, onclick, ...(id && { id }) });
+  const actions = (...kids) => make("div", { className: "cl-acts" }, kids);
 
   function build() {
     if (C.root) return;
     const u = C.ui;
-    u.back = button("← Zurück zum Baukasten", "btn cl-back", () => { const back = C.opts?.onBack; close(); back?.(); });
-    u.fresh = button("Neuer Chat", "btn tiny", () => start());
-    u.log = make("div", { className: "cl-log", role: "log" });
+    u.back = button("← Zurück zum Baukasten", "btn cl-back", () => { const back = C.opts?.onBack; hide(); back?.(); }, "cl-back");
+    u.fresh = button("Neuer Chat", "btn tiny", () => start(), "cl-new");
+    u.way = make("span");
+    u.log = make("div", { className: "cl-log", role: "log", id: "cl-log" });
     u.wait = make("div", { className: "cl-wait hidden", role: "status" });
-    u.send = button("Senden", "btn primary cl-send", send);
-    u.input = make("textarea", { rows: 2, placeholder: "Was soll Claude ändern?", maxLength: 8000 });
-    u.input.setAttribute("aria-label", "Nachricht an Claude");
-    u.input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
-    });
-    u.photos = make("input", { type: "checkbox" });
-    u.photoRow = make("label", { className: "check small cl-photos hidden" }, [u.photos, " Fotos mitsenden (höchstens 4)"]);
+    buildApi();
+    buildPrompt();
+    buildDesktop();
     u.setup = make("div", { className: "cl-setup hidden" }, [
       make("p", { textContent: "Damit Claude helfen kann, braucht das Programm deinen eigenen API-Schlüssel von Anthropic. Abgerechnet wird dort nach Nutzung, unabhängig von einem Claude-Abo. Den Schlüssel trägst du in den Einstellungen unter „Claude“ ein." }),
-      button("Schlüssel in den Einstellungen eintragen", "btn primary", toSettings)]);
-    u.compose = make("div", { className: "cl-compose" }, [u.photoRow, make("div", { className: "cl-row" }, [u.input, u.send]),
-      make("div", { className: "muted small", textContent: "Enter sendet, Umschalt+Enter beginnt eine neue Zeile" })]);
+      button("Schlüssel in den Einstellungen eintragen", "btn primary", toSettings, "cl-setup-key")]);
+    u.compose = make("div", { className: "cl-compose" });
+    u.note = make("div", { className: "cl-note muted small" });
     C.root = make("aside", { className: "cl-root hidden", tabIndex: -1 }, [
       make("div", { className: "cl-head" }, [make("div", { className: "cl-bar" }, [u.back, u.fresh]),
         make("h2", { textContent: "Claude um Hilfe bitten" }),
-        make("div", { className: "muted small", textContent: "Claude sieht dein Modell im Baukasten und schlägt Änderungen vor" })]),
-      u.log, u.wait, u.setup, u.compose,
-      make("div", { className: "cl-note muted small", textContent: "Deine Nachricht und das Modell gehen an Anthropic, abgerechnet über deinen API-Schlüssel. Anthropic speichert Anfragen bis zu 30 Tage." })]);
+        make("div", { className: "muted small", textContent: "Claude sieht dein Modell im Baukasten und schlägt Änderungen vor" }),
+        make("div", { className: "cl-way" }, [u.way, button("in den Einstellungen ändern", "cl-link", toSettings, "cl-change")])]),
+      u.log, u.wait, u.setup, u.compose, u.note]);
     C.root.setAttribute("aria-label", "Claude um Hilfe bitten");
     C.root.addEventListener("keydown", (e) => e.stopPropagation());      // keine Kurzbefehle des Editors auslösen
     document.body.append(C.root);
     window.addEventListener("resize", place);
+  }
+
+  function wishBox() {
+    const input = make("textarea", { id: "cl-wish", rows: 2, placeholder: "Was soll Claude ändern?", maxLength: 8000 });
+    input.setAttribute("aria-label", "Was soll Claude ändern?");
+    return input;
+  }
+
+  function buildApi() {
+    const u = C.ui;
+    u.send = button("Senden", "btn primary cl-send", send, "cl-send");
+    u.input = wishBox();
+    u.input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+    });
+    u.photos = make("input", { type: "checkbox", id: "cl-with-photos" });
+    u.photoRow = make("label", { className: "check small cl-photos hidden" }, [u.photos, " Fotos mitsenden (höchstens 4)"]);
+    u.apiBox = [u.photoRow, make("div", { className: "cl-row" }, [u.input, u.send]),
+      make("div", { className: "muted small", textContent: "Enter sendet, Umschalt+Enter beginnt eine neue Zeile" })];
+  }
+
+  // Prompt kopieren: erst den Wunsch, dann den ganzen Text zum Ansehen und Ändern, oder die Antwort einfügen
+  function buildPrompt() {
+    const u = C.ui;
+    u.wish = wishBox();
+    u.prompt = make("textarea", { id: "cl-prompt", rows: 15, spellcheck: false });
+    u.answer = make("textarea", { id: "cl-answer", rows: 4, placeholder: "Antwort hier einfügen (Strg+V)" });
+    u.wishView = [make("div", { className: "cl-row" }, [u.wish]), actions(
+      button("Prompt anzeigen", "btn primary", showPrompt, "cl-show"),
+      button("Antwort einfügen", "btn", () => view("pasteView", u.answer), "cl-paste"))];
+    u.promptView = [make("label", { htmlFor: "cl-prompt", textContent: "Dieser Text geht an Claude. Du kannst ihn ändern." }), u.prompt, actions(
+      button("Kopieren", "btn primary", copyPrompt, "cl-copy"),
+      button("Fotos speichern", "btn", savePhotos, "cl-photos"),
+      button("Zurück", "btn", () => view("wishView", u.wish), "cl-prompt-back"))];
+    u.pasteView = [make("label", { htmlFor: "cl-answer", textContent: "Antwort von Claude" }), u.answer, actions(
+      button("Übernehmen", "btn primary", readAnswer, "cl-read"),
+      button("Abbrechen", "btn", () => view("wishView", u.wish), "cl-cancel"))];
+  }
+
+  function buildDesktop() {
+    const u = C.ui;
+    u.state = make("div", { className: "small", id: "cl-state", role: "status" });
+    const step = (...kids) => make("li", {}, kids);
+    u.desktopBox = [make("ol", { className: "cl-steps small" }, [
+      step("Erweiterung speichern und in Claude Desktop öffnen (nur beim ersten Mal).", make("br"),
+        button("Erweiterung speichern", "btn tiny", saveExtension, "cl-ext")),
+      step("In Claude Desktop schreiben, was sich ändern soll."),
+      step("Den Vorschlag hier einsetzen oder verwerfen.")]), u.state];
+  }
+
+  function view(name, focus) {
+    C.ui.compose.replaceChildren(...C.ui[name]);
+    focus?.focus();
+  }
+
+  // Ein Aufruf für die Wege ohne Schlüssel: Fehler erscheinen im Verlauf, veraltete Antworten fallen weg
+  async function ask(path, body) {
+    const gen = C.gen;
+    try {
+      const d = await api(path, body);
+      return gen === C.gen ? d : null;
+    } catch (e) {
+      if (gen === C.gen) add("error", e.message);
+      return null;
+    }
+  }
+
+  const recipeNow = () => structuredClone(C.opts.getRecipe());
+
+  async function showPrompt() {
+    const wish = C.ui.wish.value.trim();
+    if (wish || !C.last) {
+      const d = await ask("/api/claude_prompt", { recipe: recipeNow(), wish });
+      if (!d) return;
+      C.ui.prompt.value = d.prompt;
+    } else C.ui.prompt.value = C.last;
+    view("promptView", C.ui.prompt);
+    C.ui.prompt.setSelectionRange(0, 0);             // von vorn lesen, nicht beim Schema am Ende
+    C.ui.prompt.scrollTop = 0;
+  }
+
+  async function toClipboard(box) {
+    try { await navigator.clipboard.writeText(box.value); return true; }
+    catch {                                          // ältere Fenster ohne diese Schnittstelle
+      box.focus(); box.select();
+      return document.execCommand("copy");
+    }
+  }
+
+  async function copyPrompt() {
+    const u = C.ui, wish = u.wish.value.trim();
+    if (!await toClipboard(u.prompt)) { add("error", "Kopieren ging nicht. Markiere den Text und drücke Strg+C."); return; }
+    if (wish) add("user", wish);
+    add("claude", "Der Prompt ist kopiert. Füge ihn bei Claude ein, häng die Fotos an und kopiere die Antwort.");
+    C.last = u.prompt.value;
+    u.wish.value = "";
+    view("wishView");
+  }
+
+  async function savePhotos() {
+    const r = recipeNow();
+    const d = await ask("/api/claude_photos", { photos: (C.opts.photos?.() || []).map((p) => p.id), name: r.name });
+    if (!d || !d.count) return;
+    const what = d.count === 1 ? "1 Foto ist" : `${d.count} Fotos sind`;
+    add("claude", d.chosen ? `${what} gespeichert.` : `${what} gespeichert in ${d.folder}`);
+  }
+
+  async function readAnswer() {
+    const recipe = recipeNow();
+    const d = await ask("/api/claude_answer", { recipe, text: C.ui.answer.value });
+    if (!d) return;
+    C.ui.answer.value = "";
+    view("wishView");
+    propose("Die Antwort ist eingelesen.", d, JSON.stringify(recipe.bodies));
+  }
+
+  function propose(text, p, sentBodies) {
+    const bubble = add("claude", text);
+    bubble.append(card(p, sentBodies));
+    for (const n of p.notes || []) bubble.append(make("p", { className: "muted small", textContent: n }));
+    C.ui.log.scrollTop = C.ui.log.scrollHeight;
+  }
+
+  async function saveExtension() {
+    const d = await ask("/api/claude_extension", {});
+    if (d?.file) add("claude", d.chosen ? "Airportbuilder.mcpb ist gespeichert." : `Airportbuilder.mcpb ist gespeichert in ${d.file}`);
+  }
+
+  // ------------------------------------------------------------------ Claude Desktop: Gebäude melden, Vorschläge abholen
+  async function bridgeOpen() {
+    const recipe = recipeNow(), sent = JSON.stringify(recipe.bodies);
+    const d = await api("/api/bridge/open", { recipe, id: C.bridge });
+    C.bridge = d.id; C.sent = sent;
+  }
+
+  function bridgeClose() {
+    clearTimeout(C.poll);
+    const id = C.bridge;
+    C.bridge = C.sent = "";
+    if (id) api("/api/bridge/open", { recipe: null, id }).catch(() => {});          // Programm schon beendet: nichts zu tun
+  }
+
+  const watching = () => C.way === "desktop" && !C.root.classList.contains("hidden");
+
+  async function watch() {
+    clearTimeout(C.poll);
+    const gen = C.gen, turn = C.turn = (C.turn || 0) + 1;
+    try {
+      if (!C.bridge || JSON.stringify(C.opts.getRecipe().bodies) !== C.sent) await bridgeOpen();
+      const d = await api("/api/bridge/poll", { id: C.bridge });
+      if (!d.open) C.bridge = "";                    // Programm neu gestartet: beim nächsten Mal wieder melden
+      else if (!C.ui.state.textContent) C.ui.state.textContent = "Das Gebäude ist für Claude Desktop geöffnet. Warte auf einen Vorschlag …";
+      for (const p of d.proposals) {
+        C.ui.state.textContent = "Vorschlag ist angekommen.";
+        propose("Aus Claude Desktop ist ein Vorschlag angekommen.", p, C.sent);
+      }
+    } catch { /* Programm gerade nicht erreichbar: weiter versuchen */ }
+    if (gen === C.gen && turn === C.turn && watching()) C.poll = setTimeout(watch, 1000);
   }
 
   function place() {
@@ -60,7 +224,7 @@
   // Die Einstellungen liegen unter dem Baukasten: ihn solange ausblenden, mit Knopf zurück.
   function toSettings() {
     const opts = C.opts, editor = document.querySelector("#pb-root:not(.hidden)");
-    close();
+    hide();
     if (editor) {
       editor.classList.add("hidden");
       document.querySelector(".cl-return")?.remove();
@@ -69,13 +233,13 @@
         editor.classList.remove("hidden");
         window.dispatchEvent(new Event("resize"));
         open(opts);
-      });
+      }, "cl-return");
       document.body.append(ret);
     }
     goArea("settings");
     const box = document.getElementById("setg-claude");
     if (box) box.open = true;
-    document.getElementById("set-claude")?.focus();
+    (C.way === "api" ? document.getElementById("set-claude") : document.querySelector(`input[name="claude-way"][value="${C.way}"]`))?.focus();
   }
 
   function add(who, text) {
@@ -97,12 +261,15 @@
         try { C.opts.apply({ ...now, bodies: structuredClone(p.recipe.bodies) }); }
         catch (e) { add("error", e.message); return; }
         C.bodies = JSON.stringify(C.opts.getRecipe().bodies);
+        C.last = "";                                 // der alte Prompt beschreibt das Gebäude nicht mehr
       }
       C.outcome.push({ id: p.id, used });
       row.remove();
       state.textContent = used ? "Eingesetzt" : "Verworfen";
     };
-    row.append(button("Einsetzen", "btn accent", () => decide(true)), button("Verwerfen", "btn", () => decide(false)));
+    const use = button("Einsetzen", "btn accent", () => decide(true)), drop = button("Verwerfen", "btn", () => decide(false));
+    use.dataset.use = drop.dataset.drop = p.id || "";
+    row.append(use, drop);
     return make("div", { className: "cl-card" }, [make("p", { textContent: p.summary }), row, state]);
   }
 
@@ -120,14 +287,16 @@
 
   async function start() {
     const gen = ++C.gen;
-    C.chat = null; C.outcome = [];
+    C.chat = null; C.outcome = []; C.last = "";
     C.ui.log.replaceChildren();
     waiting(false);
     C.ui.setup.classList.add("hidden");
+    C.ui.compose.replaceChildren();
+    for (const box of [C.ui.input, C.ui.wish, C.ui.prompt, C.ui.answer, C.ui.state]) box[box === C.ui.state ? "textContent" : "value"] = "";
     try {
       const d = await api("/api/claude_open", {});
       if (gen !== C.gen) return;
-      C.chat = d.chat; C.set = d.set;
+      C.chat = d.chat; C.set = C.way !== "api" || d.set;
       add("claude", d.greeting);
     } catch (e) {
       if (gen !== C.gen) return;
@@ -136,7 +305,10 @@
     }
     C.ui.setup.classList.toggle("hidden", C.set);
     C.ui.compose.classList.toggle("hidden", !C.set);
-    if (C.set) C.ui.input.focus();
+    if (!C.set) return;
+    if (C.way === "api") view("apiBox", C.ui.input);
+    else if (C.way === "prompt") view("wishView", C.ui.wish);
+    else { view("desktopBox"); watch(); }
   }
 
   async function send() {
@@ -174,6 +346,9 @@
   function open(opts) {
     build();
     C.opts = opts;
+    if (C.way !== chosenWay()) { bridgeClose(); C.chat = null; C.way = chosenWay(); }
+    C.ui.way.textContent = `Weg: ${WAYS[C.way]}`;
+    C.ui.note.textContent = NOTES[C.way];
     document.querySelector(".cl-return")?.remove();
     const u = C.ui;
     u.back.textContent = "← " + (opts.backLabel || "Zurück zum Baukasten");
@@ -182,23 +357,57 @@
     const r = opts.getRecipe(), sig = signature(r), bodies = JSON.stringify(r.bodies);
     const same = C.chat && C.set && ((sig && sig === C.sig) || bodies === C.bodies);
     C.sig = sig; C.bodies = bodies;
-    if (same) u.input.focus();
-    else { u.photos.checked = false; start(); }
+    if (!same) { u.photos.checked = false; bridgeClose(); start(); }
+    else if (C.way === "api") u.input.focus();
+    else if (C.way === "desktop") watch();
   }
 
-  function close() {
+  // Panel zu, Gebäude bleibt im Baukasten offen
+  function hide() {
+    clearTimeout(C.poll);
     if (!C.root || C.root.classList.contains("hidden")) return;
     try { const r = C.opts.getRecipe(); C.sig = signature(r); C.bodies = JSON.stringify(r.bodies); } catch { C.sig = C.bodies = ""; }
     show(false);
+  }
+
+  // Der Baukasten schließt: Claude Desktop hat dann kein Gebäude mehr
+  function close() {
+    hide();
+    bridgeClose();
   }
 
   // ------------------------------------------------------------------ Einstellungen
   const el = (id) => document.getElementById(id);
   let saving = Promise.resolve();
 
+  // app.js füllt die Einstellungen manchmal, bevor wire() gelaufen ist: den Hinweis erst bei Bedarf anlegen
+  function extensionHint() {
+    if (!el("claude-ext-hint")) {
+      el("claude-ways").after(make("div", { id: "claude-ext-hint", className: "muted small",
+        textContent: "Die Erweiterung speicherst du im Baukasten unter „Claude um Hilfe bitten“." }));
+    }
+    return el("claude-ext-hint");
+  }
+
+  function showWay() {
+    const way = chosenWay();
+    const radio = document.querySelector(`input[name="claude-way"][value="${way}"]`);
+    if (radio) radio.checked = true;
+    el("setg-claude-sub").textContent = WAYS[way];
+    el("claude-key-box").classList.toggle("hidden", way !== "api");
+    extensionHint().classList.toggle("hidden", way !== "desktop");
+  }
+
+  async function chooseWay(e) {
+    try {
+      const d = await api("/api/settings", { claude_way: e.target.value });
+      S.settings = d.settings;
+    } catch (ex) { alert(ex.message); }
+    showWay();
+  }
+
   function status(d, text = "", bad = false) {
     if (d) {
-      el("setg-claude-sub").textContent = d.set ? "Eingerichtet" : "Kein Schlüssel";
       el("set-claude-clear").classList.toggle("hidden", !d.set);
       el("set-claude").placeholder = d.set ? `Gespeichert (${d.hint})` : "Schlüssel einfügen";
     }
@@ -208,6 +417,7 @@
 
   async function settings() {
     if (!el("set-claude")) return;
+    showWay();
     try { status(await api("/api/claude_key", {}), el("set-claude-status").textContent); }
     catch (e) { status(null, e.message, true); }
   }
@@ -225,6 +435,7 @@
 
   function wire() {
     if (!el("set-claude")) return;
+    for (const r of document.querySelectorAll('input[name="claude-way"]')) r.addEventListener("change", chooseWay);
     el("set-claude").addEventListener("change", save);
     el("set-claude-test").addEventListener("click", async () => {
       if (await (el("set-claude").value.trim() ? save() : saving) === false) return;
@@ -241,7 +452,7 @@
     settings();
   }
 
-  window.AB_claude = { open, close, settings };
+  window.AB_claude = { open, close, settings, sent: () => C.sent };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
   else wire();
 })();
