@@ -73,6 +73,10 @@ async function open(id) {
   $("#lm-viewer").classList.remove("hidden");
   resize();
   if (!W.raf) loop();
+  // Schlägt das Laden fehl, darf nicht die vorige Landmarke unter den Knöpfen stehen bleiben
+  clear();
+  $("#lm-title").textContent = lmItem(id)?.name || "";
+  $("#lm-info").textContent = "";
   status("Modell wird erzeugt …");
   let d;
   try {
@@ -82,7 +86,6 @@ async function open(id) {
   } catch (e) { if (no === W.no) status("Fehler: " + e.message); return; }
   const map = await texture(d.tex ? `/api/tex?k=${encodeURIComponent(d.tex)}&t=${encodeURIComponent(window.AB_TOKEN)}` : d.texture);
   if (no !== W.no) return;
-  clear();
   $("#lm-title").textContent = d.name;
   $("#lm-info").textContent = [`${Number(d.height).toLocaleString("de-DE")} m hoch`, `${d.triangles.toLocaleString("de-DE")} Dreiecke`, d.source && `Daten: ${d.source}`, d.note].filter(Boolean).join(" · ");
   const model = add(new THREE.Mesh(geometry(d.mesh), new THREE.MeshStandardMaterial({ map, roughness: 0.8, side: THREE.DoubleSide })));

@@ -106,8 +106,28 @@ def test_failed_preview_says_why(ui, monkeypatch):
     ui.page.locator("#lm-status", has_text="Fehler: Netz kaputt").wait_for()
     ui.idle()
 
+
 def test_leaving_the_area_closes_the_preview(ui):
     ui.make_landmarks(1)
     ui.view_3d()
     ui.area("orthos")
     assert not _shown(ui) and ui.page.locator("#step-tiles").is_visible()
+
+
+def test_failed_step_does_not_keep_the_previous_model(ui, monkeypatch):
+    from airportbuilder import server
+    ui.make_landmarks(2)
+    ui.view_3d()
+    first, shown = ui.text("#lm-title"), ui.picture()[1]
+
+    def broken(*_):
+        raise ValueError("Netz kaputt")
+
+    monkeypatch.setitem(server.POST_ROUTES, "/api/landmarks_mesh", broken)
+    ui.expect_error("/api/landmarks_mesh")
+    ui.click("#lm-next")
+    ui.page.locator("#lm-status", has_text="Fehler: Netz kaputt").wait_for()
+    ui.idle()
+    other = next(n for n in ("Leuchtturm Nord", "Leuchtturm Süd") if n != first)
+    assert ui.text("#lm-title") == other and ui.text("#lm-info") == ""
+    assert ui.picture()[1] != shown                      # das Modell der vorigen Landmarke ist weg
