@@ -57,6 +57,8 @@ def start(st: "AppState", step: str, work: Callable[[Task], None]) -> dict:
 def view(c: changes.Change) -> dict:
     return {"id": c["id"], "title": c["title"], "created": c["created"], "events": c.get("events", [])[-12:],
             "folder": c.get("folder", ""), "icao": c.get("icao", ""),
+            "archived": c.get("archived", ""), "region": changes.region(c),
+            "types": [changes.LABELS[k] for k in changes.LABELS if k in c["groups"]],
             "groups": [{"key": k, "label": changes.LABELS[k], "state": g["state"], "size": g["size"], "count": g["count"],
                         "note": g.get("note", ""), "places": sorted({str(Path(i["target"] if i["kind"] == "shared" and g["state"] == changes.ACTIVE else i["where"]).parent)
                                                           for i in g["items"]}),
@@ -65,6 +67,7 @@ def view(c: changes.Change) -> dict:
 
 
 def api_list(st: "AppState", body: dict) -> dict:
+    changes.finish_merges()
     changes.adopt_old(st.settings, st.root)
     running = st.orthos.job.change if st.orthos.job and not st.orthos.job.finished else ""
     back = changes.backup_dir(st.settings)
@@ -135,6 +138,19 @@ def api_undo(st: "AppState", body: dict) -> dict:
     return start(st, f"„{c['title']}“ " + ("ins Backup verschieben" if mode == "backup" else "löschen"), work)
 
 
+def api_archive(st: "AppState", body: dict) -> dict:
+    t = getattr(st, "task", None)
+    if t is not None and not t.finished:
+        raise ValueError(f"Es läuft noch: {t.step}. Bitte kurz warten.")
+    ids = [_load(st, {"id": i})["id"] for i in body.get("ids") or []]     # nichts Laufendes, nur diese Installation
+    return changes.archive(ids, str(body.get("mode") or ""))
+
+
+def api_unarchive(st: "AppState", body: dict) -> dict:
+    changes.unarchive([str(i) for i in body.get("ids") or []])
+    return {}
+
+
 def api_status(st: "AppState", body: dict) -> dict:
     t = getattr(st, "task", None)
     return t.to_json() if t else {"finished": True, "error": "", "notes": [], "done": 0, "total": 0, "step": ""}
@@ -169,4 +185,5 @@ def api_ini_fix(st: "AppState", body: dict) -> dict:
 
 ROUTES = {"/api/changes": api_list, "/api/changes/import": api_import, "/api/changes/undo": api_undo,
           "/api/changes/status": api_status, "/api/changes/rename": api_rename, "/api/changes/forget": api_forget,
+          "/api/changes/archive": api_archive, "/api/changes/unarchive": api_unarchive,
           "/api/scenery/check": api_ini_check, "/api/scenery/fix": api_ini_fix}

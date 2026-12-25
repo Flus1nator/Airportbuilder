@@ -32,6 +32,8 @@ function init() {
   W.controls.maxPolarAngle = Math.PI * 0.495;
   window.addEventListener("resize", resize);
   $("#lm-close").addEventListener("click", close);
+  $("#lm-v-change").addEventListener("click", () => { const id = W.id; close(); window.lmEdit(id, "3d"); });
+  $("#lm-v-photos").addEventListener("click", () => { const id = W.id; close(); window.lmFromPhotos(id, "3d"); });
   $("#lm-prev").addEventListener("click", () => step(-1));
   $("#lm-next").addEventListener("click", () => step(1));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#lm-viewer").classList.contains("hidden")) close(); });
@@ -46,7 +48,7 @@ function resize() {
 function loop() { W.raf = requestAnimationFrame(loop); W.controls.update(); W.renderer.render(W.scene, W.camera); }
 function close() { $("#lm-viewer").classList.add("hidden"); cancelAnimationFrame(W.raf); W.raf = 0; W.no++; }
 function step(d) {
-  const ids = [...document.querySelectorAll("#tab-landmarks li[data-id]")].map((x) => x.dataset.id).filter((x, i, a) => a.indexOf(x) === i);
+  const ids = [...document.querySelectorAll("#lm-made li[data-id]")].map((x) => x.dataset.id).filter((x, i, a) => a.indexOf(x) === i);
   if (ids.length) open(ids[(ids.indexOf(W.id) + d + ids.length) % ids.length]);
 }
 function status(t) { $("#lm-status").textContent = t; $("#lm-status").classList.toggle("hidden", !t); }
@@ -78,15 +80,17 @@ async function open(id) {
     d = await r.json();
     if (!r.ok) throw new Error(d.error);
   } catch (e) { if (no === W.no) status("Fehler: " + e.message); return; }
-  const map = await texture(d.texture);
+  const map = await texture(d.tex ? `/api/tex?k=${encodeURIComponent(d.tex)}&t=${encodeURIComponent(window.AB_TOKEN)}` : d.texture);
   if (no !== W.no) return;
   clear();
   $("#lm-title").textContent = d.name;
   $("#lm-info").textContent = [`${Number(d.height).toLocaleString("de-DE")} m hoch`, `${d.triangles.toLocaleString("de-DE")} Dreiecke`, d.source && `Daten: ${d.source}`, d.note].filter(Boolean).join(" · ");
   const model = add(new THREE.Mesh(geometry(d.mesh), new THREE.MeshStandardMaterial({ map, roughness: 0.8, side: THREE.DoubleSide })));
+  model.rotation.y = -(d.heading || 0) * Math.PI / 180;
   model.castShadow = model.receiveShadow = true;
   model.geometry.computeBoundingBox();
-  const b = model.geometry.boundingBox, c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
+  model.updateMatrixWorld();
+  const b = new THREE.Box3().setFromObject(model), c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
   const s = Math.max(size.x, size.y, size.z, 15), q = s * 1.6;
   c.y = b.max.y * 0.48;
   W.sun.position.set(c.x - q * 0.9, q * 1.5, c.z + q * 1.1);
@@ -94,7 +98,8 @@ async function open(id) {
   Object.assign(W.sun.shadow.camera, { left: -q, right: q, top: q, bottom: -q, near: 1, far: q * 5 });
   W.sun.shadow.camera.updateProjectionMatrix();
   W.controls.target.copy(c);
-  W.camera.position.set(c.x + s * 1.15, c.y + s * 0.55, c.z + s * 1.35);
+  const k = size.y < s * 0.3 ? 0.55 : 1;       // flache Anlagen näher heran
+  W.camera.position.set(c.x + s * 1.15 * k, c.y + s * 0.6 * k, c.z + s * 1.35 * k);
   status(d.ortho.length ? "Luftbild wird geladen …" : "");
   const my = Math.PI * 6371008.8 / 180, mx = my * Math.cos(d.lat * Math.PI / 180);
   await Promise.all(d.ortho.map(async (o) => {

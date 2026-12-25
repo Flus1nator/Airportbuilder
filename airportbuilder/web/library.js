@@ -145,30 +145,33 @@ const seen = new IntersectionObserver((entries) => {      // Bilder erst berechn
 });
 function renderLibrary() {
   const q = $("#lib-filter").value.trim().toLowerCase();
-  const items = LIB.items.filter((i) => !q || `${i.name} ${i.type_text} ${i.origin || ""}`.toLowerCase().includes(q));
-  $("#lib-count").textContent = `${LIB.items.length} Einträge`;
+  const all = LIB.items.filter((i) => !i.draft), kinds = [["", "Alle"], ["building", "Gebäude"], ["landmark", "Landmarken"]], is = (i, k) => !k || (k === "landmark") === !!i.landmark;
+  $("#lib-kinds").innerHTML = kinds.map(([k, t]) => `<button type="button" class="chip${(LIB.kind || "") === k ? " on" : ""}" data-kind="${k}" aria-pressed="${(LIB.kind || "") === k}">${t} (${all.filter((i) => is(i, k)).length})</button>`).join("");
+  const items = all.filter((i) => is(i, LIB.kind)).filter((i) => !q || `${i.name} ${i.type_text} ${i.origin || ""}`.toLowerCase().includes(q));
+  $("#lib-count").textContent = `${all.length} Einträge`;
   $("#lib-list").innerHTML = items.map((i) => `<li data-id="${esc(i.id)}">
     <div class="thumb" data-thumb="${esc(i.id)}">Vorschau …</div>
     <div class="body"><div class="name">${esc(i.name)}</div>
-      <div class="muted small">${esc(i.type_text)} · ${esc(i.size_text)}</div>
+      <div class="muted small">${i.landmark ? "Landmarke" : esc(i.type_text)} · ${esc(i.size_text)}</div>
       ${i.origin ? `<div class="muted small">Aus: ${esc(i.origin)}</div>` : ""}
       <div class="row wrap"><button class="btn tiny primary" data-act="place">Einsetzen</button>
-        ${i.photo ? '<button class="btn tiny" data-act="photo">Im Editor bearbeiten</button>' : ""}
+        ${i.photo ? '<button class="btn tiny" data-act="photo">Im Baukasten ändern</button>' : ""}
         <button class="btn tiny" data-act="texture">Textur bearbeiten</button>
         <button class="btn tiny" data-act="export" title="Als ZIP in den Download-Ordner legen">Als ZIP</button>
         <button class="btn tiny" data-act="rename">Umbenennen</button>
         <button class="btn tiny danger" data-act="delete">Löschen</button></div></div></li>`).join("")
-    || `<li class="body muted small" style="padding:10px">${LIB.items.length ? "Kein Treffer." : "Noch nichts gespeichert."}</li>`;
+    || `<li class="body muted small" style="padding:10px">${all.length ? "Kein Treffer." : "Noch nichts gespeichert."}</li>`;
   $$("#lib-list [data-thumb]").forEach((el) => seen.observe(el));
 }
 $("#lib-filter").addEventListener("input", renderLibrary);
+$("#lib-kinds").addEventListener("click", (e) => { if (e.target.dataset.kind !== undefined) { LIB.kind = e.target.dataset.kind; renderLibrary(); } });
 $("#lib-list").addEventListener("click", async (ev) => {
   const act = ev.target.dataset.act, it = LIB.items.find((i) => i.id === ev.target.closest("li")?.dataset.id);
   if (!act || !it) return;
   try {
     if (act === "place") return startPlacing({ pts: it.ring, heading: 0, body: { library: it.id }, name: it.name });
     if (act === "texture") return window.AB_texture({ library: it.id });
-    if (act === "photo") return window.AB_photo.edit(it.id);
+    if (act === "photo") return window.AB_photo.edit(it.id, { back: "Zurück zur Bibliothek" });
     if (act === "export") { const d = await api("/api/library_export", { id: it.id }); logLine(`„${it.name}“ gespeichert: ${d.path}`); alert(`Gespeichert unter\n${d.path}`); return; }
     if (act === "rename") {
       const name = prompt("Neuer Name", it.name);
@@ -187,10 +190,9 @@ $("#lib-list").addEventListener("click", async (ev) => {
   } catch (e) { alert(e.message); }
 });
 
-$("#lib-photo").addEventListener("click", () => window.AB_auto?.start({}));
+$("#lib-photo").addEventListener("click", () => window.AB_auto?.start({ back: "Zurück zur Bibliothek" }));
 $("#be-photo").addEventListener("click", () => {
-  const b = findB(S.selected), own = b && LIB.items.find((i) => i.photo && i.id === (b.obj || "").split("/")[1]);
-  if (b) own ? window.AB_photo?.edit(own.id) : window.AB_auto?.start({ building: b.id });
+  if (findB(S.selected)) window.AB_drafts.photos({ building: S.selected });
 });
 $("#lib-import").addEventListener("click", () => $("#lib-file").click());
 $("#lib-file").addEventListener("change", (e) => {

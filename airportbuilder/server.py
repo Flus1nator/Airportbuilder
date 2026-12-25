@@ -33,7 +33,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import changes, changes_api, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, provider_file, region, route_api
+from . import changes, changes_api, claude_api, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -147,7 +147,7 @@ def to_json(data: Any) -> str:
 
 def api_state(st: AppState, _: dict) -> dict:
     from .update import leftovers
-    return {"version": __version__, "update_result": leftovers(), "settings": st.settings, "browser_mode": st.browser_mode,
+    return {"version": __version__, "update_result": leftovers(), "settings": claude_api.public_settings(st.settings), "browser_mode": st.browser_mode,
             "detected_roots": [str(p) for p in detect_xplane_roots()],
             "categories": CATEGORY_LABELS, "default_heights": DEFAULT_HEIGHTS, "subtypes": for_ui(),
             "library_default": str(userlib.default_dir()), "can_pick_folder": st.pick_folder is not None,
@@ -179,7 +179,7 @@ def api_providers(st: AppState, body: dict) -> dict:
     else:
         found = ortho4xp_import.from_github(old.get("ortho_provider_stamp", "") if origin == "github" and old.get("ortho_providers") else "")
         if body.get("auto") and st.settings.get("ortho_provider_origin") != old.get("ortho_provider_origin"):   # inzwischen selbst gewählt
-            return {"changed": False, "settings": st.settings, **_sources(st)}
+            return {"changed": False, "settings": claude_api.public_settings(st.settings), **_sources(st)}
         if found:
             new |= {"ortho_providers": found[1], "ortho_provider_stamp": found[0], "ortho_provider_origin": "github"}
         else:
@@ -192,21 +192,21 @@ def api_providers(st: AppState, body: dict) -> dict:
     if changed or "ortho_provider_checked" in new:
         st.settings.update(new)
         save_settings(st.settings)
-    return {"changed": changed, "settings": st.settings, **_sources(st)}
+    return {"changed": changed, "settings": claude_api.public_settings(st.settings), **_sources(st)}
 
 
 def api_settings(st: AppState, body: dict) -> dict:
     new = dict(st.settings)
     for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
               "check_updates", "openaip_key", "ortho_dir", "work_dir", "backup_dir", "backup_on", "simbrief_user",
-              "ortho_sources", "ortho_source"):
+              "ortho_sources", "ortho_source", "photo_sources"):
         if k in body:
             new[k] = body[k]
     changes.check_folders(new)
     st.settings.update(new)
     save_settings(st.settings)
     ok = bool(st.settings.get("xplane_root")) and is_xplane_root(st.settings["xplane_root"])
-    return {"settings": st.settings, "xplane_ok": ok, **_sources(st)}
+    return {"settings": claude_api.public_settings(st.settings), "xplane_ok": ok, **_sources(st)}
 
 
 def api_open(st: AppState, body: dict) -> dict:
@@ -662,7 +662,7 @@ POST_ROUTES = {
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
     **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES, **ortho_api.ROUTES,
     **LANDMARK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES, **route_api.ROUTES,
-    **region.ROUTES,
+    **region.ROUTES, **photo_search.ROUTES, **refine.ROUTES, **claude_api.ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,

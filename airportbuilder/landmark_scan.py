@@ -2,7 +2,8 @@
 
 Vorschläge kommen aus dem eigenen Katalog und aus OpenStreetMap (Overpass). Für häufige Bauformen gibt es Vorlagen
 (Leuchtturm, Sendeturm, Schornstein, ...). Kirchen, Hochhäuser und andere Einzelbauten werden nur vorgeschlagen, wenn
-OpenStreetMap ihre Form kennt. Stadien werden nie vorgeschlagen."""
+OpenStreetMap ihre Form kennt. Schleusen, Stadien, Industrieanlagen, Kraftwerke und Häfen werden auf Wunsch gesucht
+und von landmark_sites aus der Karte aufgebaut."""
 
 from __future__ import annotations
 
@@ -29,12 +30,16 @@ MIRRORS = ("https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/
            "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter")
 MAX_KM = 650.0
 LIMIT = 60
+SITE_LIMIT = 40
 TALL_BUILDING = 80.0                            # ab hier genügt der Grundriss, darunter braucht es 3D-Teile
 KINDS = {"lighthouse": "Leuchttürme", "windmill": "Windmühlen", "water_tower": "Wassertürme", "chimney": "Schornsteine",
          "cooling": "Kühltürme", "communication": "Sendetürme", "observation": "Aussichtstürme",
          "building": "Kirchen, Schlösser und Hochhäuser"}
 # Wörter in Modellnamen anderer Pakete, die dieselbe Art von Bauwerk zeigen
-SAME = {"lighthouse": r"light_?house|leuchtturm|\bfar[oe]?_|phare", "windmill": r"wind_?mill|muehle|molino", "water_tower": r"water_?tower|wasserturm",
+CATS = {"sights": "Wahrzeichen", "lock": "Schleusen", "stadium": "Stadien", "industry": "Industrie und Kraftwerke", "harbour": "Häfen"}
+SITE_CAT = {"lock": "lock", "stadium": "stadium", "industry": "industry", "power": "industry", "harbour": "harbour"}
+SAME = {"lock": r"schleuse|sluice|ecluse|canal_?lock|ship_?lock", "stadium": r"stadi|arena|soccer", "industry": r"(?!)", "power": r"(?!)", "harbour": r"(?!)",
+        "lighthouse": r"light_?house|leuchtturm|\bfar[oe]?_|phare", "windmill": r"wind_?mill|muehle|molino", "water_tower": r"water_?tower|wasserturm",
         "chimney": r"chimney|smoke_?stack|schornstein|kamin", "cooling": r"cooling", "communication": r"tv_?tower|radio_?tower|antenna|sendeturm|"
         r"fernsehturm|\bmast|telecom|comm_?tower", "observation": r"tower|turm|torre",
         "building": r"church|cathedral|kirche|dom_|castle|schloss|minster|abbey|palace|tower|skyscraper|temple"}
@@ -149,6 +154,93 @@ def _query(areas: list[str], km: float) -> str:
         if km <= 150:
             parts.append(f'nwr[man_made~"^(water_tower|windmill)$"]{"[wikidata]" if km > 60 else ""}{where};')
     return f"[out:json][timeout:60];({''.join(parts)});out center tags 1500;"
+
+
+def _site_query(areas: list[str], cats: set[str], km: float) -> str:
+    """Größere Anlagen. In großen Ausschnitten zählen nur bekannte (mit Wikidata-Eintrag)."""
+    known = "[wikidata]" if km > 40 else ""
+    parts = []
+    for where in areas:
+        if "lock" in cats:
+            parts.append(f'way[lock=yes]{"[maxlength]" if km > 120 else ""}{where};')
+        if "stadium" in cats:
+            parts += [f"nwr[leisure=stadium]{known}{where};", f"nwr[building=stadium]{known}{where};"]
+        if "industry" in cats:
+            parts += [f"nwr[power=plant][name]{known}{where};", f"wr[landuse=industrial][name]{known}{where};", f"wr[man_made=works][name]{known}{where};"]
+        if "harbour" in cats:
+            few = "[wikidata]" if km > 120 else ""
+            parts += [f"wr[landuse=harbour]{few}{where};", f"wr[industrial=port]{few}{where};", f'wr[landuse=industrial][name~"hafen|harbou?r|port",i]{few}{where};']
+    return f"[out:json][timeout:60];({''.join(parts)});out tags bb 3000;"
+
+
+def _site_kind(t: dict) -> str | None:
+    if t.get("lock") == "yes":
+        return "lock"
+    if t.get("leisure") == "stadium" or t.get("building") == "stadium":
+        return "stadium"
+    if t.get("power") == "plant":
+        return None if re.search("solar|wind", t.get("plant:source", "")) else "power"
+    if t.get("landuse") == "harbour" or t.get("industrial") == "port" or re.search(r"hafen\b|harbou?r\b|\bport\b", t.get("name", ""), re.I):
+        return "harbour"
+    return "industry" if t.get("landuse") == "industrial" or t.get("man_made") == "works" else None
+
+
+def _chamber_name(t: dict) -> str:
+    """„Große Kammer Schleuse Datteln“ -> „Schleuse Datteln“"""
+    name = t.get("lock_name") or t.get("lock:name") or ""
+    m = re.search(r"\b\w*(?:schleuse|sluis|lock|écluse)\b.*", name, re.I)
+    name = m.group(0) if m and re.search(r"kammer|^(große|kleine|nord|süd|ost|west|alte|neue)", name, re.I) else name
+    return re.sub(r"[\s,(-]*(?:(?:große|kleine|nördliche|südliche|östliche|westliche|nord|süd|ost|west|neue|alte)[\s-]*)?kammer\)?$", "", name, flags=re.I).strip(" ,-(")
+
+
+def _sites(data: list[dict], cats: set[str]) -> list[Entry]:
+    """Schleusen (Kammern zusammengefasst), Stadien, Anlagen und Häfen aus der Antwort auf _site_query."""
+    out: list[Entry] = []
+    locks: list[dict] = []
+    for x in data:
+        t, b = x.get("tags") or {}, x.get("bounds")
+        kind = _site_kind(t)
+        if kind is None or SITE_CAT[kind] not in cats or not (b or "lat" in x):
+            continue
+        s, w, n, e = (b["minlat"], b["minlon"], b["maxlat"], b["maxlon"]) if b else (x["lat"], x["lon"]) * 2
+        lat, lon = (s + n) / 2, (w + e) / 2
+        reach = distance_m((w, s), (e, n)) / 2
+        name = t.get("name:de") or t.get("name") or ""
+        if kind == "lock":
+            locks.append({"id": x["id"], "name": _chamber_name(t), "lat": lat, "lon": lon, "len": max(landmarks._metres(t.get("maxlength")) or 0, 2 * reach),
+                          "canal": name, "wide": landmarks._metres(t.get("maxwidth")) or 0})
+            continue
+        if kind != "stadium" and reach < 90 or kind == "stadium" and not (name and reach > 55):
+            continue
+        area = {"power": 150, "harbour": 60, "industry": 0, "stadium": 0}[kind]
+        out.append({"id": f"osm_{x['type']}_{x['id']}", "name": name or {"harbour": "Hafen", "power": "Kraftwerk"}.get(kind, "Anlage"), "kind": kind, "lat": round(lat, 7),
+                    "lon": round(lon, 7), "reach": round(reach), "osm": f"{x['type']}/{x['id']}",
+                    "score": area + min(reach, 1500) / 5 + (200 if "wikidata" in t else 0) + (landmarks._metres(t.get("capacity")) or 0) / 200})
+    while locks:
+        near, group = [locks.pop(0)], []
+        while near:                             # Kammern nebeneinander und Schleusentreppen gehören zusammen
+            a = near.pop()
+            group.append(a)
+            more = [b for b in locks if distance_m((a["lon"], a["lat"]), (b["lon"], b["lat"])) < 160 + (a["len"] + b["len"]) / 4
+                    and (not a["name"] or not b["name"] or a["name"] == b["name"])]
+            near += more
+            locks = [b for b in locks if b not in more]
+        name = next((a["name"] for a in group if a["name"]), "")
+        canal = next((a["canal"] for a in group if a["canal"]), "")
+        lat, lon = sum(a["lat"] for a in group) / len(group), sum(a["lon"] for a in group) / len(group)
+        first = min(a["id"] for a in group)
+        size = max(a["len"] for a in group)
+        out.append({"id": f"osm_way_{first}", "name": name or (canal if "schleuse" in canal.lower() else f"Schleuse {canal}".strip()), "kind": "lock",
+                    "lat": round(lat, 7), "lon": round(lon, 7), "chambers": len(group), "osm": f"way/{first}", "size": round(size),
+                    "reach": round(max(distance_m((a["lon"], a["lat"]), (lon, lat)) + a["len"] / 2 for a in group)), "score": size + (60 if name else 0)})
+    best: dict[tuple, Entry] = {}
+    for e in out:                               # Gelände und Tribüne desselben Stadions nur einmal
+        k = next((k for k, o in best.items() if o["kind"] == e["kind"] and distance_m((o["lon"], o["lat"]), (e["lon"], e["lat"])) < (250 if e["kind"] == "stadium" else 60)), (e["id"],))
+        if k not in best or e["score"] > best[k]["score"]:
+            best[k] = e
+    for e in best.values():
+        e.update(group=CATS[SITE_CAT[e["kind"]]], cat=SITE_CAT[e["kind"]], model="site", source="OpenStreetMap", height=0, estimated=False)
+    return sorted(best.values(), key=lambda e: -e["score"])
 
 
 def _kind(t: dict) -> str | None:
@@ -266,6 +358,8 @@ def with_height(e: Entry, h: float) -> Entry:
 
 def complete(e: Entry, cache: Path) -> Entry:
     """Einzelbau: Grundriss und 3D-Teile aus OpenStreetMap ergänzen."""
+    if e.get("model") == "site":
+        return e
     if e.get("model") != "osm_parts" or (e.get("params") or {}).get("parts"):
         return e
     found = landmarks.buildings_from_osm(landmarks.fetch_osm(e["lat"], e["lon"], cache=cache))
@@ -304,8 +398,10 @@ def _near_route(e: Entry, route: list[tuple[float, float]], width: float) -> boo
 
 
 def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, float]] | None = None, width_m: float = 5000,
-         log: Log = print, ends_only: bool = False) -> dict:
-    """Vorschläge samt Prüfung der vorhandenen Szenerie: {items, more}. ends_only: nur im Umkreis von Start und Ziel."""
+         log: Log = print, ends_only: bool = False, cats: set[str] | None = None) -> dict:
+    """Vorschläge samt Prüfung der vorhandenen Szenerie: {items, more}. ends_only: nur im Umkreis von Start und Ziel.
+    cats: gesuchte Kategorien (CATS), ohne Angabe nur Wahrzeichen."""
+    cats = set(cats or ("sights",)) & set(CATS)
     if route and ends_only:
         ends = list(dict.fromkeys((route[0], route[-1])))
         boxes = [(la - width_m / 111_000, lo - width_m / 111_000 / k, la + width_m / 111_000, lo + width_m / 111_000 / k)
@@ -336,13 +432,16 @@ def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, floa
             return any(distance_m((x["lon"], x["lat"]), (lo, la)) <= width_m for la, lo in ends)
         return not route or _near_route(x, route, width_m)
 
-    own = [{**e, "kind": "katalog"} for e in {x["id"]: x for b in boxes for x in landmarks.find_landmarks(b)}.values() if inside(e)]
+    own = [] if "sights" not in cats else [{**e, "kind": "katalog"} for e in {x["id"]: x for b in boxes for x in landmarks.find_landmarks(b)}.values() if inside(e)]
     log("Suche Landmarken in OpenStreetMap und Wikidata …")
     note = ""
-    with ThreadPoolExecutor(1) as pool:         # Wikidata ist die zweite Quelle, falls die OpenStreetMap-Server überlastet sind
-        second = pool.submit(lambda: [x for b in boxes for x in _wikidata(cache, b, log)])
+    sites: list[Entry] = []
+    extra_note = ""
+    with ThreadPoolExecutor(2) as pool:         # Wikidata ist die zweite Quelle, falls die OpenStreetMap-Server überlastet sind
+        second = pool.submit(lambda: [x for b in boxes for x in _wikidata(cache, b, log)] if "sights" in cats else [])
+        third = pool.submit(lambda: _cached(cache, _site_query(areas, cats, km), log, 50).get("elements", []) if cats - {"sights"} else [])
         try:
-            data = _cached(cache, _query(areas, km), log, 35 if km > 60 else 50).get("elements", [])
+            data = _cached(cache, _query(areas, km), log, 35 if km > 60 else 50).get("elements", []) if "sights" in cats else []
         except ValueError as ex:
             data, first = [], ex
         else:
@@ -351,8 +450,14 @@ def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, floa
             extra = second.result()
         except ValueError:
             extra = []
-            if first and not own:
-                raise first from None
+        try:
+            sites = [e for e in _sites(third.result(), cats) if inside(e)]
+        except ValueError as ex:
+            extra_note = "Schleusen, Stadien, Industrie und Häfen fehlen, weil OpenStreetMap gerade nicht antwortet. Bitte später noch einmal untersuchen."
+            if "sights" not in cats:
+                raise ex from None
+        if first and not own and not extra and not sites:
+            raise first from None
     if first:
         note = "Die Server von OpenStreetMap antworten gerade nicht. " + (
             "Die Vorschläge stammen aus Wikidata, Hochhäuser und Kirchen fehlen. Später noch einmal überprüfen bringt mehr."
@@ -371,7 +476,14 @@ def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, floa
     except ValueError:
         picked = [e for e in picked[:LIMIT] if e["kind"] != "building"]
         note = note or "Kirchen und Hochhäuser fehlen, weil OpenStreetMap gerade nur einen Teil beantwortet hat."
-    items = own + picked
+    many = 0
+    for c in cats - {"sights"}:                 # jede Kategorie bekommt ihren Platz
+        its = [e for e in sites if e["cat"] == c]
+        picked += its[:SITE_LIMIT]
+        many += max(0, len(its) - SITE_LIMIT)
+    more += many
+    note = " ".join(x for x in (note, extra_note) if x)
+    items = [{**e, "cat": e.get("cat") or "sights"} for e in own + picked]
     log(f"{len(items)} Landmarken gefunden, vorhandene Szenerie wird geprüft …")
     status = landmarks.check(root, items, cache, log)
     have = landmarks.installed(root)

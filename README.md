@@ -42,7 +42,7 @@ Erzeugt Custom-Scenery-Airports für **X-Plane 12** aus den Daten, die schon in 
 3. Unter **Flughafen** den ICAO-Code eingeben und **Öffnen**. Gebäude werden automatisch geladen und als Projekt gespeichert (`%APPDATA%\Airportbuilder\projects`).
 4. Gebäude, Rollwege und Beleuchtung prüfen und anpassen, dann unten **Erzeugen** und danach **Importieren**.
 
-Oben stehen die drei Bereiche **Flughafen**, **Orthos & Landmarken** und **Route**, rechts **Änderungen** und **Einstellungen**. Jeder Bereich hat nummerierte Schritte, von denen einer offen ist, und unten eine feste Knopfleiste. Die Schritte unter *Flughafen*: 1 Flughafen wählen, 2 Gebäude, 3 Rollwege und Runways, 4 Beleuchtung, 5 Umgebung (Overlays und Orthos rund um den Airport).
+Oben stehen die Bereiche **Flughafen**, **Orthos**, **Landmarken** und **Route**, rechts **Änderungen** und **Einstellungen**. Jeder Bereich hat nummerierte Schritte. Ein Klick auf den Namen klappt einen Schritt auf und zu, ein Klick auf die Nummer hakt ihn ab. Beim Wechsel des Bereichs wird der Flughafen geschlossen, vorher fragt das Programm nach dem Speichern. Die Schritte unter *Flughafen*: 1 Flughafen wählen, 2 Gebäude, 3 Rollwege und Runways, 4 Beleuchtung, 5 Umgebung (Overlays und Orthos rund um den Airport), 6 Speichern und importieren. Geänderte Gebäude sind bis dahin nur gemerkt und gehen in Schritt 6 zusammen mit dem Flughafen in Bibliothek und X-Plane.
 
 Kommandozeile ohne Oberfläche (aus dem Quellcode):
 
@@ -126,10 +126,20 @@ Zäune, Linien, Wälder, Bodenflächen und Gelände werden nicht übernommen. F�
 
 ## Gebäude aus Fotos
 
-Das Programm erzeugt aus Fotos selbst ein 3D-Gebäude mit Texturen. Alles läuft offline auf deinem Rechner, die Fotos
-werden nirgends hochgeladen.
+Das Programm erzeugt aus Fotos selbst ein 3D-Gebäude mit Texturen. Das läuft auf deinem Rechner, die Fotos werden dabei
+nicht hochgeladen. *Fotos im Web suchen* findet freie Bilder bei Wikimedia Commons und Openverse, übertragen werden nur
+Suchbegriff und Standort. Nach jedem Erzeugen erscheint die 3D-Vorschau mit einer Liste, was besser werden soll (Höhe,
+Dachform, Fenster und Tore, Farben, Details, Umriss). *Erneut generieren* macht daraus den nächsten Vorschlag, frühere bleiben
+anklickbar.
 
-1. Gebäude auf der Karte auswählen und *Aus Fotos erzeugen*, oder in der 3D-Vorschau anklicken und *Aus Fotos erzeugen …*.
+**Baukasten:** *Gebäude ändern* öffnet für neue und vorhandene Gebäude dasselbe Werkzeug. Körper lassen sich mit der Maus
+verschieben, drehen, in der Höhe ziehen und an ihren Ecken verformen.
+
+**Claude um Hilfe bitten:** ein Chat im Baukasten, der Änderungen am Modell vorschlägt. Er braucht deinen eigenen
+API-Schlüssel von Anthropic, einzutragen unter *Einstellungen*, *Claude*. Er bleibt auf deinem Rechner, die Nutzung wird bei
+Anthropic nach Verbrauch abgerechnet. Nachricht, Modell und dessen Fotos gehen dabei an Anthropic.
+
+1. Gebäude auf der Karte auswählen und *Aus Fotos bauen*, oder in der 3D-Vorschau anklicken und *Aus Fotos bauen*.
    Grundriss, Höhe und Standort kommen dann von der Karte. Ohne Karte geht es in der Ansicht *Bibliothek* mit
    *＋ Gebäude aus Fotos*, dort trägst du die ungefähren Maße ein.
 2. Angebaute Gebäude ankreuzen, die auf den Fotos mit zu sehen sind und dazugehören, zum Beispiel ein Tower an der Halle.
@@ -165,7 +175,7 @@ die Originalfotos nicht.
 5. *Erzeugen* schreibt die Pakete in den Arbeitsordner, erst *In X-Plane importieren* ändert den Simulator. *Erzeugen + importieren* macht beides nacheinander.
 6. Jede Kachel bekommt einen eigenen Ordner, benannt wie bei Ortho4XP (`zOrtho4XP_+53+007`). Liegt in Custom Scenery schon einer mit diesem Namen, hebt der Import ihn auf; beim Rückgängigmachen kommt er zurück.
 
-- **Vorhandene Kacheln:** grün = aktiv, orange = inaktiv oder im Backup, durchgezogen = vom Airportbuilder, gestrichelt = schon vorher da. Unter *Orthos & Landmarken*, Schritt *Orthos*, lassen sie sich nach dem Anklicken schalten, in einer anderen Detailstufe neu erzeugen (unten *Prüfen*, *Erzeugen*, *Importieren*) und auf Landmarken prüfen.
+- **Vorhandene Kacheln:** grün = aktiv, orange = inaktiv oder im Backup, durchgezogen = vom Airportbuilder, gestrichelt = schon vorher da. Im Reiter *Orthos* lassen sie sich nach dem Anklicken schalten, in einer anderen Detailstufe neu erzeugen (unten *Prüfen*, *Erzeugen*, *Importieren*) und auf Landmarken prüfen.
 - **Backup:** Beim Aktivieren aus dem Backup fragt das Programm, ob es die Orthos nur verknüpfen (sie bleiben auf der Backup-Platte) oder verschieben soll. Beim Deaktivieren einer verknüpften Kachel verschwinden nur Verknüpfung und Eintrag.
 - **Bildquellen:** amtliche Luftbilder für Deutschland (alle Bundesländer), Spanien, Österreich, die Schweiz, die Niederlande, Frankreich, Flandern und Tschechien. In den Einstellungen lassen sie sich einzeln abschalten, eine lässt sich bevorzugen. An Landesgrenzen ergänzen sie sich.
 - **Weitere Anbieter:** Der Airportbuilder liefert nur freie Dienste mit. Andere lädt er beim ersten Start im Hintergrund aus dem Projekt [Ortho4XP](https://github.com/oscarpilote/Ortho4XP) auf GitHub und übernimmt später Änderungen dort (höchstens eine Abfrage am Tag, abschaltbar zusammen mit der Suche nach neuen Versionen). Unter *Einstellungen*, *Bildquellen für neue Orthos*, *Anbieter laden* geht es auch aus dem eigenen Ortho4XP-Ordner oder aus einer eigenen Datei, dann ersetzt GitHub sie nicht. Ohne Pfad lädt der Knopf von GitHub. Die Anbieter liegen in `Bildanbieter.json` neben den Einstellungen (Aufbau in `airportbuilder/provider_file.py`). Sie sind aus, bis man sie einschaltet, und füllen dann nur Lücken. Als bevorzugte Quelle liefern sie die ganze Kachel. Die Bedingungen des Anbieters gelten: Google, Bing und Esri untersagen das Speichern der Bilder und können den Abruf sperren. Nicht übernommen werden Anbieter, die fremde Schlüssel oder eine vorgetäuschte Herkunft brauchen.
@@ -179,7 +189,7 @@ die Originalfotos nicht.
 
 ## Region untersuchen
 
-Unter *Orthos & Landmarken* prüft Schritt 1 *Region untersuchen* mit *Prüfen* alles im Kartenrahmen auf einmal und zeigt es auf der Karte und in der Liste:
+Im Reiter *Orthos* prüft *Region untersuchen* alles im Kartenrahmen auf einmal und zeigt es auf der Karte und in der Liste:
 
 - **Orthos:** aktive, inaktive und fehlende Kacheln mit Detailstufe
 - **Airports:** eigene Szenerie, Standard mit oder ohne 3D-Gebäude (Hubschrauber- und Wasserplätze nur mit eigener Szenerie)
@@ -189,19 +199,23 @@ Darüber stehen Vorschläge, zum Beispiel Kacheln einschalten, fehlende Orthos e
 
 ## Landmarken
 
-1. *Orthos & Landmarken*, Schritt *Landmarken*: Karte so verschieben und zoomen, dass das Gebiet im Rahmen liegt, dann unten *Prüfen*. Gesucht wird im Katalog, in OpenStreetMap und in Wikidata; zugleich wird geprüft, was die eingeschalteten Pakete dort schon enthalten.
-2. Vorschläge ankreuzen, *Erzeugen* und mit *3D* ansehen.
-3. Gewünschte Modelle angekreuzt lassen und *Importieren*. Ersatzformen an derselben Stelle werden über kleine Ausschlussbereiche ausgeblendet, andere Pakete bleiben unverändert. DSFTool ist nötig.
+Der Reiter *Landmarken* arbeitet ohne Flughafen. Untersucht wird, was im Rahmen auf der Karte liegt.
+
+1. *Bereich untersuchen:* Karte so verschieben und zoomen, dass das Gebiet im Rahmen liegt, und wählen, wonach gesucht wird: Schleusen, Wahrzeichen, Stadien, Industrie und Kraftwerke, Häfen. Quellen sind der eigene Katalog, OpenStreetMap und Wikidata. Zugleich wird geprüft, was die eingeschalteten Pakete dort schon enthalten. Mit *Bauwerk auf der Karte wählen* nimmst du ein einzelnes Gebäude dazu.
+2. *Funde auswählen:* nach Gruppen sortiert ankreuzen und *Auswahl prüfen*.
+3. *Prüfen, was sich bauen lässt:* zeigt je Fund die Bauteile, die in der Karte stehen, und freie Fotos aus der Nähe. Ausgewählte Fotos geben die Wandfarben vor. Dann *Ausgewählte erzeugen*.
+4. *Ansehen und verbessern:* 3D-Vorschau, *Landmarke ändern* im Baukasten oder *Aus Fotos bauen*.
+5. *Speichern und importieren:* das ganze Set zusammen in die Bibliothek (Kategorie *Landmarken*) und in X-Plane übernehmen. DSFTool ist nötig.
 
 - In X-Plane stehen alle Landmarken in einem Ordner (`b_Airportbuilder_Landmarken`). Neue kommen dort dazu, schon importierte werden aktualisiert.
+- Schleusen, Stadien, Industrieanlagen und Häfen entstehen aus den Umrissen und Höhen in OpenStreetMap. Fehlende Höhen, zum Beispiel von Tortürmen, sind geschätzt. Wie genau ein Modell wird, hängt von den Kartendaten ab. Wasser liegt auf Geländehöhe, denn das Gelände selbst wird nicht verändert.
 - Der Katalog liegt in `airportbuilder/data/landmarks.json`. Geschätzte Höhen sind gekennzeichnet und änderbar.
-- „＋ Gebäude von der Karte wählen“ erzeugt ein angeklicktes Gebäude aus OpenStreetMap-Daten. Wie genau es wird, hängt davon ab,
-  ob dort 3D-Teile eingetragen sind.
-- Stadien und Brücken sind nicht enthalten.
 
 ## Änderungen und Backup
 
 Jede Erzeugung bekommt unter *Änderungen* (oben rechts) einen Eintrag, zum Beispiel „Region Mallorca_2026-12-25“, mit Gruppen für Airport, Orthos, Overlays, Landmarken und Flugplan. Angekreuzte Gruppen lassen sich importieren, *in das Backup verschieben* oder *endgültig löschen*. Aus dem Backup geht es ohne neues Erzeugen zurück in den Simulator. Backup-Verzeichnis und Schalter stehen in den Einstellungen.
+
+**Archiv:** Markierte Änderungen lassen sich archivieren. Sie stehen dann unten nach Region, Typ oder Airport gruppiert und lassen sich von dort weiter rückgängig machen. Gibt es zum selben Ziel schon einen Archiveintrag, fragt das Programm, ob er überschrieben werden soll. Beim Überschreiben wird die ältere Fassung samt ihrem Backup gelöscht.
 
 Der *Szenerie-Check*, ebenfalls unter *Änderungen*, prüft die `scenery_packs.ini` auf falsche Reihenfolge, doppelte, fehlende und neue Pakete und schlägt Korrekturen vor. Die vorige Fassung bleibt als `.bak` erhalten.
 

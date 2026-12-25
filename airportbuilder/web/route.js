@@ -275,8 +275,10 @@ document.addEventListener("keydown", (e) => { if (!RT.drawing) return; if (e.key
 $("#rt-draw").addEventListener("click", () => { if (RT.drawing) finishDraw(); else startDraw(); });
 $("#btn-airport-ortho").addEventListener("click", async () => {
   if (!S.project) return;
+  const icao = S.project.icao;
+  if (!await closeAirport()) return;
   go("route-plan");
-  try { setRoute(await api("/api/route/airport", { icao: S.project.icao })); } catch (err) { alert(err.message); }
+  try { setRoute(await api("/api/route/airport", { icao })); } catch (err) { alert(err.message); }
 });
 
 // ------------------------------------------------------------------ Qualitätsstufen
@@ -359,7 +361,7 @@ function drawBar(text) {
   $("#rt-plan").textContent = only ? "Landmarken suchen" : "Prüfen";
   for (const id of ["#rt-build", "#rt-both"]) $(id).disabled = !r || none || tight || only;
   $("#rt-note").textContent = (!RT.jobTiles && RT.msg) || (!r ? "Zuerst Start und Ziel eingeben, eine Route einzeichnen oder eine Datei öffnen."
-    : only ? "Gefundene Landmarken wählst und erzeugst du danach unter „Orthos & Landmarken“."
+    : only ? "Gefundene Landmarken wählst und erzeugst du danach im Reiter „Landmarken“."
       : !p ? "Noch nicht geprüft. „Prüfen“ zeigt Bildquellen, Datenmenge und eine Vorschau."
         : none ? "Geprüft: Hier gibt es nichts zu erzeugen." : tight ? "Geprüft: Der Speicherplatz reicht nicht."
           : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}.`);
@@ -485,7 +487,8 @@ async function followJob() {
   await refreshChanges(); loadTiles();
   if (r && RT.autoImport) await importBuilt();
   RT.autoImport = false;
-  if (r && RT.wantLandmarks && RT.route && !RT.jobTiles) routeLandmarks(r.change);
+  if (r && RT.wantLandmarks && RT.jobTiles) tileLandmarks(r.change);
+  else if (r && RT.wantLandmarks && RT.route) routeLandmarks(r.change);
 }
 async function importBuilt() {
   const c = CH.list.find((x) => x.id === RT.built);
@@ -508,7 +511,7 @@ async function build(autoImport, tiles = false) {
   }
   try {
     const job = await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, title: RT.plan.single_tiles ? `Kachel ${RT.plan.tiles.map((t) => t.id).join(", ")}` : `Route ${RT.route?.name || ""}` });
-    S.logNext = 0; RT.jobTiles = tiles; RT.built = ""; RT.wantLandmarks = $("#rt-landmarks").checked; RT.autoImport = autoImport;
+    S.logNext = 0; RT.jobTiles = tiles; RT.built = ""; RT.wantLandmarks = $(tiles ? "#ot-with-lm" : "#rt-landmarks").checked; RT.autoImport = autoImport;
     $("#rt-import").classList.add("hidden");
     showJob(job); followJob();
   }
@@ -521,7 +524,7 @@ $("#rt-cancel").addEventListener("click", () => { $("#rt-step").textContent = "W
 // Die Route ist beim Bearbeiten eines Flughafens ausgeblendet; verlässt man den Schritt, endet das Zeichnen
 window.addEventListener("ab-nav", () => {
   if (RT.drawing && !at("route-plan")) stopDraw();
-  if (NAV.area === "airport") RT.group.remove(); else RT.group.addTo(map);
+  if (inArea("route") || (inArea("orthos") && tilePlan())) RT.group.addTo(map); else RT.group.remove();
   $(NAV.area === "orthos" ? "#or-note" : "#rt-note").after($("#rt-progress"));
   showLayers(); drawBar();
 });

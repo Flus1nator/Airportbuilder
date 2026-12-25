@@ -11,7 +11,7 @@ const S = {
   layout: null, project: null, ortho: [],
   bLayers: new Map(),       // building id -> L.Polygon
   selected: null, editing: null,
-  dirty: false, logNext: 0, placing: null,
+  dirty: false, logNext: 0, placing: null, group: "",
 };
 
 // ------------------------------------------------------------------ Hilfen
@@ -177,26 +177,31 @@ function scheduleXpPreview() {
 async function refreshXpPreview() {
   if (!S.project) return;
   try {
-    const d = await api("/api/placement", { project: S.project });
+    const project = S.project, d = await api("/api/placement", { project });
+    if (S.project !== project) return;                   // inzwischen geschlossen oder gewechselt
     S.xp = d.items || {};
     showHeading();
     S.replaced = new Set(d.replaced || []);
     S.baseHidden = new Set(d.base_hidden || []); S.baseReplaces = d.base_replaces || {};
     renderBase(d.base);
-    xpGroup.clearLayers();
     for (const b of S.project.buildings) {
       const lyr = S.bLayers.get(b.id);
       if (lyr && (S.replaced.has(b.id) || S.baseHidden.has(b.id))) lyr.setStyle({ dashArray: "2 4", fillOpacity: 0.05 });
       else if (lyr) lyr.setStyle(bStyle(b, b.id === S.selected));
     }
-    for (const [id, it] of Object.entries(S.xp)) {
-      for (const ring of it.outlines || []) {
-        L.polygon(ringToLatLngs(ring), { color: "#ffb347", weight: 1.5, dashArray: "5 4", fill: false,
-          interactive: false }).addTo(xpGroup);
-      }
-    }
+    drawXpOutlines();
     showXpNote();
   } catch (e) { logLine("Vorschau: " + e.message); }
+}
+function drawXpOutlines() {
+  xpGroup.clearLayers();
+  for (const [id, it] of Object.entries(S.xp || {})) {
+    const b = findB(id);
+    if (b && !inGroup(b) && id !== S.selected) continue;
+    for (const ring of it.outlines || []) {
+      L.polygon(ringToLatLngs(ring), { color: "#ffb347", weight: 1.5, dashArray: "5 4", fill: false, interactive: false }).addTo(xpGroup);
+    }
+  }
 }
 function showXpNote() {
   const el = $("#be-xp");
@@ -726,24 +731,44 @@ async function showPreview(path) {
   img.src = `/api/preview?path=${encodeURIComponent(path)}&t=${TOKEN}`;
 }
 
+const inGroup = (b) => !S.group || b.category === S.group;
 function renderBuildingList() {
   const ul = $("#b-list");
+  if (S.group && !S.project.buildings.some(inGroup)) S.group = "";
   const q = $("#b-filter").value.trim().toLowerCase();
-  const items = S.project.buildings.filter((b) => !q || (b.name || "").toLowerCase().includes(q)
-    || (S.categories[b.category] || b.category).toLowerCase().includes(q) || typeLabel(b).toLowerCase().includes(q));
+  const items = S.project.buildings.filter((b) => inGroup(b) && (!q || (b.name || "").toLowerCase().includes(q)
+    || (S.categories[b.category] || b.category).toLowerCase().includes(q) || typeLabel(b).toLowerCase().includes(q)));
   items.sort((a, b) => (a.category + (a.name || "~")).localeCompare(b.category + (b.name || "~")));
   ul.innerHTML = items.map((b) => `<li data-id="${esc(b.id)}" class="${b.excluded ? "excluded" : ""} ${b.id === S.selected ? "selected" : ""}">
       <span class="sw" style="background:${COLORS[b.category] || COLORS.generic}"></span>
-      <span class="grow">${esc(b.name || typeLabel(b))}</span>
+      <span class="grow">${esc(b.name || typeLabel(b))}</span>${window.AB_drafts?.item(b)?.draft ? '<span class="pill noted">gemerkt</span>' : ""}
       <span class="muted small">${b.height_m} m</span></li>`).join("");
   const n = S.project.buildings.length, own = S.project.buildings.filter((b) => b.source === "manual").length;
   $("#b-count").textContent = `${n} Gebäude`;
   stepInfo("buildings", `${n} Gebäude${own ? `, ${own} selbst gezeichnet` : ""}`, n > 0);
   const counts = {};
   S.project.buildings.forEach((b) => { counts[b.category] = (counts[b.category] || 0) + 1; });
-  $("#b-stats").innerHTML = Object.entries(counts).map(([c, n]) =>
-    `<span style="border-left:3px solid ${COLORS[c] || COLORS.generic}">${esc(S.categories[c] || c)}: ${n}</span>`).join("");
+  const chip = (key, text, col) => `<button type="button" class="chip${S.group === key ? " on" : ""}" data-group="${esc(key)}" aria-pressed="${S.group === key}"${col ? ` style="--c:${col}"` : ""}>${esc(text)}</button>`;
+  $("#b-stats").innerHTML = n ? chip("", `Alle: ${n}`) + Object.entries(counts).map(([c, k]) => chip(c, `${S.categories[c] || c}: ${k}`, COLORS[c] || COLORS.generic)).join("") : "";
+  filterMap(); drawApSet();
+  window.dispatchEvent(new Event("ab-legend"));
 }
+// Der Gruppenfilter gilt auch auf der Karte
+function filterMap() {
+  for (const b of S.project.buildings) {
+    const lyr = S.bLayers.get(b.id);
+    if (!lyr) continue;
+    const show = inGroup(b) || b.id === S.selected;
+    if (show && !buildingGroup.hasLayer(lyr)) buildingGroup.addLayer(lyr);
+    if (!show && buildingGroup.hasLayer(lyr)) buildingGroup.removeLayer(lyr);
+  }
+}
+$("#b-stats").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-group]");
+  if (!c) return;
+  S.group = c.dataset.group === S.group ? "" : c.dataset.group;
+  renderBuildingList(); drawXpOutlines();
+});
 $("#b-list").addEventListener("click", (e) => {
   const li = e.target.closest("li");
   if (li) selectBuilding(li.dataset.id, true);
@@ -1059,6 +1084,7 @@ async function openAirport(reload) {
   const d = await withBusy(`${icao} wird geladen …`, () => api("/api/open", { icao, reload_buildings: !!reload }));
   if (!d) return;
   stopPlacing(); map.closePopup(); S.builtNote = "";
+  resetSteps("airport"); S.group = "";
   S.layout = d.layout; S.project = d.project; S.ortho = d.ortho; S.baseSources = d.base_sources; window.AB_forgetUndo();
   drawBaseSources();
   selectBuilding(null);
@@ -1073,6 +1099,33 @@ async function openAirport(reload) {
   searchSceneries(icao, false);
   logLine(`${icao} ${d.layout.name}: ${S.project.buildings.length} Gebäude, ${S.ortho.length} Luftbild-Kacheln. Quellen: ${S.project.sources.join(", ")}`);
 }
+// Beim Wechsel zu Orthos, Landmarken oder Route: Flughafen schließen und die Karte leeren. false = abgebrochen
+async function closeAirport() {
+  if (!S.project) return true;
+  if (S.dirty) {
+    const v = await ask(`${S.project.icao} schließen`, "<p>Es gibt Änderungen, die noch nicht gespeichert sind.</p>",
+      [["", "Abbrechen"], ["drop", "Verwerfen"], ["save", "Speichern und schließen", "primary"]]);
+    if (!v) return false;
+    if (v === "save") { try { await api("/api/save", { project: S.project }); logLine("Projekt gespeichert."); } catch (e) { alert(e.message); return false; } }
+  }
+  const icao = S.project.icao;
+  stopEditing(); stopPlacing(); stopImportMove(); selectBuilding(null); map.closePopup(); clearTimeout(xpTimer);
+  S.importData = {}; S.impSel = null; S.libType = null; showImportEditor();
+  S.project = S.layout = null; S.ortho = []; S.xp = {}; S.group = ""; S.builtNote = "";
+  S.bLayers.clear(); S.impLayers.clear(); window.AB_forgetUndo();
+  for (const g of [orthoGroup, layoutGroup, labelGroup, signGroup, pointGroup, buildingGroup, highlightGroup, xpGroup, importGroup]) g.clearLayers();
+  for (const id of ["#b-list", "#b-stats", "#rwy-list", "#twy-list", "#runway-cards", "#point-list", "#suggest-notes", "#ap-set", "#scn-list", "#scn-installed", "#imp-list"]) if ($(id)) $(id).innerHTML = "";
+  $("#b-count").textContent = ""; $("#base-card").classList.add("hidden");
+  $("#scn-status").textContent = "Noch kein Airport geöffnet."; $("#scn-badge").classList.add("hidden");
+  $("#sub-airport").textContent = "Noch kein Flughafen geöffnet";
+  resetSteps("airport");
+  for (const [n, t] of [["airport", "Noch keiner geöffnet"], ["buildings", "Zeichnen, einsetzen, eigene Modelle"], ["layout", "Ansehen und beschriften"], ["lighting", "Runways, PAPI, Windsack"], ["surroundings", "Optional"], ["ap-import", "Noch nichts gemerkt"]]) stepInfo(n, t);
+  NAV.step.airport = "airport"; NAV.view = "buildings";
+  document.title = "Airportbuilder";
+  setDirty(false); drawAirports();
+  logLine(`${icao} geschlossen.`);
+  return true;
+}
 $("#open-form").addEventListener("submit", (e) => { e.preventDefault(); openAirport(false); });
 $("#btn-reload").addEventListener("click", () => openAirport(true));
 $("#btn-save").addEventListener("click", async () => {
@@ -1080,7 +1133,7 @@ $("#btn-save").addEventListener("click", async () => {
   await api("/api/save", { project: S.project });
   setDirty(false); logLine("Projekt gespeichert.");
 });
-$("#btn-build").addEventListener("click", async () => {
+async function buildAirport() {
   if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
   stopEditing();
   const r = await withBusy("Szenerie wird erzeugt …", () => api("/api/build", { project: S.project, overlays: $("#opt-overlays").checked }));
@@ -1093,13 +1146,15 @@ $("#btn-build").addEventListener("click", async () => {
   drawAirportBar();
   if (notes.length) await ask("Erzeugt, mit Hinweisen", notes.map((n) => `<p class="rt-warn">${esc(n)}</p>`).join(""), [["ok", "Schließen", "primary"]]);
   loadAirports();                        // Markierung „Custom Scenery“ auffrischen
-});
+  return true;
+}
+$("#btn-build").addEventListener("click", buildAirport);
 window.addEventListener("ab-changes", () => { S.builtNote = ""; drawAirportBar(); });
 // Leiste unter „Flughafen bearbeiten“: Import der zuletzt erzeugten Fassung dieses Flughafens
-const airportChange = () => S.project && CH.list.find((c) => c.icao === S.project.icao && !c.running && c.groups.some((g) => g.state === "erzeugt"));
+const airportChange = () => S.project && CH.list.find((c) => c.icao === S.project.icao && !c.running && !c.archived && c.groups.some((g) => g.state === "erzeugt"));
 function drawAirportBar() {
   const c = airportChange();
-  for (const id of ["#btn-3d", "#btn-build"]) $(id).disabled = !S.project;
+  for (const id of ["#btn-3d", "#btn-build", "#btn-save", "#ap-commit"]) $(id).disabled = !S.project;
   $("#btn-ap-import").disabled = !c;
   $("#ap-note").textContent = !S.project ? "Zuerst einen Flughafen öffnen." : S.builtNote || (c ? "Erzeugt, aber noch nicht importiert." : "Noch nicht erzeugt.");
 }
@@ -1108,12 +1163,13 @@ function airportInfo() {
   $("#sub-airport").textContent = a;
   stepInfo("airport", src ? `${a}, Ausgangsszenerie: ${src}` : a, true);
 }
-$("#btn-ap-import").addEventListener("click", async () => {
+async function importAirport() {
   const c = airportChange();
   if (!c || !await importChange(c.id, c.groups.filter((g) => g.state === "erzeugt").map((g) => g.key), c.title)) return;
   S.builtNote = "Importiert. X-Plane zeigt es nach dem nächsten Start.";
   drawAirportBar(); loadAirports();
-});
+}
+$("#btn-ap-import").addEventListener("click", importAirport);
 $("#opt-overlays").addEventListener("change", (e) => stepInfo("surroundings", e.target.checked ? "Mit Overlays für die Kachel" : "Optional", e.target.checked));
 // ------------------------------------------------------------------ 3D-Vorschau (viewer.js)
 async function open3D(focusId) {
@@ -1124,6 +1180,7 @@ async function open3D(focusId) {
     selected: focusId || S.selected || null });
 }
 $("#btn-3d").addEventListener("click", () => open3D(S.selected));
+$("#be-3d").addEventListener("click", () => open3D(S.selected));
 // Aus der 3D-Ansicht im Editor auswählen
 window.AB_select = (id) => {
   const m = /^imp:([A-Za-z0-9_]+):([ol]):(\d+)$/.exec(id);
@@ -1206,6 +1263,15 @@ function fillSources() {
   $("#set-extern-clear").classList.toggle("hidden", !ext.length);
   $("#set-credits").textContent = list.filter((q) => !q.extern || on[q.key]).map((q) => q.credit).join(", ");
 }
+function settingsInfo() {
+  const n = (sel) => [$$(sel + " input").filter((x) => x.checked).length, $$(sel + " input").length], [a, all] = n("#set-sources"), [b, ext] = n("#set-extern");
+  $("#set-free-n").textContent = `${a} von ${all} an`;
+  $("#set-extern-n").textContent = ext ? `${b} von ${ext} an` : "keine geladen";
+  $("#setg-sources-sub").textContent = `${a + b} an`;
+  $("#setg-xp-sub").textContent = $("#set-root").value ? ["Ordner eingetragen", $("#set-ortho").value && "Ortho-Verzeichnis", $("#set-backup").value && "Backup"].filter(Boolean).join(", ") : "X-Plane-Ordner fehlt noch";
+  $("#setg-photos-sub").textContent = [$("#set-photo-commons").checked && "Wikimedia Commons", $("#set-photo-openverse").checked && "Openverse"].filter(Boolean).join(", ") || "Aus";
+}
+$("#tab-settings").addEventListener("change", settingsInfo);
 function fillSettings() {
   const s = S.settings;
   fillSources();
@@ -1224,6 +1290,11 @@ function fillSettings() {
   $("#set-inside").checked = s.only_inside_aerodrome ?? true;
   $("#set-excl").checked = s.exclude_autogen ?? true;
   $("#set-updates").checked = s.check_updates ?? true;
+  $("#set-photo-commons").checked = s.photo_sources?.commons ?? true;
+  $("#set-photo-openverse").checked = s.photo_sources?.openverse ?? true;
+  if (!s.xplane_root) $("#setg-xp").open = true;
+  window.AB_claude?.settings();
+  settingsInfo();
 }
 // Anbieterdatei: Inhalt prüfen und in den Einstellungen merken, alles andere bleibt dabei unverändert
 async function setProviders(body) {
@@ -1261,9 +1332,10 @@ $("#btn-settings").addEventListener("click", async () => {
     check_updates: $("#set-updates").checked, openaip_key: $("#set-openaip").value.trim(), ortho_dir: $("#set-ortho").value.trim(),
     work_dir: $("#set-work").value.trim(), backup_dir: $("#set-backup").value.trim(), backup_on: $("#set-backup-on").checked,
     ortho_sources: Object.fromEntries($$("#set-sources input, #set-extern input").map((x) => [x.dataset.source, x.checked])), ortho_source: $("#set-source").value,
+    photo_sources: { commons: $("#set-photo-commons").checked, openverse: $("#set-photo-openverse").checked },
   }); } catch (e) { $("#set-status").textContent = "✗ " + e.message; return; }
   const moved = S.settings.xplane_root !== d.settings.xplane_root;
-  S.settings = d.settings; S.orthoSources = d.ortho_sources; fillSources();
+  S.settings = d.settings; S.orthoSources = d.ortho_sources; fillSources(); settingsInfo();
   if (moved) { checkTools(); loadAirports(); }
   setupCharts();
   if (!await saveLibraryDir()) return;

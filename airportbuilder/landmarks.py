@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from . import __version__, landmark_models
+from . import __version__, landmark_models, userlib
 from .dsf import compile_dsf, dsf_text, find_dsftool, tile_name, tile_of, tile_folder, tile_relpath
 from .dsfread import DsfError, DsfItem, read_dsf
 from .geo import centroid, offset_point, point_in_ring, to_local
@@ -49,14 +49,15 @@ def state_path() -> Path:
 
 
 def load_state() -> dict:
-    """off: abgewählt, heights: geänderte Höhen, custom: selbst hinzugefügte Landmarken."""
+    """off: abgewählt, heights: geänderte Höhen, custom: selbst hinzugefügte Landmarken,
+    models: eigenes Modell je Landmarke (Eintrag der Gebäudebibliothek), made: erzeugt, aber noch nicht importiert."""
     try:
         data = json.loads(state_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
     return {"off": list(data.get("off") or []), "heights": dict(data.get("heights") or {}),
-            "custom": list(data.get("custom") or [])}
+            "custom": list(data.get("custom") or []), "models": dict(data.get("models") or {}), "made": dict(data.get("made") or {})}
 
 
 def save_state(state: dict) -> None:
@@ -101,6 +102,34 @@ def build_mesh(entry: Entry) -> Mesh:
     return m
 
 
+def own_model(ident: str, state: dict | None = None) -> dict | None:
+    """Eigenes Modell einer Landmarke: Eintrag der Bibliothek, sonst None (dann gilt die Vorlage)."""
+    iid = (state or load_state())["models"].get(ident)
+    try:
+        it = userlib.load_item(iid) if iid else None
+    except ValueError:                          # aus der Bibliothek gelöscht
+        return None
+    return it if it and it.get("site") and userlib.ref_id(it.get("obj")) else None
+
+
+def with_model(e: Entry, state: dict | None = None) -> Entry:
+    """Lage und Höhe vom eigenen Modell übernehmen, falls es eines gibt."""
+    it = own_model(e["id"], state)
+    if it is None:
+        return {k: v for k, v in e.items() if k not in ("item", "zones")}
+    s = it["site"]
+    return {**e, "item": it["id"], "lat": s["lat"], "lon": s["lon"], "heading": s["heading"], "height": it["height_m"],
+            "estimated": False, "zones": it.get("zones") or []}
+
+
+def zones(entry: Entry) -> list[Box]:
+    """Bereiche, in denen vorhandene Objekte ausgeblendet werden."""
+    if entry.get("item"):
+        return [tuple(z) for z in entry.get("zones") or []]
+    z = clear_box(entry)
+    return [z] if z else []
+
+
 def clear_box(entry: Entry) -> Box | None:
     """Bereich, in dem vorhandene Objekte und Gebäude ausgeblendet werden: clear = [West, Süd, Ost, Nord] in m."""
     c = entry.get("clear")
@@ -115,11 +144,16 @@ def build_landmarks(items: Iterable[Entry], out_dir: Path, log: Log = print) -> 
     """Modelle nach out_dir/objects/landmarken schreiben; liefert die Platzierungen für die DSF."""
     placed = []
     for e in items:
-        m = build_mesh(e)
-        write(m, out_dir / "objects" / "landmarken", e["id"])
-        placed.append(DsfItem("obj", f"objects/landmarken/{e['id']}.obj", lon=e["lon"], lat=e["lat"],
-                              heading=float(e.get("heading") or 0)))
-        log(f"  {e['name']}: {m.triangles} Dreiecke")
+        if e.get("item"):
+            path = f"objects/landmarken/{e['id']}/{userlib.load_item(e['item'])['obj'].rsplit('/', 1)[1]}"
+            shutil.copytree(userlib.item_dir(e["item"]), out_dir / "objects" / "landmarken" / e["id"],
+                            ignore=shutil.ignore_patterns("item.json", userlib.RECIPE, "foto_*"))
+            log(f"  {e['name']}: eigenes Modell")
+        else:
+            m, path = build_mesh(e), f"objects/landmarken/{e['id']}.obj"
+            write(m, out_dir / "objects" / "landmarken", e["id"])
+            log(f"  {e['name']}: {m.triangles} Dreiecke")
+        placed.append(DsfItem("obj", path, lon=e["lon"], lat=e["lat"], heading=float(e.get("heading") or 0)))
     return placed
 
 
@@ -160,9 +194,9 @@ def build_pack(root: Path, items: list[Entry], out: Path, dsftool: Path | None =
         for e, it in zip(items, placed):
             tiles.setdefault(tile_of(it.lon, it.lat), []).append((e, it))
         for tile, group in sorted(tiles.items()):
-            zones = [z for z in (clear_box(e) for e, _ in group) if z]
+            free = [z for e, _ in group for z in zones(e)]
             txt = tmp / f"{tile_name(tile)}.txt"
-            txt.write_text(dsf_text(tile, [], zones, ("obj", "fac"), [it for _, it in group]),
+            txt.write_text(dsf_text(tile, [], free, ("obj", "fac"), [it for _, it in group]),
                            encoding="utf-8", newline="\n")
             compile_dsf(tool, txt, tmp / tile_relpath(tile))
             txt.unlink()
@@ -171,7 +205,8 @@ def build_pack(root: Path, items: list[Entry], out: Path, dsftool: Path | None =
         (tmp / "LIESMICH.txt").write_text(
             f"Landmarken, erzeugt mit Airportbuilder {__version__}.\n\n"
             "Grundrisse und Gebäudeteile: © OpenStreetMap-Mitwirkende, ODbL 1.0 (openstreetmap.org/copyright).\n"
-            "Texturen: vom Programm erzeugt.\n\nEnthalten:\n" + "".join(f"- {e['name']}\n" for e in items),
+            "Texturen: vom Programm erzeugt.\n" + _photo_credits(items) +
+            "\nEnthalten:\n" + "".join(f"- {e['name']}\n" for e in items),
             encoding="utf-8")
         shutil.rmtree(out, ignore_errors=True)
         tmp.rename(out)
@@ -179,6 +214,11 @@ def build_pack(root: Path, items: list[Entry], out: Path, dsftool: Path | None =
         shutil.rmtree(tmp, ignore_errors=True)
     log(f"Fertig: {len(items)} Landmarken")
     return {"count": len(items), "tiles": [tile_name(t) for t in sorted(tiles)]}
+
+
+def _photo_credits(items: list[Entry]) -> str:
+    lines = [c for e in items if e.get("item") for c in userlib.load_item(e["item"]).get("credits") or []]
+    return "Fotos als Vorlage für Farben und Flächen:\n" + "".join(f"- {c}\n" for c in dict.fromkeys(lines)) if lines else ""
 
 
 # ------------------------------------------------------------------ Was steht schon in der Szenerie?

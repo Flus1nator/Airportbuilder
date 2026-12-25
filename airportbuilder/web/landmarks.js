@@ -1,11 +1,20 @@
-/* Schritt „Landmarken“: Bereich im Rahmen überprüfen, Vorschläge auswählen, erzeugen, ansehen, importieren. */
+/* Bereich „Landmarken“: Rahmen untersuchen, Funde auswählen, prüfen, erzeugen, ansehen und als Set übernehmen. */
 "use strict";
 
-const LM = { items: [], on: new Set(), built: [], keep: new Map(), layer: L.layerGroup(), pins: new Map(), picking: false, title: "", change: "", notes: [], more: 0 };
-const lmTab = () => at("landmarks");
-const lmItem = (id) => LM.items.find((x) => x.id === id) || LM.built.flatMap((b) => b.items).find((x) => x.id === id);
+const LM = {
+  cats: [{ id: "lock", title: "Schleusen", color: "#4fd0ff" }, { id: "sights", title: "Wahrzeichen", color: "#ffd45e" }, { id: "stadium", title: "Stadien", color: "#ff8fb0" },
+    { id: "industry", title: "Industrie und Kraftwerke", color: "#ff9d5c" }, { id: "harbour", title: "Häfen", color: "#9fe07a" }],
+  want: new Set(JSON.parse(localStorage.getItem("ab-lm-cats") || '["lock","sights","stadium","industry","harbour"]')),
+  items: [], on: new Set(), can: new Map(), build: new Set(), photos: new Map(), made: [], off: new Set(), sel: null, open: new Set(), built: [],
+  layer: L.layerGroup(), pins: new Map(), picking: false, title: "", change: "", notes: [], scanned: false,
+};
+const lmHere = () => inArea("landmarks");
+const lmItem = (id) => LM.made.find((x) => x.id === id) || LM.items.find((x) => x.id === id) || LM.built.flatMap((b) => b.items).find((x) => x.id === id);
+const lmCat = (it) => LM.cats.find((c) => c.id === (it.cat || "sights")) || LM.cats[1];
 const lmNum = (v) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 });
-const LM_STATE = { importiert: ["rt-new", "in X-Plane"], vorhanden: ["rt-old", "schon vorhanden"], einfach: ["rt-old", "einfache Form"], fehlt: ["ch-back", "fehlt"] };
+const lmMade = (id) => LM.made.some((x) => x.id === id);
+const lmOrder = () => LM.cats.filter((c) => LM.items.some((x) => lmCat(x) === c));
+const LM_STATE = { importiert: ["rt-new", "in X-Plane"], vorhanden: ["rt-old", "schon vorhanden"], einfach: ["rt-old", "einfache Form"] };
 const LM_MAX_KM = 650;
 
 // ------------------------------------------------------------------ Rahmen: feste Größe, die Karte darunter bestimmt den Bereich
@@ -19,162 +28,269 @@ function frameBox() {
   return { bbox: [se.lat, nw.lng, nw.lat, se.lng], km: Math.max(map.distance([mid, nw.lng], [mid, se.lng]), map.distance(nw, [se.lat, nw.lng])) / 1000 };
 }
 function showFrame() {
-  const on = (lmTab() || at("region")) && !LM.picking;
+  const on = (at("lm-area") || at("lm-pick") || at("tiles")) && !LM.picking;
   lmFrame.classList.toggle("hidden", !on);
   if (!on) return;
-  const f = frameBox(), big = f.km > LM_MAX_KM, km = `${f.km < 10 ? lmNum(f.km) : Math.round(f.km)} × ${f.km < 10 ? lmNum(f.km) : Math.round(f.km)} km`;
+  const f = frameBox(), big = f.km > LM_MAX_KM, n = f.km < 10 ? lmNum(f.km) : Math.round(f.km), km = `${n} × ${n} km`;
   lmFrame.classList.toggle("big", big);
   lmFrame.firstChild.textContent = big ? "Bitte näher heranzoomen" : km;
   $("#lm-size").textContent = $("#rg-size").textContent = km;
   drawOrthoBar();
-  $("#rg-where").textContent = big ? `Der Bereich ist zu groß, höchstens ${LM_MAX_KM} km. Bitte näher heranzoomen.`
-    : "Geprüft wird alles im Rahmen auf der Karte: Orthos, Landmarken und Airports. Mit Zoom und Verschieben der Karte legst du ihn fest.";
-  $("#lm-where").textContent = big ? `Der Bereich ist zu groß, höchstens ${LM_MAX_KM} km. Bitte näher heranzoomen.`
-    : f.km > 150 ? "Bei dieser Größe werden nur sehr hohe oder bekannte Bauwerke gesucht. Näher heranzoomen bringt mehr Vorschläge."
-      : "Der Rahmen auf der Karte zeigt den Bereich. Mit Zoom und Verschieben der Karte legst du ihn fest.";
+  const far = `Der Bereich ist zu groß, höchstens ${LM_MAX_KM} km. Bitte näher heranzoomen.`;
+  $("#rg-where").textContent = big ? far : "Geprüft wird alles im Rahmen auf der Karte. Mit Zoom und Verschieben der Karte legst du ihn fest.";
+  $("#lm-where").textContent = big ? far : f.km > 40 ? "Bei dieser Größe werden nur hohe oder bekannte Bauwerke gesucht. Näher heranzoomen bringt mehr Funde."
+    : "Mit Zoom und Verschieben der Karte legst du den Rahmen fest.";
+  $("#lm-scan").disabled = big || !LM.want.size;
 }
 map.on("move zoom resize", showFrame);
 
-// ------------------------------------------------------------------ Suche
+// ------------------------------------------------------------------ 1. Bereich untersuchen
+function drawCats() {
+  $("#lm-cats").innerHTML = LM.cats.map((c) => `<button type="button" class="chip${LM.want.has(c.id) ? " on" : ""}" data-cat="${c.id}" aria-pressed="${LM.want.has(c.id)}" style="--c:${c.color}">${c.title}</button>`).join("");
+}
+$("#lm-cats").addEventListener("click", (e) => {
+  const c = e.target.dataset.cat;
+  if (!c) return;
+  if (!LM.want.delete(c)) LM.want.add(c);
+  localStorage.setItem("ab-lm-cats", JSON.stringify([...LM.want]));
+  drawCats(); showFrame();
+});
 function lmTake(d, title, change = "") {
-  LM.items = d.items; LM.title = title; LM.change = change || "";
-  LM.on = new Set(d.items.filter((x) => x.status === "fehlt" || x.status === "einfach").map((x) => x.id));
+  Object.assign(LM, { items: d.items, title, change: change || "", scanned: true, can: new Map(), build: new Set(), photos: new Map() });
+  LM.on = new Set();
+  LM.open = new Set(lmOrder().slice(0, 1).map((c) => c.id));
   LM.notes = [d.note, d.more ? `${d.more} weniger auffällige Bauwerke sind nicht aufgeführt. Näher heranzoomen zeigt sie.` : ""].filter(Boolean);
-  LM.scanned = true;
 }
 async function lmScan(body, title, change = "") {
-  const d = await withBusy("Landmarken und vorhandene Szenerie werden geprüft. Das kann eine Minute dauern …", () => api("/api/landmarks_scan", body));
+  const d = await withBusy("Karte und vorhandene Szenerie werden untersucht. Das kann eine Minute dauern …", () => api("/api/landmarks_scan", body));
   if (!d) return;
   lmTake(d, title, change);
-  if (!lmTab()) go("landmarks");
+  // entlang einer Route und für Kacheln ist alles vorgewählt, was noch fehlt; im Rahmen wählst du selbst
+  if (body.route || change) d.items.forEach((x) => { if (["fehlt", "einfach"].includes(x.status)) LM.on.add(x.id); });
+  if (!at("lm-pick")) { if (!await navLeave("landmarks")) return; go("lm-pick"); }
   lmDraw();
   if (!body.bbox && d.items.length) map.fitBounds(L.latLngBounds(d.items.map((x) => [x.lat, x.lon])).pad(0.1));
-  $("#lm-step2").scrollIntoView({ block: "start", behavior: "smooth" });
 }
+$("#lm-scan").addEventListener("click", () => lmScan({ bbox: frameBox().bbox, cats: [...LM.want] }, "Bereich auf der Karte"));
 
-function lmRow(it, checked, group) {
-  const made = group === "lm-on" && LM.built.some((b) => b.state !== "importiert" && b.items.some((x) => x.id === it.id));
-  const st = made ? ["ch-ready", "erzeugt"] : LM_STATE[it.status];
-  return `<li data-id="${esc(it.id)}"><input type="checkbox" class="${group}" aria-label="${esc(it.name)}"${checked ? " checked" : ""}${it.status === "importiert" ? ' title="Ankreuzen, um sie neu zu erzeugen und beim Import zu aktualisieren"' : ""}>
-    <div class="lm-text"><button type="button" class="lm-go" title="Auf der Karte zeigen">${esc(it.name)}</button>
-      <div class="muted small">${it.estimated && group === "lm-on" ? `<label class="lm-h" title="Höhe nicht belegt. Hier lässt sie sich anpassen.">ca. <input type="number" min="5" max="400" step="0.5" value="${it.height}"> m, geschätzt</label>`
-        : `${it.estimated ? "ca. " : ""}${lmNum(it.height)} m`}</div>
-      ${group === "lm-on" && it.info && !["fehlt", "importiert"].includes(it.status) ? `<div class="small muted">${esc(it.info)}</div>` : ""}</div>
-    ${st && group === "lm-on" ? `<span class="pill ${st[0]}">${st[1]}</span>` : ""}
-    <button type="button" class="btn tiny lm-3d">3D</button>${it.custom && group === "lm-on" ? '<button type="button" class="btn tiny lm-del" title="Aus der Liste entfernen">✕</button>' : ""}</li>`;
+// ------------------------------------------------------------------ 2. Funde auswählen
+function lmFacts(it) {
+  if (it.cat === "lock") return `${it.chambers > 1 ? `${it.chambers} Kammern` : "1 Kammer"}, ${it.size} m lang`;
+  if (it.reach && !it.height) return `Gelände rund ${lmNum(it.reach * 2)} m groß`;
+  return `${it.group !== lmCat(it).title && it.group !== "Mallorca" ? `${esc(it.group)}, ` : ""}${it.estimated ? "ca. " : ""}${lmNum(it.height)} m hoch`;
 }
-function lmDraw() {
-  $("#lm-step2").classList.toggle("hidden", !LM.scanned);
-  $("#lm-count").textContent = `${LM.on.size} von ${LM.items.length}`;
-  $("#lm-notes").innerHTML = [LM.title && `${esc(LM.title)}.`, ...LM.notes.map(esc), !LM.items.length && "Hier wurden keine Landmarken gefunden."].filter(Boolean).map((t) => `<p class="muted">${t}</p>`).join("");
-  const groups = [...new Set(LM.items.map((x) => x.group))];
-  $("#lm-groups").innerHTML = groups.map((g) => {
-    const its = LM.items.filter((x) => x.group === g), can = its.filter((x) => x.status !== "importiert"), on = its.filter((x) => LM.on.has(x.id)).length;
-    return `<label class="check lm-group"><input type="checkbox" data-group="${esc(g)}"${can.length && on === can.length ? " checked" : ""}${can.length ? "" : " disabled"}>
-      <b>${esc(g)}</b> <span class="muted small">${on} von ${its.length}</span></label><ul class="list lm-list">${its.map((it) => lmRow(it, LM.on.has(it.id), "lm-on")).join("")}</ul>`;
+function lmRow(it) {
+  const st = lmMade(it.id) ? ["ch-ready", "erzeugt"] : LM_STATE[it.status];
+  return `<li data-id="${esc(it.id)}"><input type="checkbox" class="lm-on" aria-label="${esc(it.name)}"${LM.on.has(it.id) ? " checked" : ""}${it.status === "importiert" ? ' title="Ankreuzen, um sie neu zu erzeugen und beim Import zu aktualisieren"' : ""}>
+    <div class="lm-text"><button type="button" class="lm-go" title="Auf der Karte zeigen">${esc(it.name)}</button>
+      <div class="muted small">${it.estimated && it.height ? `<label class="lm-h" title="Höhe nicht belegt. Hier lässt sie sich anpassen.">ca. <input type="number" min="5" max="400" step="0.5" value="${it.height}"> m, geschätzt</label>` : lmFacts(it)}</div>
+      ${it.info && !["fehlt", "importiert"].includes(it.status) ? `<div class="small muted">${esc(it.info)}</div>` : ""}</div>
+    ${st ? `<span class="pill ${st[0]}">${st[1]}</span>` : ""}
+    ${it.custom ? '<button type="button" class="btn tiny lm-del" title="Aus der Liste entfernen" aria-label="Aus der Liste entfernen">✕</button>' : ""}</li>`;
+}
+function drawFinds() {
+  $("#lm-notes").innerHTML = [...LM.notes.map(esc), !LM.items.length && "Hier wurde nichts gefunden. Verschiebe den Rahmen oder wähle ein Bauwerk selbst auf der Karte."].filter(Boolean).map((t) => `<p class="muted">${t}</p>`).join("");
+  $("#lm-groups").innerHTML = lmOrder().map((c) => {
+    const its = LM.items.filter((x) => lmCat(x) === c), on = its.filter((x) => LM.on.has(x.id)).length;
+    return `<details class="lm-cat" data-cat="${c.id}"${LM.open.has(c.id) ? " open" : ""}><summary><input type="checkbox" data-group="${c.id}" aria-label="Alle: ${c.title}"${on && on === its.length ? " checked" : ""}>
+      <i style="--c:${c.color}"></i><span class="grow">${c.title}</span><span class="muted small">${on} von ${its.length}</span></summary><ul class="list lm-list">${its.map(lmRow).join("")}</ul></details>`;
   }).join("");
   for (const box of $$("#lm-groups [data-group]")) {
-    const its = LM.items.filter((x) => x.group === box.dataset.group && x.status !== "importiert"), on = its.filter((x) => LM.on.has(x.id)).length;
+    const its = LM.items.filter((x) => lmCat(x).id === box.dataset.group), on = its.filter((x) => LM.on.has(x.id)).length;
     box.indeterminate = on > 0 && on < its.length;
   }
-  if (LM.scanned) stepInfo("landmarks", `${LM.on.size} von ${LM.items.length} Vorschlägen ausgewählt`, true);
-  drawBuilt(); drawPins(); drawOrthoBar();
+  $("#lm-check").disabled = !LM.on.size;
+  $("#lm-check").textContent = LM.on.size ? `Auswahl prüfen (${LM.on.size})` : "Auswahl prüfen";
 }
-function drawBuilt() {
-  const wait = LM.built.filter((b) => b.state !== "importiert");
-  $("#lm-step3").innerHTML = wait.map((b) => {
-    const off = LM.keep.get(b.change) || new Set(), n = b.items.filter((x) => !off.has(x.id)).length;
-    return `<div class="card" data-change="${esc(b.change)}"><div class="card-title">Ansehen und importieren <span class="pill ${b.state === "backup" ? "ch-back" : "ch-ready"}">${b.state === "backup" ? "im Backup" : "erzeugt"}</span></div>
-      <div class="muted small">${esc(b.title)}. In X-Plane ist davon noch nichts. Mit „3D“ ansehen, was nicht gefällt abwählen.</div>
-      <ul class="list lm-list">${b.items.map((it) => lmRow(it, !off.has(it.id), "lm-keep")).join("")}</ul>
-      ${b.state === "backup" ? `<button class="btn wide lm-import"${n ? "" : " disabled"}>Wieder importieren</button>` : ""}</div>`;
-  }).join("");
+$("#lm-groups").addEventListener("toggle", (e) => { const c = e.target.dataset.cat; if (c) LM.open[e.target.open ? "add" : "delete"](c); }, true);
+$("#lm-groups").addEventListener("change", async (e) => {
+  const t = e.target, id = t.closest("li")?.dataset.id;
+  if (t.dataset.group) LM.items.forEach((x) => { if (lmCat(x).id === t.dataset.group) LM.on[t.checked ? "add" : "delete"](x.id); });
+  else if (t.classList.contains("lm-on")) LM.on[t.checked ? "add" : "delete"](id);
+  else if (t.type === "number") {
+    try { Object.assign(LM.items.find((x) => x.id === id), (await api("/api/landmarks_height", { id, height: Number(t.value) })).item); } catch (x) { alert(x.message); }
+  }
+  lmDraw();
+});
+$("#lm-groups").addEventListener("click", async (e) => {
+  const id = e.target.closest("li")?.dataset.id;
+  if (!id) return;
+  if (e.target.closest(".lm-go")) lmShow(id);
+  else if (e.target.closest(".lm-del")) {
+    await api("/api/landmarks_remove", { id }).catch((x) => alert(x.message));
+    LM.items = LM.items.filter((x) => x.id !== id); LM.on.delete(id); lmDraw();
+  }
+});
+function lmShow(id) { const it = lmItem(id); map.setView([it.lat, it.lon], Math.max(map.getZoom(), 16)); LM.pins.get(id)?.openTooltip(); }
+
+// ------------------------------------------------------------------ 3. Prüfen, was sich bauen lässt
+$("#lm-check").addEventListener("click", async () => {
+  const d = await withBusy("Umrisse, Höhen und Fotos werden geprüft …", () => api("/api/landmarks_check", { ids: [...LM.on] }));
+  if (!d) return;
+  LM.can = new Map(d.items.map((x) => [x.id, x]));
+  LM.build = new Set(d.items.filter((x) => x.ok).map((x) => x.id));
+  LM.photos = new Map(d.items.map((x) => [x.id, (x.photos || []).filter((p) => p.match).slice(0, 4).map((p) => p.id)]));
+  go("lm-check"); lmDraw();
+});
+function drawCan() {
+  const all = [...LM.can.values()], row = (x) => {
+    const n = (LM.photos.get(x.id) || []).length, it = lmItem(x.id);
+    return `<li data-id="${esc(x.id)}"><input type="checkbox" class="lm-make" aria-label="${esc(x.name || x.id)}"${LM.build.has(x.id) ? " checked" : ""}${x.ok ? "" : " disabled"}>
+      <div class="lm-text"><b>${esc(x.name || it?.name || "")}</b><div class="muted small">${esc(x.ok ? x.notes.join(". ") : x.error)}</div>
+      ${x.ok && x.photos.length ? `<button type="button" class="lm-pics">${n ? `${n} Foto${n > 1 ? "s" : ""} ausgewählt, ansehen` : `${x.photos.length} Fotos aus der Nähe ansehen`}</button>` : ""}</div></li>`;
+  };
+  const part = (title, text, its) => (its.length ? `<div class="card"><div class="card-title">${title}<span class="muted small">${its.length}</span></div><p class="muted small">${text}</p><ul class="list lm-list">${its.map(row).join("")}</ul></div>` : "");
+  const fail = all.find((x) => x.photo_error);
+  $("#lm-can").innerHTML = all.length ? (fail ? `<p class="small muted">${esc(fail.photo_error)}</p>` : "")
+    + part("Mit Fotos", "Die Fotos geben die Wandfarben vor. Ganze Fassaden legst du danach mit „Aus Fotos bauen“ auf.", all.filter((x) => x.ok && x.match))
+    + part("Ohne passende Fotos", "Aufgebaut aus Umrissen und Höhen der Karte.", all.filter((x) => x.ok && !x.match))
+    + part("Lässt sich nicht bauen", "Du kannst das Bauwerk trotzdem im Baukasten selbst bauen.", all.filter((x) => !x.ok))
+    : '<p class="muted small">Die Prüfung sucht Umrisse, Höhen und freie Fotos zu jedem ausgewählten Fund.</p>';
+  $("#lm-build").disabled = !LM.build.size;
+  $("#lm-build").textContent = LM.build.size ? `Ausgewählte erzeugen (${LM.build.size})` : "Ausgewählte erzeugen";
+}
+$("#lm-can").addEventListener("change", (e) => {
+  if (!e.target.classList.contains("lm-make")) return;
+  LM.build[e.target.checked ? "add" : "delete"](e.target.closest("li").dataset.id); drawCan();
+});
+$("#lm-can").addEventListener("click", async (e) => {
+  if (!e.target.classList.contains("lm-pics")) return;
+  const id = e.target.closest("li").dataset.id, x = LM.can.get(id), it = lmItem(id);
+  const got = await window.AB_pics.pick({ title: x.name, back: "Zurück zu den Landmarken", query: x.name, lat: it.lat, lon: it.lon, photos: x.photos, on: LM.photos.get(id), max: 4 });
+  if (got) { LM.photos.set(id, got.ids); x.photos = got.photos; x.match = got.ids.length; lmDraw(); }
+});
+$("#lm-build").addEventListener("click", async () => {
+  const d = await withBusy("Landmarken werden erzeugt …", () => api("/api/landmarks_make", { ids: [...LM.build], photos: Object.fromEntries(LM.photos) }));
+  if (!d) return;
+  LM.made = d.made; LM.off.clear();
+  LM.sel = [...LM.build].find(lmMade) || LM.made[0]?.id;
+  LM.on.clear(); LM.can.clear(); LM.build.clear();
+  logLine(`${d.count} Landmarken erzeugt und gemerkt`);
+  await loadLibrary();
+  go("lm-view"); lmDraw();
+  if (d.skipped.length) await ask("Nicht erzeugt", d.skipped.map((x) => `<p>${esc(x)}</p>`).join(""), [["ok", "Schließen", "primary"]]);
+});
+
+// ------------------------------------------------------------------ 4. Ansehen und verbessern
+function drawMade() {
+  if (!lmMade(LM.sel)) LM.sel = LM.made[0]?.id || null;
+  $("#lm-made").innerHTML = LM.made.map((it) => `<li data-id="${esc(it.id)}" class="${it.id === LM.sel ? "active" : ""}"><button type="button" class="lm-text lm-sel" aria-pressed="${it.id === LM.sel}">${esc(it.name)}
+      <div class="muted small">${it.item ? "Eigenes Modell" : "Vorlage"}${it.height ? `, ${lmNum(it.height)} m hoch` : ""}${it.made_note ? `. ${esc(it.made_note)}` : ""}</div></button>
+      ${it.draft ? '<span class="pill noted">gemerkt</span>' : ""}<button type="button" class="btn tiny lm-drop" title="Verwerfen" aria-label="${esc(it.name)} verwerfen">✕</button></li>`).join("")
+    || '<li class="muted">Noch nichts erzeugt.</li>';
+  for (const id of ["lm-3d", "lm-change", "lm-photos"]) $("#" + id).disabled = !LM.sel;
+}
+$("#lm-made").addEventListener("click", async (e) => {
+  const id = e.target.closest("li")?.dataset.id;
+  if (!id) return;
+  if (e.target.closest(".lm-drop")) {
+    const it = lmItem(id);
+    if (!confirm(`„${it.name}“ verwerfen?${it.draft ? " Deine Änderungen daran gehen verloren." : ""}`)) return;
+    try { LM.made = (await api("/api/landmarks_drop", { id })).made; await loadLibrary(); } catch (x) { alert(x.message); }
+  } else { LM.sel = id; lmShow(id); }
+  lmDraw();
+});
+const lmBack = (from) => (from === "3d" ? "Zurück zur 3D-Vorschau" : "Zurück zu den Landmarken");
+async function lmSaved(id, item, from) {
+  try { LM.made = (await api("/api/landmarks_use", { id, item: item.id })).made; } catch (x) { alert(x.message); }
+  LM.sel = id; lmDraw();
+  logLine(`„${item.name}“ gemerkt. In Bibliothek und X-Plane kommt es mit dem Landmarkenset.`);
+  if (from === "3d") window.AB_landmark3d(id);
+}
+async function lmEdit(id, from) {
+  const d = await withBusy("Vorlage wird geöffnet …", () => api("/api/landmarks_recipe", { id }));
+  if (!d) return;
+  if (d.notes.length) logLine(d.notes.join(". "));
+  window.AB_photo.adopt(d, { back: lmBack(from), draft: true, onBack: () => { if (from === "3d") window.AB_landmark3d(id); }, onSave: (item) => lmSaved(id, item, from) });
+}
+async function lmFromPhotos(id, from) {
+  const d = await withBusy("Vorlage wird geöffnet …", () => api("/api/landmarks_recipe", { id }));
+  if (!d) return;
+  const it = lmItem(id);
+  window.AB_auto.start({ landmark: id, data: d, lat: it.lat, lon: it.lon, back: lmBack(from), onBack: () => { if (from === "3d") window.AB_landmark3d(id); }, onSave: (item) => lmSaved(id, item, from) });
+}
+$("#lm-3d").addEventListener("click", () => window.AB_landmark3d(LM.sel));
+$("#lm-change").addEventListener("click", () => lmEdit(LM.sel));
+$("#lm-photos").addEventListener("click", () => lmFromPhotos(LM.sel));
+
+// ------------------------------------------------------------------ 5. Speichern und importieren
+const lmKeep = () => LM.made.filter((x) => !LM.off.has(x.id));
+function drawSet() {
+  $("#lm-set").innerHTML = LM.made.length ? `<ul class="list lm-list">${LM.made.map((it) => `<li data-id="${esc(it.id)}"><label class="check grow"><input type="checkbox" class="lm-keep"${LM.off.has(it.id) ? "" : " checked"}> ${esc(it.name)}</label>
+    ${it.draft ? '<span class="pill noted">gemerkt</span>' : ""}</li>`).join("")}</ul>` : '<p class="muted small">Noch nichts erzeugt. Untersuche zuerst einen Bereich und wähle Funde aus.</p>';
+  $("#lm-commit").disabled = !lmKeep().length || !($("#lm-to-lib").checked || $("#lm-to-xp").checked);
+}
+$("#lm-set").addEventListener("change", (e) => { LM.off[e.target.checked ? "delete" : "add"](e.target.closest("li").dataset.id); lmDraw(); });
+for (const id of ["lm-to-lib", "lm-to-xp"]) $("#" + id).addEventListener("change", drawSet);
+$("#lm-commit").addEventListener("click", async () => {
+  const ids = lmKeep().map((x) => x.id), lib = $("#lm-to-lib").checked, xp = $("#lm-to-xp").checked;
+  const d = await withBusy("Landmarkenset wird geschrieben …", () => api("/api/landmarks_commit", { ids, lib, xp }));
+  if (!d) return;
+  LM.made = d.made; LM.built = d.built;
+  await loadLibrary(); refreshChanges(); lmDraw();
+  if (lib) logLine(`${d.count} Landmarken in der Bibliothek, Kategorie Landmarken`);
+  if (d.change && !await lmImport(d.change, ids)) return;
+  $("#lm-note").textContent = [lib && "In der Bibliothek gespeichert.", xp && "In X-Plane importiert, zu sehen nach dem nächsten Start von X-Plane."].filter(Boolean).join(" ");
+  stepInfo("lm-import", `${d.count} Landmarken übernommen`, true);
+});
+async function lmImport(change, ids) {
+  if (!await followTask(() => api("/api/landmarks_import", { change, ids }), "Landmarken werden importiert …")) return false;
+  LM.items.forEach((x) => { if (ids.includes(x.id)) Object.assign(x, { status: "importiert", info: "Schon in X-Plane importiert." }); });
+  logLine(`${ids.length} Landmarken importiert. X-Plane zeigt sie nach dem nächsten Start.`);
+  await lmLoad();
+  return true;
+}
+
+// ------------------------------------------------------------------ Zeichnen
+function lmDraw() {
+  drawFinds(); drawCan(); drawMade(); drawSet(); drawPins(); drawOrthoBar();
+  stepInfo("lm-area", LM.scanned ? `${LM.title}: ${LM.items.length} Funde` : "Rahmen auf der Karte festlegen", LM.scanned);
+  stepInfo("lm-pick", LM.scanned ? `${LM.on.size} von ${LM.items.length} ausgewählt` : "Erst nach der Untersuchung", LM.can.size > 0 || LM.made.length > 0);
+  stepInfo("lm-check", LM.can.size ? `${LM.build.size} von ${LM.can.size} werden gebaut` : "Umrisse, Höhen und Fotos", LM.made.length > 0);
+  stepInfo("lm-view", LM.made.length ? `${LM.made.length} erzeugt` : "Noch nichts erzeugt");
+  stepInfo("lm-import", LM.made.length ? `${lmKeep().length} Landmarken bereit` : "Das ganze Landmarkenset auf einmal", false);
 }
 function drawPins() {
   LM.layer.clearLayers(); LM.pins.clear();
-  const made = LM.built.flatMap((b) => b.items), all = new Map([...made, ...LM.items].map((x) => [x.id, x]));
+  const all = new Map([...LM.built.flatMap((b) => b.items), ...LM.items, ...LM.made].map((x) => [x.id, x]));
   for (const it of all.values()) {
-    const col = made.some((x) => x.id === it.id) ? "#4fd08a" : LM.on.has(it.id) ? "#ffb454" : "#8b93a3";
-    const pin = L.circleMarker([it.lat, it.lon], { radius: 7, weight: 2, color: col, fillColor: col, fillOpacity: .5 });
-    pin.bindTooltip(`${esc(it.name)}, ${lmNum(it.height)} m`);
-    pin.on("click", (e) => { L.DomEvent.stop(e); window.AB_landmark3d(it.id); });
+    const made = lmMade(it.id) || LM.built.some((b) => b.items.some((x) => x.id === it.id)), on = LM.on.has(it.id) || LM.build.has(it.id) || (made && LM.sel === it.id);
+    const pin = L.circleMarker([it.lat, it.lon], { radius: on ? 9 : 7, weight: on || made ? 3 : 1.5, color: on ? "#ffffff" : made ? "#4fd08a" : "#10151d", fillColor: lmCat(it).color, fillOpacity: .9 });
+    pin.bindTooltip(`${esc(it.name)}${it.height ? `, ${lmNum(it.height)} m` : ""}`);
+    pin.on("click", (e) => {
+      L.DomEvent.stop(e);
+      if (LM.picking) return;
+      if (made) { LM.sel = it.id; lmDraw(); window.AB_landmark3d(it.id); return; }
+      LM.on[LM.on.has(it.id) ? "delete" : "add"](it.id); LM.open.add(lmCat(it).id);
+      if (!at("lm-pick")) go("lm-pick");
+      lmDraw();
+    });
     pin.addTo(LM.layer); LM.pins.set(it.id, pin);
   }
 }
 async function lmLoad() {
-  try { LM.built = (await api("/api/landmarks", {})).built; } catch (_) { LM.built = []; }
+  try { const d = await api("/api/landmarks", {}); LM.built = d.built; LM.made = d.made; } catch (_) { LM.built = []; }
   lmDraw();
 }
 let lmWas = false;
 window.addEventListener("ab-nav", () => {
-  const on = lmTab();
+  const on = lmHere();
   if (on && !lmWas) { LM.layer.addTo(map); lmLoad(); }
   if (!on) { LM.layer.remove(); lmPick(false); }
   lmWas = on;
   showFrame();
 });
-window.addEventListener("ab-changes", () => { if (lmTab()) lmLoad(); });
+window.addEventListener("ab-changes", () => { if (lmHere()) lmLoad(); });
 
-$("#tab-landmarks").addEventListener("change", async (e) => {
-  const t = e.target, id = t.closest("li")?.dataset.id;
-  if (t.dataset.group) LM.items.forEach((x) => { if (x.group === t.dataset.group && x.status !== "importiert") { if (t.checked) LM.on.add(x.id); else LM.on.delete(x.id); } });
-  else if (t.classList.contains("lm-on")) { if (t.checked) LM.on.add(id); else LM.on.delete(id); }
-  else if (t.classList.contains("lm-keep")) {
-    const c = t.closest("[data-change]").dataset.change, off = LM.keep.get(c) || new Set();
-    if (t.checked) off.delete(id); else off.add(id);
-    LM.keep.set(c, off);
-  } else if (t.type === "number") {
-    try { Object.assign(lmItem(id), (await api("/api/landmarks_height", { id, height: Number(t.value) })).item); } catch (x) { alert(x.message); }
-  } else return;
-  lmDraw();
-});
-$("#tab-landmarks").addEventListener("click", async (e) => {
-  if (e.target.classList.contains("lm-import")) return lmImport(e.target.closest("[data-change]").dataset.change);
-  const li = e.target.closest("li[data-id]");
-  if (!li) return;
-  const it = lmItem(li.dataset.id);
-  if (e.target.closest(".lm-3d")) window.AB_landmark3d(it.id);
-  else if (e.target.closest(".lm-go")) { map.setView([it.lat, it.lon], 17); LM.pins.get(it.id)?.openTooltip(); }
-  else if (e.target.closest(".lm-del")) {
-    await api("/api/landmarks_remove", { id: it.id }).catch((x) => alert(x.message));
-    LM.items = LM.items.filter((x) => x.id !== it.id); LM.on.delete(it.id); lmDraw();
-  }
-});
-async function lmBuild() {
-  const d = await withBusy("Landmarken werden erzeugt …", () => api("/api/landmarks_build", { ids: LM.items.filter((x) => LM.on.has(x.id)).map((x) => x.id), change: LM.change }));
-  if (!d) return;
-  LM.built = d.built; LM.on.clear(); LM.change = "";
-  logLine(`${d.count} Landmarken erzeugt`);
-  lmDraw(); refreshChanges();
-  $("#lm-step3").scrollIntoView({ block: "start", behavior: "smooth" });
-  if (d.skipped.length) await ask("Nicht erzeugt", d.skipped.map((x) => `<p>${esc(x)}</p>`).join(""), [["ok", "Schließen", "primary"]]);
-}
-// Erzeugt, noch nicht importiert und nicht abgewählt
-const lmWaiting = () => LM.built.filter((b) => b.state === "erzeugt").map((b) => [b.change, b.items.filter((x) => !LM.keep.get(b.change)?.has(x.id)).length]).filter(([, n]) => n);
-const lmKept = () => lmWaiting().reduce((s, [, n]) => s + n, 0);
-async function lmImportAll() {
-  for (const [change] of lmWaiting()) if (!await lmImport(change)) return;
-}
-async function lmImport(change) {
-  const b = LM.built.find((x) => x.change === change), off = LM.keep.get(change) || new Set();
-  const ids = b.items.filter((x) => !off.has(x.id)).map((x) => x.id);
-  if (await followTask(() => api("/api/landmarks_import", { change, ids }), "Landmarken werden importiert …")) {
-    LM.items.forEach((x) => { if (ids.includes(x.id)) Object.assign(x, { status: "importiert", info: "Schon in X-Plane importiert." }); });
-    lmDraw();
-    logLine(`${ids.length} Landmarken importiert. X-Plane zeigt sie nach dem nächsten Start.`);
-    return true;
-  }
-  return false;
-}
-
-// ------------------------------------------------------------------ eigenes Gebäude aus OSM
+// ------------------------------------------------------------------ Bauwerk selbst auf der Karte wählen
 function lmPick(on) {
   if (LM.picking === on) return;
   LM.picking = on;
-  $("#lm-add").textContent = on ? "Abbrechen" : "＋ Gebäude von der Karte wählen";
-  hint(on ? "Auf der Karte das Gebäude anklicken" : "");
+  $("#lm-add").textContent = on ? "Abbrechen" : "Bauwerk auf der Karte wählen";
+  hint(on ? "Auf der Karte das Bauwerk anklicken" : "");
   showFrame();
 }
+$("#lm-add").textContent = "Bauwerk auf der Karte wählen";
 $("#lm-add").addEventListener("click", () => lmPick(!LM.picking));
 map.on("click", async (e) => {
   if (!LM.picking) return;
@@ -195,10 +311,10 @@ $("#lm-found-list").addEventListener("click", async (e) => {
   if (name === null) return;
   try {
     const d = await api("/api/landmarks_add", { osm: li.dataset.osm, name });
-    LM.items = d.items; LM.on.add(d.added); LM.scanned = true;
-    lmDraw();
+    LM.items = d.items; LM.on.add(d.added); LM.scanned = true; LM.open.add("sights");
     $("#lm-found").classList.add("hidden");
-    window.AB_landmark3d(d.added);
+    go("lm-pick"); lmDraw();
   } catch (x) { alert(x.message); }
 });
+drawCats(); lmDraw();
 refreshChanges();

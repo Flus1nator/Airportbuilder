@@ -59,7 +59,7 @@ async function rpList() {
   $("#v-pick-type").classList.toggle("hidden", own);
   let html, total;
   if (own) {
-    const items = LIB.items.filter((i) => !q || `${i.name} ${i.type_text} ${i.origin || ""}`.toLowerCase().includes(q));
+    const items = LIB.items.filter((i) => !i.draft).filter((i) => !q || `${i.name} ${i.type_text} ${i.origin || ""}`.toLowerCase().includes(q));
     total = items.length;
     html = items.map((i) => `<li><div class="thumb" data-lib="${esc(i.id)}">Vorschau …</div><div class="body">
       <div class="name">${esc(i.name)}</div><div class="muted small">${esc(i.type_text)} · ${esc(i.size_text)}</div>
@@ -97,10 +97,9 @@ function rpOpen() {
 }
 $("#v-info-replace").addEventListener("click", rpOpen);
 $("#v-info-photo").addEventListener("click", () => {
-  const b = rpBuilding(), own = b && LIB.items.find((i) => i.photo && i.id === (b.obj || "").split("/")[1]);
-  if (own && confirm("Dieses Gebäude ist schon aus Fotos entstanden. Im Editor weiterbearbeiten?\nMit „Abbrechen“ wird es neu erzeugt.")) return window.AB_photo.edit(own.id);
-  window.AB_auto.start({ target: RP.sel.target, from3d: true });
+  window.AB_drafts.photos(RP.sel.target, true);
 });
+$("#v-info-change").addEventListener("click", () => window.AB_drafts.change(RP.sel.target, true));
 $("#v-pick-close").addEventListener("click", () => $("#v-pick").classList.add("hidden"));
 $("#v-pick-source").addEventListener("change", rpList);
 $("#v-pick-filter").addEventListener("input", () => { clearTimeout(RP.timer); RP.timer = setTimeout(rpList, 250); });

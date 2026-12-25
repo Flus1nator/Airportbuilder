@@ -1,15 +1,17 @@
-/* Menü: drei Bereiche mit nummerierten Schritten, dazu Änderungen und Einstellungen. Je Bereich ist ein Schritt offen. */
+/* Menü: vier Bereiche mit nummerierten Schritten, dazu Änderungen und Einstellungen.
+   Je Bereich ist höchstens ein Schritt offen. Der Titel klappt auf und zu, die Nummer hakt von Hand ab. */
 "use strict";
 
-const NAV = { area: "airport", view: "buildings",
-  step: { airport: "airport", orthos: "region", route: "route-plan" } };
-const NAV_STEPS = { airport: ["airport", "buildings", "layout", "lighting", "surroundings"], orthos: ["region", "orthos", "landmarks"],
-  route: ["route-plan", "route-quality", "route-result"] };
+const NAV = { area: "airport", view: "buildings", mark: new Map(), auto: new Map(),
+  step: { airport: "airport", orthos: "tiles", landmarks: "lm-area", route: "route-plan" } };
+const NAV_STEPS = { airport: ["airport", "buildings", "layout", "lighting", "surroundings", "ap-import"], orthos: ["tiles", "scope", "make"],
+  landmarks: ["lm-area", "lm-pick", "lm-check", "lm-view", "lm-import"], route: ["route-plan", "route-quality", "route-result"] };
 const NAV_VIEWS = ["buildings", "library", "import"];       // Unteransichten des Schritts „Gebäude“
-const NAV_AREAS = ["airport", "orthos", "route", "changes", "settings"];
+const NAV_AREAS = ["airport", "orthos", "landmarks", "route", "changes", "settings"];
 
 const navStep = (name) => (NAV_VIEWS.includes(name) ? "buildings" : name);
 const areaOf = (name) => Object.keys(NAV_STEPS).find((a) => NAV_STEPS[a].includes(navStep(name)));
+const inArea = (area) => NAV.area === area;
 // Ist dieser Schritt (oder diese Unteransicht) gerade zu sehen?
 function at(name) {
   const area = areaOf(name);
@@ -24,6 +26,10 @@ function go(name) {
   navDraw();
 }
 function goArea(area) { NAV.area = area; navDraw(); }
+// Wie go und goArea, schließt aber vorher den Flughafen, wenn der neue Bereich ohne ihn arbeitet. false = abgebrochen
+async function navLeave(area) {
+  return !["orthos", "landmarks", "route"].includes(area) || closeAirport();
+}
 
 function navDraw() {
   document.querySelectorAll("[data-area]").forEach((b) => {
@@ -42,23 +48,48 @@ function navDraw() {
   for (const v of NAV_VIEWS) document.getElementById(`tab-${v}`).classList.toggle("active", v === NAV.view);
   window.dispatchEvent(new Event("ab-nav"));
 }
-// Kurzstand unter der Überschrift; done zeigt einen Haken statt der Nummer
+// Kurzstand unter der Überschrift. done hakt den Schritt ab, ein Klick auf die Nummer geht aber vor.
 function stepInfo(name, text, done) {
-  const el = document.getElementById(`step-${name}`);
-  el.querySelector(".step-sub").textContent = text;
-  if (done !== undefined) el.classList.toggle("done", !!done);
+  document.getElementById(`step-${name}`).querySelector(".step-sub").textContent = text;
+  if (done !== undefined) { NAV.auto.set(name, !!done); drawDone(name); }
+}
+const stepDone = (name) => NAV.mark.get(name) ?? NAV.auto.get(name) ?? false;
+function drawDone(name) {
+  const el = document.getElementById(`step-${name}`), on = stepDone(name);
+  el.classList.toggle("done", on);
+  el.querySelector(".step-no").setAttribute("aria-pressed", on);
+}
+// Alle Schritte eines Bereichs wieder offen, zum Beispiel nach dem Schließen des Flughafens
+function resetSteps(area) {
+  for (const s of NAV_STEPS[area]) { NAV.mark.delete(s); NAV.auto.delete(s); drawDone(s); }
 }
 
-document.addEventListener("click", (e) => {
-  const b = e.target.closest?.("[data-go], [data-area]");
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest?.("[data-go], [data-area], [data-done]");
   if (!b) return;
-  if (b.dataset.area) return goArea(b.dataset.area);
+  if (b.dataset.done) { NAV.mark.set(b.dataset.done, !stepDone(b.dataset.done)); return drawDone(b.dataset.done); }
+  if (b.dataset.area) { if (await navLeave(b.dataset.area)) goArea(b.dataset.area); return; }
+  const head = b.classList.contains("step-head"), area = areaOf(b.dataset.go);
+  if (head && NAV.step[area] === navStep(b.dataset.go)) { NAV.step[area] = null; return navDraw(); }      // noch ein Klick klappt wieder zu
   // „Gebäude“ öffnet die zuletzt gewählte Unteransicht wieder
-  const name = b.classList.contains("step-head") && b.dataset.go === "buildings" ? NAV.view : b.dataset.go;
-  go(name);
-  if (b.classList.contains("step-head")) b.closest(".step").scrollIntoView({ block: "nearest" });
+  go(head && b.dataset.go === "buildings" ? NAV.view : b.dataset.go);
+  b.closest(".step")?.scrollIntoView({ block: "nearest" });
 });
+
+// Knöpfe im Schritt, die dasselbe tun wie ein Knopf in der festen Leiste: Text, Sperre und Hinweis kommen von dort
+function mirror(copy, src) {
+  const sync = () => {
+    copy.textContent = src.textContent; copy.disabled = src.disabled; copy.title = src.title;
+  };
+  new MutationObserver(sync).observe(src, { attributes: true, childList: true, characterData: true, subtree: true });
+  copy.addEventListener("click", () => src.click());
+  sync();
+}
 document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".steps").forEach((s) => s.querySelectorAll(".step-no").forEach((n, i) => { n.dataset.no = i + 1; }));
+  document.querySelectorAll(".steps").forEach((s) => s.querySelectorAll(".step-no").forEach((n, i) => {
+    n.dataset.no = i + 1;
+    n.setAttribute("aria-label", `Schritt ${i + 1}, ${n.closest(".step").querySelector(".step-title").textContent}: erledigt`);
+  }));
+  document.querySelectorAll("[data-proxy]").forEach((c) => mirror(c, document.getElementById(c.dataset.proxy)));
   navDraw();
 });

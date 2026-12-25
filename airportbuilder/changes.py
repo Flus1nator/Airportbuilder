@@ -7,6 +7,7 @@ Paket ausweist und was im Ordner selbst die Markierung trägt."""
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -110,7 +111,7 @@ def load(ident: str) -> Change:
 
 
 def all_changes() -> list[Change]:
-    out = []
+    out: list[Change] = []
     for f in sorted(log_dir().glob("*.json"), reverse=True):
         try:
             c = Change(json.loads(f.read_text(encoding="utf-8")))
@@ -118,7 +119,8 @@ def all_changes() -> list[Change]:
                 out.append(c)
         except (OSError, ValueError, TypeError):
             continue
-    return out
+    gone = {i for c in out for i in c.get("absorbs", [])}      # schon in einem anderen Eintrag aufgegangen
+    return [c for c in out if c["id"] not in gone]
 
 
 def new(settings: dict, root: Path, title: str) -> Change:
@@ -357,7 +359,7 @@ def _check_ours(item: dict, change: Change) -> Path:
             raise ValueError(f"„{p.name}“ wurde seither geändert (zum Beispiel im FMS gespeichert) und bleibt unverändert.")
         return p
     try:
-        ok = json.loads((p / MARK).read_text(encoding="utf-8")).get("change") == change["id"]
+        ok = json.loads((p / MARK).read_text(encoding="utf-8")).get("change") in {change["id"], item.get("mark", change["id"])}
     except (OSError, ValueError, AttributeError):
         ok = bool(item.get("old")) and _is_old(p)
     if not ok:
@@ -682,8 +684,9 @@ def _rmdir_empty(p: Path) -> None:
 
 
 def _tidy(change: Change) -> None:
-    if change.get("folder"):
-        _rmdir_empty(change.folder)
+    for f in [change.get("folder"), *change.get("old_folders", [])]:
+        if f:
+            _rmdir_empty(Path(f))
 
 
 def forget(change: Change) -> None:
@@ -692,3 +695,295 @@ def forget(change: Change) -> None:
         raise ValueError("Von dieser Änderung ist noch etwas vorhanden. Bitte zuerst alles löschen.")
     _tidy(change)
     change.path.unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ Archiv
+
+NEW_HINT = " Bitte „Neuen Eintrag anlegen“ wählen."
+NO_REGION = "Ohne Region"
+_TILE = re.compile(r"([+-]\d{2})([+-]\d{3})")
+# (Name, Süd, Nord, West, Ost), geprüft wird die Kachelmitte; der erste Treffer gilt, engere Kästen stehen vorn
+REGIONS = (
+    ("Ibiza", 38.0, 39.9, 1.0, 2.0), ("Mallorca", 39.0, 40.0, 2.0, 4.0), ("Menorca", 39.0, 40.9, 3.0, 5.0),
+    ("Kanaren", 27.0, 30.0, -19.0, -13.0), ("Hamburg", 53.4, 53.6, 9.0, 10.0),
+    ("Schleswig-Holstein", 54.0, 55.1, 8.0, 11.0), ("Nordrhein-Westfalen", 50.4, 51.9, 6.0, 9.0),
+    ("Niederlande", 51.0, 53.6, 3.0, 7.0), ("Belgien", 49.4, 51.4, 2.0, 6.0), ("Niedersachsen", 52.0, 54.0, 7.0, 11.0),
+    ("Schweiz", 45.9, 47.6, 6.0, 10.0), ("Baden-Württemberg", 47.6, 49.9, 7.6, 10.0), ("Rheinland-Pfalz", 49.0, 50.9, 6.0, 8.0),
+    ("Hessen", 49.6, 51.6, 8.0, 10.0), ("Thüringen", 50.4, 51.6, 10.0, 12.0), ("Bayern", 47.6, 50.6, 9.6, 13.6),
+    ("Mecklenburg-Vorpommern", 53.0, 54.9, 11.0, 14.5), ("Brandenburg", 52.0, 53.6, 11.6, 15.0),
+    ("Sachsen-Anhalt", 51.0, 53.0, 11.0, 12.0), ("Sachsen", 50.4, 51.6, 12.0, 15.0), ("Österreich", 46.4, 49.0, 9.6, 17.0),
+    ("Tschechien", 48.6, 51.0, 12.0, 19.0), ("Dänemark", 54.6, 58.0, 8.0, 13.0), ("Polen", 49.0, 55.0, 14.0, 24.0),
+    ("Großbritannien", 49.9, 61.0, -6.0, 1.9), ("Irland", 51.0, 56.0, -11.0, -6.0), ("Portugal", 36.5, 42.0, -10.0, -7.0),
+    ("Korsika", 41.0, 43.0, 8.0, 10.0), ("Spanien", 36.0, 43.0, -10.0, 4.0), ("Frankreich", 42.0, 51.2, -5.0, 7.6),
+    ("Italien", 36.0, 47.0, 7.0, 19.0), ("Kroatien", 42.0, 46.6, 13.0, 20.0), ("Griechenland", 34.0, 42.0, 19.0, 29.0),
+)
+
+
+def _tiles_of(change: Change) -> list[str]:
+    found: list[str] = []
+    for g in change["groups"].values():
+        for it in g["items"]:
+            if m := _TILE.search(it.get("name", "")):
+                found.append(m[0])
+                continue
+            try:
+                found += [m[0] for f in (Path(it["where"]) / "Earth nav data").glob("*/*.dsf*") if (m := _TILE.match(f.name))]
+            except OSError:
+                pass
+    return found
+
+
+def region_of(tile: str) -> str:
+    m = _TILE.fullmatch(tile)
+    lat, lon = int(m[1]) + .5, int(m[2]) + .5
+    return next((n for n, s, no, w, o in REGIONS if s <= lat <= no and w <= lon <= o), tile)
+
+
+def region(change: Change) -> str:
+    """Region der Änderung. Einmal aus den Kacheln bestimmt, steht sie in der Protokolldatei."""
+    if change.get("region"):
+        return change["region"]
+    names = [region_of(t) for t in _tiles_of(change)]
+    if not names:
+        return NO_REGION                                    # nicht merken: vielleicht fehlt nur das Laufwerk
+    best = max(sorted(set(names)), key=names.count)
+    if not finished(change):                                # kann noch neu erzeugt werden
+        return best
+    change["region"] = best
+    with _lock:                                             # frisch lesen: eine laufende Aufgabe kann weiter sein
+        try:
+            fresh = load(change["id"])
+            fresh["region"] = change["region"]
+            fresh.save()
+        except (ValueError, OSError):
+            pass
+    return change["region"]
+
+
+def finished(change: Change) -> bool:
+    return any(g["state"] in (ACTIVE, SAVED) for g in change["groups"].values())
+
+
+def _norm(p: str | Path) -> str:
+    return os.path.normcase(os.path.abspath(p))
+
+
+def _overlap(a: dict, b: dict) -> bool:
+    """Betreffen zwei Gruppen dasselbe Ziel in X-Plane? Das gemeinsame Landmarkenpaket zählt nur bei gleichen Landmarken."""
+    if GONE in (a["state"], b["state"]):
+        return False
+    for x in a["items"]:
+        for y in b["items"]:
+            if x.get("target") and y.get("target") and _norm(x["target"]) == _norm(y["target"]):
+                if "shared" not in (x["kind"], y["kind"]) or set(x.get("ids", [])) & set(y.get("ids", [])):
+                    return True
+    return False
+
+
+def same_target(a: Change, b: Change) -> bool:
+    return a.get("root") == b.get("root") and any(_overlap(g, b["groups"][k]) for k, g in a["groups"].items() if k in b["groups"])
+
+
+def _latest(change: Change) -> float:
+    return max(change.get("imported", {}).values(), default=0)
+
+
+def _is_data_of(folder: Path, change: Change, item: dict) -> bool:
+    """Liegt in diesem Ordner das, was die Änderung selbst erzeugt hat?"""
+    try:
+        return json.loads((folder / MARK).read_text(encoding="utf-8")).get("change") in {change["id"], item.get("mark", change["id"])}
+    except (OSError, ValueError, AttributeError):
+        return bool(item.get("old")) and _is_old(folder)
+
+
+def merge(new: Change, old: Change, others: list[Change]) -> Change:
+    """Der neue Eintrag überschreibt den alten. Rechnet nur und ändert nichts an den Dateien.
+
+    Das Ergebnis hat die Kennung und die Daten der neuen Änderung, den Namen der alten und kennt als „vorher“, was vor der
+    alten da war. Was nur die alte betrifft, wird übernommen. Überholtes steht unter „drop“ und wird erst nach dem
+    Speichern entfernt. others: alle übrigen Änderungen."""
+    res, old = Change(copy.deepcopy(dict(new))), Change(copy.deepcopy(dict(old)))
+    for c in (res, old):
+        for g in c["groups"].values():
+            if any(i.get("away") or (g["state"] != ACTIVE and (i.get("done") or i.get("replaced") or i.get("relink")))
+                   for i in g["items"]):
+                raise ValueError(f"„{c['title']}“ wurde nur teilweise importiert oder zurückgenommen." + NEW_HINT)
+    drop: list[dict] = res.get("drop", [])
+    carried: set[str] = set()
+    for key, og in old["groups"].items():
+        if og["state"] == GONE:
+            continue
+        ng = res["groups"].get(key)
+        if ng is None or ng["state"] == GONE:
+            res["groups"][key] = og
+            for it in og["items"]:
+                it["mark"] = it.get("mark", old["id"])
+            if key in old.get("imported", {}):
+                res.setdefault("imported", {})[key] = old["imported"][key]
+            if og["state"] == ACTIVE:
+                carried |= {_norm(i["target"]) for i in og["items"] if i.get("target")}
+            continue
+        mine = {_norm(i["target"]): i for i in ng["items"] if i.get("target")}
+        rest = [i for i in og["items"] if not (i.get("target") and _norm(i["target"]) in mine)]
+        pairs = [(mine[_norm(i["target"])], i) for i in og["items"] if i not in rest]
+        if any(i["kind"] in ("merge", "shared") for pair in pairs for i in pair):
+            raise ValueError(f"{LABELS[key]}: Änderungen an gemeinsamen oder fremden Paketen lassen sich nicht zusammenführen." + NEW_HINT)
+        if (og["state"] == ACTIVE and ng["state"] != ACTIVE) or (og["state"] == SAVED and ng["state"] not in (ACTIVE, SAVED)):
+            raise ValueError(f"{LABELS[key]}: Der neue Stand ist nicht so weit wie der alte. Bitte ihn zuerst importieren." + " Oder „Neuen Eintrag anlegen“ wählen.")
+        if rest and (og["state"] != ng["state"] or any(i["kind"] != "pack" for i in rest + ng["items"])):
+            raise ValueError(f"{LABELS[key]}: Alter und neuer Eintrag decken sich nur teilweise und stehen verschieden." + NEW_HINT)
+        for it, was in pairs:
+            _merge_item(res, old, key, it, was, ng["state"], og["state"], drop)
+        if og["state"] == ACTIVE:                           # was der alte Import ausgeschaltet hatte
+            extra = [d for i in og["items"] for d in i.get("disabled", [])]
+            if extra:
+                first = ng["items"][0]
+                first["disabled"] = list(dict.fromkeys(first.get("disabled", []) + extra))
+        for it in rest:
+            it["mark"] = it.get("mark", old["id"])
+            if og["state"] == ACTIVE and it.get("target"):
+                carried.add(_norm(it["target"]))
+        ng["items"] = ng["items"] + rest
+        ng["size"] = sum(i["size"] for i in ng["items"])
+    since = _latest(old)
+    for m in others:                                        # baut etwas Drittes auf dem auf, was nur übernommen wird?
+        if m["id"] in (new["id"], old["id"]):
+            continue
+        for k, g in m["groups"].items():
+            if g["state"] == ACTIVE and since < m.get("imported", {}).get(k, 0) < _latest(new) \
+                    and any(_norm(i["target"]) in carried for i in g["items"] if i.get("target")):
+                raise ValueError(f"„{m['title']}“ baut auf dem alten Eintrag auf." + NEW_HINT)
+    for k in ("icao", "landmarks"):
+        if not res.get(k) and old.get(k):
+            res[k] = old[k]
+    res.pop("region", None)
+    res["title"] = old["title"]
+    res["old_folders"] = list(dict.fromkeys(f for f in [*res.get("old_folders", []), *old.get("old_folders", []), old.get("folder")] if f))
+    res["absorbs"] = [*res.get("absorbs", []), old["id"]]
+    res["drop"] = drop
+    res["events"] = old.get("events", []) + res.get("events", [])
+    res.event(f"Archiveintrag „{old['title']}“ überschrieben")
+    return res
+
+
+def _merge_item(res: Change, old: Change, key: str, it: dict, was: dict, state: str, old_state: str, drop: list[dict]) -> None:
+    """it (neu) ersetzt was (alt) am selben Ziel."""
+    mine = it.get("replaced")
+    if old_state == ACTIVE:
+        # Beim neuen Import lag dort das Paket der alten Änderung. Deren „vorher“ ist das eigentliche Original.
+        if res.get("imported", {}).get(key, 0) < old.get("imported", {}).get(key, 0) or it.get("relink"):
+            raise ValueError(f"{LABELS[key]}: „{res['title']}“ baut nicht auf dem Archiveintrag auf." + NEW_HINT)
+        if mine and os.path.lexists(mine):
+            if not _is_data_of(Path(mine), old, was):
+                raise ValueError(f"{LABELS[key]}: Zwischen beiden Ständen liegt noch etwas anderes." + NEW_HINT)
+            drop.append({"path": mine, "marks": [old["id"], was.get("mark", old["id"])], "old": bool(was.get("old"))})
+        for k in ("replaced", "relink", "was_off"):
+            it.pop(k, None)
+            if k in was:
+                it[k] = was[k]
+    else:
+        # Die alte Änderung hatte ihr Original schon zurückgelegt, die neue hat es beim Import selbst aufgehoben.
+        if mine and os.path.lexists(mine) and _is_data_of(Path(mine), old, was):
+            raise ValueError(f"{LABELS[key]}: Zwischen beiden Ständen liegt noch etwas anderes." + NEW_HINT)
+        if it.get("relink") and _norm(it["relink"]) == _norm(was["where"]):  # Verknüpfung auf die überholte Fassung
+            it.pop("relink")
+            it.pop("was_off", None)
+        if _norm(was["where"]) != _norm(it["where"]):
+            drop.append({"path": was["where"], "marks": [old["id"], was.get("mark", old["id"])], "old": bool(was.get("old")),
+                         "sha": was.get("sha", "")})
+    if it.get("replace") or was.get("replace"):
+        it["replace"] = True
+    if off := list(dict.fromkeys(it.get("replaces_ortho", []) + was.get("replaces_ortho", []))):
+        it["replaces_ortho"] = off
+
+
+def finish_merges() -> None:
+    """Nach dem Zusammenführen aufräumen; holt nach, was ein Abbruch offen ließ. Erst ist der neue Eintrag gespeichert."""
+    with _lock:
+        for c in all_changes():
+            if not c.get("absorbs") and not c.get("drop"):
+                continue
+            for ident in c.get("absorbs", []):
+                (log_dir() / f"{ident}.json").unlink(missing_ok=True)
+            used = {_norm(i[k]) for x in all_changes() for g in x["groups"].values() if g["state"] != GONE
+                    for i in g["items"] for k in ("where", "target", "replaced", "relink") if i.get(k)}
+            left = []
+            for d in c.get("drop", []):
+                try:
+                    _discard_old(d, used, Path(c["root"]))
+                except OSError:
+                    left.append(d)                          # in Benutzung: beim nächsten Mal
+            c.pop("absorbs", None)
+            c.pop("drop", None)
+            if left:
+                c["drop"] = left
+            c.save()
+
+
+def _discard_old(d: dict, used: set[str], root: Path) -> None:
+    """Überholte eigene Daten entfernen. Im Zweifel bleiben sie liegen."""
+    p = Path(d["path"])
+    if _norm(p) in used or links.is_link(p) or not os.path.lexists(p) or links.to(root, p):
+        return
+    if p.is_file():
+        if _sha(p) != d.get("sha"):
+            return
+    else:
+        try:
+            ours = json.loads((p / MARK).read_text(encoding="utf-8")).get("change") in d["marks"]
+        except (OSError, ValueError, AttributeError):
+            ours = d.get("old") and _is_old(p)
+        if not ours:
+            return
+    remove(p)
+    try:
+        p.parent.rmdir()                                    # nur, wenn leer
+    except OSError:
+        pass
+
+
+def archive(ids: list[str], mode: str = "") -> dict:
+    """Ins Archiv. Steht dort schon etwas zum selben Ziel und mode ist leer, wird nichts geändert und gefragt.
+    mode "new": eigener Eintrag, "replace": der Archiveintrag wird überschrieben."""
+    if mode not in ("", "replace", "new"):
+        raise ValueError("Unbekannte Aktion.")
+    with _lock:
+        finish_merges()
+        todo = [c for c in (load(i) for i in dict.fromkeys(ids)) if not c.get("archived")]
+        for c in todo:
+            if not finished(c):
+                raise ValueError(f"„{c['title']}“ ist noch nicht fertig: Ins Archiv kommt nur, was importiert oder im Backup ist.")
+        todo.sort(key=_latest)
+        every = all_changes()
+        pool = [c for c in every if c.get("archived")]
+        if mode == "":
+            hits = [{"id": c["id"], "title": c["title"], "old": {"id": o["id"], "title": o["title"], "archived": o["archived"]}}
+                    for c in todo for o in pool if same_target(c, o)]
+            if hits:
+                return {"conflicts": hits}
+        now = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
+        plan = []                       # erst alles rechnen: geht eines nicht, bleibt alles, wie es ist
+        for c in todo:
+            if mode == "replace":
+                # der jüngste Stand liegt obenauf und wird zuerst zusammengeführt
+                for o in sorted((o for o in pool if same_target(c, o)), key=_latest, reverse=True):
+                    others = [x for x in every if x["id"] not in (c["id"], o["id"])]
+                    pool = [x for x in pool if x["id"] != c["id"]]
+                    c = merge(c, o, others)
+                    every = [c if x["id"] == c["id"] else x for x in others]
+                    pool = [x for x in pool if x["id"] != o["id"]]
+                    c["archived"] = now
+                    pool.append(c)          # ein zweiter Eintrag desselben Aufrufs trifft auf das Ergebnis
+            c["archived"] = now
+            plan.append(c)
+        for c in plan:
+            c.save()                    # das Protokoll kennt die Originale, bevor irgendetwas entfernt wird
+            finish_merges()
+        return {"archived": [c["id"] for c in plan]}
+
+
+def unarchive(ids: list[str]) -> None:
+    with _lock:
+        for c in [load(i) for i in ids]:
+            if c.pop("archived", None):
+                c.save()

@@ -3,6 +3,7 @@
 import * as THREE from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { geometry } from "./viewer.js";
+import { createKit, footprint, wallGroups, bbox, toWorld, outlineOk, applyOutline } from "./kit3d.js";
 
 const MATS = { putz: "Putz", farbe: "Glatte Farbe", trapez: "Trapezblech", well: "Wellblech / Welleternit", ziegel: "Ziegelmauerwerk",
   beton: "Beton", holz: "Holzbretter", glas: "Glas", pappe: "Dachpappe", dachziegel: "Dachziegel" };
@@ -10,7 +11,7 @@ const ITEMS = { photo: "Fotoausschnitt", window: "Fenster", gate: "Tor", door: "
 const BASE = { wall: ["putz", "#e6e3dc"], roof: ["pappe", "#55585c"], edge: ["farbe", "#4a4d52"], soffit: ["farbe", "#c9c7c0"], rail: ["farbe", "#3a3d42"] };
 const CORNERS = ["unten links", "unten rechts", "oben rechts", "oben links"];
 const P = { recipe: null, id: null, scene: null, body: null, face: null, item: -1, undo: [], redo: [], dirty: false, no: 0, timer: 0,
-  neighbors: [], photo: null, images: new Map(), view: null, pane: "photo", drag: null, fview: null, tex: new Map() };
+  neighbors: [], vertex: null, ctx: {}, fromLibrary: false, corner: null, photo: null, images: new Map(), view: null, pane: "photo", drag: null, fview: null, tex: new Map() };
 const G = {};                                                    // three.js
 const el = (id) => document.getElementById("pb-" + id);
 const num = (v, d = 2) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: d });
@@ -37,22 +38,19 @@ function remember() {
 function change(fn, panels = true) {
   remember(); fn();
   if (panels) renderPanels();
-  buttons(); refreshSoon();
+  buttons(); G.kit?.sync(); refreshSoon();
 }
 function history(from, to) {
   if (!P[from].length) return;
   P[to].push(JSON.stringify(P.recipe));
   P.recipe = JSON.parse(P[from].pop());
   P.dirty = true;
-  if (!curBody()) { P.body = P.recipe.bodies[0]?.id; P.face = null; }
+  if (P.body && !curBody()) { P.body = P.recipe.bodies[0]?.id; P.face = null; }
   if (!curItem()) P.item = -1;
-  renderPanels(); buttons(); refresh();
+  P.vertex = null;
+  renderPanels(); buttons(); G.kit?.sync(); refresh();
 }
-function buttons() {
-  el("undo").disabled = !P.undo.length; el("redo").disabled = !P.redo.length;
-  el("place").textContent = siteHere() ? "Speichern und am Standort einsetzen" : "Speichern und einsetzen";
-  el("place").classList.toggle("hidden", !S.project);
-}
+function buttons() { el("undo").disabled = !P.undo.length; el("redo").disabled = !P.redo.length; }
 const siteHere = () => !!P.recipe.site && P.recipe.site.icao === S.project?.icao;
 
 // ------------------------------------------------------------------ Eingabefelder
@@ -97,85 +95,173 @@ function field(label, value, set, o = {}) {
 function renderPanels() { renderBodies(); renderFace(); renderPhotos(); }
 
 function newId() { let n = 1; while (bodyOf("k" + n)) n++; return "k" + n; }
+const outlineOf = (b) => footprint(b).map((p) => toWorld(b, p));
+const topOf = (b) => { const r = b.roof || {}; return (b.z || 0) + b.h + (r.type === "none" ? 0 : (["shed", "gable", "arch"].includes(r.type) ? r.h || 0 : 0) + (r.thick || 0)); };
 function addBody(kind) {
-  const a = curBody(), id = newId(), box = a ? P.scene?.faces.filter((f) => f.key.startsWith(a.id + "/")) : [];
-  let top = 0, right = 0;
-  for (const f of box || []) for (let i = 0; i < f.pos.length; i += 3) { top = Math.max(top, f.pos[i + 1]); right = Math.max(right, f.pos[i]); }
-
-  const on = { x: a?.x || 0, y: a?.y || 0, z: round(top) }, flat = { type: "flat", h: 1.5, dir: 0, over: 0.2, thick: 0.2 };
+  const a = curBody() || P.recipe.bodies[0], id = newId(), all = P.recipe.bodies.length ? bbox(P.recipe.bodies.flatMap(outlineOf)) : { x1: -1, cy: 0 };
+  const on = { x: a?.x || 0, y: a?.y || 0, z: a ? round(topOf(a)) : 0 }, flat = { type: "flat", h: 1.5, dir: 0, over: 0.2, thick: 0.2 };
+  const next = (half) => ({ x: Math.ceil((all.x1 + 1 + half) * 2) / 2, y: Math.round((a?.y || 0) * 2) / 2, z: 0 });    // rechts neben das Modell
   const b = {
-    box: { name: "Quader", shape: "box", l: 8, w: 8, h: 4, x: round(right + 4), y: a?.y || 0, z: 0, roof: flat },
-    round: { name: "Rundbau", shape: "round", w: 7, l: 12, h: 6, x: round(right + 3.5), y: a?.y || 0, z: 0, roof: flat },
+    box: { name: "Quader", shape: "box", l: 8, w: 8, h: 4, ...next(4), roof: flat },
+    round: { name: "Rundbau", shape: "round", w: 7, l: 12, h: 6, ...next(3.5), roof: flat },
     cab: { name: "Kanzel", shape: "ngon", n: 8, d: 5, h: 2.8, top: 1.2, ...on, roof: { ...flat, over: 0.15 },
       faces: Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map((i) => [`w${i}`, i ? { same: `${id}/w0` }
         : { mat: "farbe", color: "#2f3a35", items: [{ type: "window", rect: [0.12, 0.7, 2.25, 1.7], cols: 1, rows: 1, color: "#2f3a35", color2: "#26343a", frame: 0.05 }] }])) },
     deck: { name: "Umlauf", shape: "ngon", n: 8, d: 7, h: 0.15, ...on, roof: { ...flat, over: 0, thick: 0.05 }, rail: { h: 1, out: -0.05 },
       faces: { w0: { mat: "farbe", color: "#4a4d52" } } },
-    tube: { name: "Zylinder", shape: "ngon", n: 24, d: 6, h: 8, x: round(right + 3), y: a?.y || 0, z: 0, roof: flat },
+    tube: { name: "Zylinder", shape: "ngon", n: 24, d: 6, h: 8, ...next(3), roof: flat },
     mast: { name: "Mast", shape: "ngon", n: 6, d: 0.08, h: 4, ...on, roof: { ...flat, over: 0, thick: 0.01 }, faces: { w0: { mat: "farbe", color: "#c8ccd0" } } },
   }[kind];
-  change(() => { P.recipe.bodies.push({ faces: {}, ...b, id, rot: b.rot ?? 0 }); P.body = id; P.face = null; P.item = -1; });
+  if (P.recipe.bodies.length >= 60) return alert("Mehr als 60 Körper sind nicht möglich.");
+  change(() => { P.recipe.bodies.push({ faces: {}, ...b, id, rot: 0 }); P.body = id; P.face = null; P.item = -1; P.vertex = null; });
+  P.show = id;
+}
+function duplicate() {
+  const b = curBody();
+  if (!b) return;
+  if (P.recipe.bodies.length >= 60) return alert("Mehr als 60 Körper sind nicht möglich.");
+  change(() => {
+    const c = structuredClone(b); c.id = newId(); c.name = `${c.name || "Körper"} (Kopie)`;
+    c.x = round((c.x || 0) + Math.ceil(bbox(outlineOf(b)).w + 1));
+    for (const s of Object.values(c.faces || {})) if (s.same?.startsWith(b.id + "/")) s.same = c.id + s.same.slice(b.id.length);
+    P.recipe.bodies.push(c); P.body = c.id; P.face = null; P.item = -1; P.vertex = null; P.show = c.id;
+  });
+}
+function removeBody() {
+  const b = curBody();
+  if (!b) return;
+  if (P.recipe.bodies.length < 2) return alert("Mindestens ein Körper muss bleiben.");
+  change(() => { P.recipe.bodies = P.recipe.bodies.filter((x) => x !== b); P.body = P.recipe.bodies[0].id; P.face = null; P.item = -1; P.vertex = null; });
+}
+function deleteCorner() {
+  const b = curBody(), i = P.vertex;
+  if (!b || b.shape !== "poly" || i === null) return;
+  const pts = footprint(b), n = pts.length;
+  if (n <= 3) return say("Ein Körper braucht mindestens drei Ecken.");
+  const len = (k) => Math.hypot(pts[(k + 1) % n][0] - pts[k][0], pts[(k + 1) % n][1] - pts[k][1]), prev = (i + n - 1) % n;
+  const src = pts.map((_, k) => k);
+  if (len(i) > len(prev)) src[prev] = i;               // die längere der beiden Wände gibt ihr Aussehen weiter
+  src.splice(i, 1); pts.splice(i, 1);
+  if (!outlineOk(pts)) return say("Diese Ecke kann nicht gelöscht werden, sonst überschneidet sich der Umriss.");
+  change(() => { applyOutline(P.recipe, b, pts, src); P.vertex = null; P.face = null; P.item = -1; });
+}
+function toFree() {
+  const b = curBody();
+  if (b && b.shape !== "poly") change(() => { const pts = footprint(b); applyOutline(P.recipe, b, pts, pts.map((_, i) => i)); P.vertex = null; });
+}
+function setOnTop() {
+  const b = curBody();
+  if (!b) return;
+  const me = bbox(outlineOf(b)), below = P.recipe.bodies.filter((o) => {
+    if (o === b || o.hidden) return false;
+    const x = bbox(outlineOf(o));
+    return Math.min(me.x1, x.x1) - Math.max(me.x0, x.x0) > 0.05 && Math.min(me.y1, x.y1) - Math.max(me.y0, x.y0) > 0.05 && (o.z || 0) <= (b.z || 0) + 0.01;
+  });
+  // ohne Körper darunter in gleicher oder tieferer Lage zählt jeder überlappende
+  const all = below.length ? below : P.recipe.bodies.filter((o) => { const x = bbox(outlineOf(o));
+    return o !== b && !o.hidden && Math.min(me.x1, x.x1) - Math.max(me.x0, x.x0) > 0.05 && Math.min(me.y1, x.y1) - Math.max(me.y0, x.y0) > 0.05; });
+  if (!all.length) return say("Darunter liegt kein anderer Körper. Zieh ihn zuerst über einen anderen.");
+  change(() => { b.z = round(Math.max(...all.map(topOf))); });
+}
+// Farbe oder Material für alle Wände bzw. das Dach eines Körpers
+const wallKeys = (b) => wallGroups(footprint(b)).map((g) => "w" + g[0]);
+function look(b, kind, prop) {
+  let s = b.faces?.[kind === "wall" ? wallKeys(b)[0] : "roof"] || {};
+  for (let n = 0; s.same && n < 20; n++) s = spec(s.same);
+  return s[prop] || BASE[kind][prop === "mat" ? 0 : 1];
+}
+function paint(id, kind, prop, value) {
+  const b = bodyOf(id);
+  b.faces ||= {};
+  for (const k of kind === "wall" ? wallKeys(b) : ["roof"]) {
+    const s = b.faces[k] ||= {};
+    if (s.same?.startsWith(id + "/") && wallKeys(b).includes(s.same.slice(id.length + 1))) continue;   // folgt ohnehin einer Wand dieses Körpers
+    delete s.same;
+    s[prop] = value;
+  }
 }
 function renderBodies() {
   el("bodies").replaceChildren(...P.recipe.bodies.map((b) => make("li", { className: b.id === P.body ? "selected" : "", on: { click: () => selectFace(b.id, null) } },
     make("span", { className: "grow", textContent: b.name || b.id }),
+    make("span", { className: "muted small", textContent: `${num(b.h, 1)} m` }),
     button(b.hidden ? "◌" : "●", (e) => { e.stopPropagation(); change(() => { b.hidden = !b.hidden; }); }, "btn tiny", b.hidden ? "Einblenden (wird sonst nicht gebaut)" : "Ausblenden und nicht bauen"))));
+  renderNear();
   const b = curBody(), box = el("body");
-  if (!b) { box.replaceChildren(); return; }
+  if (!b) { box.replaceChildren(make("p", { className: "muted small", textContent: "Klicke einen Körper an, um ihn zu ändern." })); return; }
   const id = b.id, set = (k) => (v) => { bodyOf(id)[k] = v; }, roof = b.roof ||= { type: "flat", h: 1.5, dir: 0, over: 0.3, thick: 0.2 };
   const setR = (k) => (v) => { bodyOf(id).roof[k] = k === "dir" ? Number(v) : v; };
-  const size = { box: () => [field("Breite vorne (m)", b.l, set("l"), { min: 0.05 }), field("Tiefe (m)", b.w, set("w"), { min: 0.05 })],
-    round: () => [field("Breite (m)", b.w, set("w"), { min: 0.1 }), field("Tiefe gesamt (m)", b.l, set("l"), { min: 0.1 })],
+  const size = { box: () => [field("Breite (m)", b.l, set("l"), { min: 0.05 }), field("Tiefe (m)", b.w, set("w"), { min: 0.05 })],
+    round: () => [field("Breite (m)", b.w, set("w"), { min: 0.1 }), field("Tiefe (m)", b.l, set("l"), { min: 0.1 })],
     ngon: () => [field("Durchmesser (m)", b.d, set("d"), { min: 0.02 }), field("Ecken", b.n, set("n"), { min: 3, max: 48, step: 1 })],
-    poly: () => [make("div", { className: "muted small", textContent: `Grundriss von der Karte, ${b.pts?.length} Ecken` })] }[b.shape]();
+    poly: () => {
+      const bb = bbox(footprint(b)), scale = (axis) => (v) => {
+        const c = bodyOf(id), pts = footprint(c), x = bbox(pts), f = v / (axis ? x.d : x.w), mid = axis ? x.cy : x.cx;
+        for (const p of pts) p[axis] = mid + (p[axis] - mid) * f;
+        applyOutline(P.recipe, c, pts, pts.map((_, i) => i));
+      };
+      return [field("Breite (m)", bb.w, scale(0), { min: 0.2 }), field("Tiefe (m)", bb.d, scale(1), { min: 0.2 })];
+    } }[b.shape]();
   const slope = ["shed", "gable", "arch"].includes(roof.type);
   const dirs = roof.type === "shed" ? { 0: "steigt nach hinten", 90: "steigt nach rechts", 180: "steigt nach vorne", 270: "steigt nach links" }
     : { 0: "First quer (links–rechts)", 90: "First längs (vorne–hinten)" };
+  const color = (label, kind) => field(label, look(b, kind, "color"), (v) => paint(id, kind, "color", v), { color: true });
+  const mat = (label, kind) => field(label, look(b, kind, "mat"), (v) => paint(id, kind, "mat", v), { options: MATS, panels: false });
+  const fold = (title, ...kids) => {
+    const d = make("details", { open: !!P.open?.[title] }, make("summary", { textContent: title }), ...kids);
+    d.addEventListener("toggle", () => { (P.open ||= {})[title] = d.open; });
+    return d;
+  };
+  const big = (text, fn, title, cls = "btn tiny") => button(text, fn, cls, title);
   fill(box,
-    field("Name", b.name || "", set("name"), { text: true }),
+    field("Name", b.name || "", (v) => { bodyOf(id).name = v; renderBodies(); }, { text: true }),
+    make("div", { className: "pb-actions" },
+      big("Duplizieren", duplicate, "Strg+D"), big("Löschen", removeBody, "Entf", "btn tiny danger"),
+      big("Obenauf setzen", setOnTop, "Unterkante auf die Oberseite des Körpers darunter setzen"),
+      b.shape !== "poly" ? big("In freie Form umwandeln", toFree, "Danach lässt sich jede Ecke einzeln ziehen")
+        : P.vertex !== null ? big("Ecke löschen", deleteCorner, "Entf", "btn tiny danger") : null),
     grid(...size, field("Höhe (m)", b.h, set("h"), { min: 0.01 }), field("Unterkante (m)", b.z || 0, set("z"), { min: -50 }),
-      field("Lage rechts (m)", b.x || 0, set("x")), field("Lage hinten (m)", b.y || 0, set("y")),
-      field("Drehung (°)", b.rot || 0, set("rot"), { step: 1, min: -360, max: 360 }),
-      b.shape === "round" ? null : field("Oben breiter (Faktor)", b.top ?? 1, set("top"), { step: 0.05, min: 0.02, max: 10, title: "1 = senkrechte Wände, 1,2 = nach außen geneigte Kanzel" })),
+      field("Drehung (°)", b.rot || 0, set("rot"), { step: 1, min: -360, max: 360 })),
+    fold("Genaue Lage", grid(field("Lage rechts (m)", b.x || 0, set("x")), field("Lage hinten (m)", b.y || 0, set("y")),
+      b.shape === "round" ? null : field("Oben breiter (Faktor)", b.top ?? 1, set("top"), { step: 0.05, min: 0.02, max: 10, title: "1 = senkrechte Wände, 1,2 = nach außen geneigte Kanzel" }))),
+    make("div", { className: "pb-head", textContent: "Wände" }), grid(mat("Material", "wall"), color("Farbe", "wall")),
     make("div", { className: "pb-head", textContent: "Dach" }),
     grid(field("Form", roof.type, setR("type"), { options: { flat: "Flach", shed: "Pultdach", gable: "Satteldach", arch: "Tonnendach", none: "Kein Dach" } }),
       slope ? field("Dachhöhe (m)", roof.h, setR("h"), { min: 0 }) : null,
+      roof.type === "none" ? null : mat("Material", "roof"), roof.type === "none" ? null : color("Farbe", "roof")),
+    fold("Dach und Geländer genauer", grid(
       slope ? field("Richtung", String(roof.type === "shed" ? roof.dir : roof.dir % 180), setR("dir"), { options: dirs }) : null,
       roof.type === "none" ? null : field("Überstand (m)", roof.over, setR("over"), { min: 0, max: 10 }),
       roof.type === "none" ? null : field("Dicke (m)", roof.thick, setR("thick"), { min: 0, max: 5, step: 0.05 })),
     field("Geländer auf dem Dach", !!b.rail, (v) => { bodyOf(id).rail = v ? { h: 1, out: -0.1 } : null; }, { check: true }),
     b.rail ? grid(field("Geländerhöhe (m)", b.rail.h, (v) => { bodyOf(id).rail.h = v; }, { min: 0.2, max: 5 }),
-      field("Nach außen (m)", b.rail.out, (v) => { bodyOf(id).rail.out = v; }, { min: -20, max: 10 })) : null,
-    make("div", { className: "row wrap" },
-      button("Verdoppeln", () => change(() => {
-        const c = structuredClone(bodyOf(id)); c.id = newId(); c.name = `${c.name || "Baukörper"} (Kopie)`; c.x = round((c.x || 0) + 2);
-        for (const s of Object.values(c.faces || {})) if (s.same?.startsWith(id + "/")) s.same = c.id + s.same.slice(id.length);
-        P.recipe.bodies.push(c); P.body = c.id; P.face = null; P.item = -1;
-      })),
-      button("Löschen", () => {
-        if (P.recipe.bodies.length < 2) return alert("Mindestens ein Baukörper muss bleiben.");
-        change(() => { P.recipe.bodies = P.recipe.bodies.filter((x) => x.id !== id); P.body = P.recipe.bodies[0].id; P.face = null; P.item = -1; });
-      }, "btn tiny danger")));
+      field("Nach außen (m)", b.rail.out, (v) => { bodyOf(id).rail.out = v; }, { min: -20, max: 10 })) : null));
+}
+function renderNear() {
   const near = P.neighbors.filter((n) => !P.recipe.replaces?.includes(n.id));
   el("near").classList.toggle("hidden", !near.length);
   el("near-list").replaceChildren(...near.map((n) => make("li", {}, make("span", { className: "grow small", textContent: n.label }),
     button("＋", () => change(() => {
       const nb = { ...structuredClone(n.body), id: newId() };
-      P.recipe.bodies.push(nb); P.recipe.replaces = [...(P.recipe.replaces || []), n.id]; P.body = nb.id; P.face = null; P.item = -1;
-    }), "btn tiny", "Als Baukörper übernehmen; das Gebäude der Karte wird beim Einsetzen weggelassen"))));
+      P.recipe.bodies.push(nb); P.recipe.replaces = [...(P.recipe.replaces || []), n.id]; P.body = nb.id; P.face = null; P.item = -1; P.vertex = null;
+    }), "btn tiny", "Als Körper übernehmen; das Gebäude der Karte wird beim Einsetzen weggelassen"))));
 }
+const say = (text) => { el("status").textContent = text; };
 
 // ------------------------------------------------------------------ Rechte Seite: Fläche
 function selectFace(body, key, item = -1) {
+  if (body !== P.body) P.vertex = null;
   P.body = body; P.face = key;
   const items = key ? spec(key).items || [] : [];
   P.item = item >= 0 ? item : items.length ? 0 : -1;
   const it = curItem();
   if (it) { P.pane = it.type === "photo" ? "photo" : "face"; if (it.photo) showPhoto(it.photo); }
-  renderPanels(); highlight(); drawPane();
+  renderPanels(); layout(); highlight(); G.kit?.sync(); drawPane();
 }
+// rechte Spalte nur, wenn eine Fläche gewählt ist
+function layout() { el("main").classList.toggle("has-face", !!P.face); }
 function renderFace() {
   const box = el("face"), f = curFace(), key = P.face;
+  layout();
   if (!f) {
     box.replaceChildren(make("p", { className: "muted small", textContent: "Klicke in der 3D-Ansicht auf eine Wand oder ein Dach. Dann kannst du dort einen Fotoausschnitt, Fenster, Tore oder ein Material auflegen." }));
     return;
@@ -223,6 +309,7 @@ function addItem(type) {
     area: () => ({ type, rect: [0, 0, round(w), round(h * 0.2)], color: "#8a8d92", mat: "farbe" }),
   }[type]();
   change(() => { const s = spec(key, true); s.items ||= []; s.items.push(it); P.item = s.items.length - 1; P.pane = type === "photo" ? "photo" : "face"; });
+  if (type === "photo") setSplit("both");
   if (it.photo) showPhoto(it.photo);
   drawPane();
 }
@@ -317,7 +404,7 @@ async function addFiles(files) {
     } catch (e) { errors.push(`${f.name}: ${e.message}`); }
   }
   busy(false);
-  if (last) { showPhoto(last); P.pane = "photo"; }
+  if (last) { showPhoto(last); P.pane = "photo"; setSplit("both"); }
   renderPhotos(); buttons(); drawPane();
   const next = P.afterPhoto; P.afterPhoto = null;
   if (last && next) next();
@@ -488,11 +575,11 @@ canvas.addEventListener("wheel", (e) => {
   drawPane();
 }, { passive: false });
 for (const b of document.querySelectorAll("[data-pb-pane]")) b.addEventListener("click", () => { P.pane = b.dataset.pbPane; drawPane(); });
-for (const b of document.querySelectorAll("[data-pb-split]")) b.addEventListener("click", () => {
-  el("mid").dataset.split = b.dataset.pbSplit;
-  document.querySelectorAll("[data-pb-split]").forEach((x) => x.classList.toggle("active", x === b));
-  resize();
-});
+function setSplit(split) {
+  el("mid").dataset.split = split;
+  el("fotos").classList.toggle("active", split !== "3d");
+}
+el("fotos").addEventListener("click", () => setSplit(el("mid").dataset.split === "3d" ? "both" : "3d"));
 
 // ------------------------------------------------------------------ 3D-Ansicht
 function init3D() {
@@ -520,23 +607,42 @@ function init3D() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   G.front = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.5), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.8 }));
   G.front.rotation.x = -Math.PI / 2; G.scene.add(G.front);
-  let down = null;
-  const dom = G.renderer.domElement;
-  dom.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
-  dom.addEventListener("pointerup", (e) => {
-    if (!down || e.button || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-    const r = dom.getBoundingClientRect(), ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), G.camera);
-    const hit = ray.intersectObjects(G.model.children)[0];
-    if (hit) selectFace(hit.object.userData.key.split("/")[0], hit.object.userData.key);
-  });
+  G.kit = createKit({ camera: G.camera, renderer: G.renderer, controls: G.controls, scene: G.scene, model: G.model, host: el("3d"),
+    recipe: () => P.recipe, body: curBody, vertex: () => P.vertex,
+    select: (body, key) => {                                   // Klick ins Leere: erst die Fläche, dann der Körper
+      if (body === null && P.face) return selectFace(P.body, null);
+      selectFace(body, key);
+      if (body) el("bodies").querySelector(".selected")?.scrollIntoView({ block: "nearest" });
+    },
+    pickVertex: (i) => { P.vertex = i; renderBodies(); },
+    commit: (fn, vertex) => { remember(); fn(); if (vertex !== undefined) P.vertex = vertex; renderPanels(); buttons(); refresh(); },
+    changed: () => { if (P.pending) { P.pending = false; refresh(); } } });
+  P.kit = G.kit;
+  new ResizeObserver(resize).observe(el("3d"));
+  new ResizeObserver(() => { P.view = null; drawPane(); }).observe(canvas.parentElement);
 }
-function loop() { G.raf = requestAnimationFrame(loop); G.controls.update(); G.renderer.render(G.scene, G.camera); }
+function loop() { G.raf = requestAnimationFrame(loop); G.controls.update(); G.kit.update(); G.renderer.render(G.scene, G.camera); }
 function resize() {
   if (el("root").classList.contains("hidden") || !G.renderer) return;
   const w = el("3d").clientWidth, h = el("3d").clientHeight;
   if (w && h) { G.renderer.setSize(w, h); G.camera.aspect = w / h; G.camera.updateProjectionMatrix(); }
-  P.view = null; drawPane();
+}
+// neuer Körper außerhalb des Bildes: alles zeigen
+function reveal() {
+  const b = bodyOf(P.show);
+  P.show = null;
+  if (!b) return;
+  G.camera.updateMatrixWorld();
+  if (outlineOf(b).some(([x, y]) => { const v = new THREE.Vector3(x, topOf(b), -y).project(G.camera); return v.z > 1 || Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95; })) frame();
+}
+// „Alles zeigen“ und „Von oben“
+function frame(top = false) {
+  if (!P.scene) return;
+  const [w, d, h] = P.scene.size, [cx, cy] = P.scene.center, v = G.camera.fov * Math.PI / 360, a = Math.min(v, Math.atan(Math.tan(v) * G.camera.aspect));
+  const dist = Math.max(8, Math.hypot(w, d, h) / 2 / Math.sin(a)), dir = top ? new THREE.Vector3(0, 1, 0.001) : new THREE.Vector3(0.38, 0.5, 0.78);
+  G.controls.target.set(cx, top ? 0 : h * 0.4, -cy);
+  G.camera.position.copy(G.controls.target).addScaledVector(dir.normalize(), top ? dist + h : dist);
+  G.controls.update();
 }
 window.addEventListener("resize", resize);
 function tex(key) {
@@ -552,7 +658,7 @@ function highlight() {
   for (const m of G.model.children) m.material.emissive.set(m.userData.key === P.face ? "#0c2140" : m.userData.key.startsWith(P.body + "/") && !P.face ? "#081629" : "#000000");
 }
 function refreshSoon() { clearTimeout(P.timer); P.timer = setTimeout(refresh, 120); }
-async function refresh(frame = false) {
+async function refresh(framed = false) {
   clearTimeout(P.timer);
   const no = ++P.no;
   el("status").textContent = "Wird berechnet …";
@@ -560,6 +666,8 @@ async function refresh(frame = false) {
   try { sc = await api("/api/photo_scene", { recipe: P.recipe }); }
   catch (e) { if (no === P.no) el("status").textContent = e.message; return; }
   if (no !== P.no || !P.recipe) return;
+  if (G.kit.dragging) { P.pending = true; return; }           // nach dem Ziehen neu rechnen
+  G.kit.clearGhost();
   P.scene = sc;
   if (P.face && !curFace()) { P.face = null; P.item = -1; }
   for (const m of [...G.model.children]) { G.model.remove(m); m.geometry.dispose(); m.material.dispose(); }
@@ -574,47 +682,91 @@ async function refresh(frame = false) {
   for (const [k, t] of P.tex) if (!used.has(k)) { t.dispose(); P.tex.delete(k); P.images.delete(k); }
   const [w, d, h] = sc.size, [cx, cy] = sc.center;
   G.front.position.set(cx, 0.02, -cy + d / 2 + 1.6);
-  if (frame === true) {
-    const r = Math.max(w, d, h, 4);
-    G.controls.target.set(cx, h * 0.4, -cy);
-    G.camera.position.set(cx + r * 0.55, h * 0.4 + r * 0.6, -cy + r * 1.35);
-  }
-  highlight(); renderFace(); drawPane();
+  if (framed === true) frame();
+  highlight(); G.kit.sync(); renderFace(); drawPane();
+  if (P.show) reveal();
   el("status").textContent = [`${num(w, 1)} × ${num(d, 1)} m, ${num(h, 1)} m hoch`, ...sc.problems].join(" · ");
 }
 
 // ------------------------------------------------------------------ Öffnen, Schließen, Speichern
-async function open(d, id = null) {
+async function open(d, id = null, ctx = {}, fromLibrary = false) {
   if (!G.renderer) init3D();
-  Object.assign(P, { recipe: d.recipe, id, neighbors: d.neighbors || [], scene: null, body: d.recipe.bodies[0].id, face: null, item: -1, undo: [], redo: [],
-    dirty: false, photo: null, view: null, pane: "photo", corner: null });
+  G.kit.cancel();
+  Object.assign(P, { recipe: d.recipe, id, ctx, fromLibrary, neighbors: d.neighbors || [], scene: null, body: d.recipe.bodies[0].id, face: null,
+    item: -1, vertex: null, show: null, pending: false, undo: [], redo: [], dirty: false, photo: null, view: null, pane: "photo", corner: null });
   P.recipe.photos ||= [];
   el("name").value = P.recipe.name || "";
   el("category").innerHTML = Object.entries(S.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
   el("category").value = P.recipe.category || "generic";
   el("quality").value = P.recipe.quality === "2048" ? "2048" : "4096";
+  el("close").textContent = `← ${ctx.back || "Zurück"}`;
+  el("hint").classList.toggle("hidden", localStorage.getItem("pbHint") === "aus");
+  setSplit("3d");
   const top = document.querySelector(".topbar"), foot = document.querySelector(".logbar"), root = el("root");
   root.style.top = top.offsetHeight + "px"; root.style.bottom = foot.offsetHeight + "px";
   root.classList.remove("hidden");
+  watchPanel(true);
+  for (const m of [...G.model.children]) { G.model.remove(m); m.geometry.dispose(); m.material.dispose(); }
   if (P.recipe.photos[0]) showPhoto(P.recipe.photos[0].id);
   renderPanels(); buttons(); resize();
   if (!G.raf) loop();
+  G.kit.sync();
   await refresh(true);
 }
+// Platz für die Claude-Leiste (.cl-root) rechts, damit der Editor bedienbar bleibt
+let panelWatch = null;
+function watchPanel(on) {
+  panelWatch?.disconnect(); panelWatch = null;
+  const root = el("root");
+  root.style.right = "";
+  if (!on) return;
+  const fit = () => {
+    const c = document.querySelector(".cl-root"), r = c && getComputedStyle(c).visibility !== "hidden" ? c.getBoundingClientRect() : null;
+    const right = r && r.width && r.left > window.innerWidth * 0.4 ? Math.round(window.innerWidth - r.left) + "px" : "";
+    if (root.style.right !== right) root.style.right = right;
+  };
+  panelWatch = new MutationObserver(() => requestAnimationFrame(fit));
+  panelWatch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
+  fit();
+}
 function close() {
-  if (P.dirty && !confirm("Nicht gespeicherte Änderungen am Gebäude verwerfen?")) return;
+  G.kit.cancel();
+  window.AB_claude?.close();
+  watchPanel(false);
   el("root").classList.add("hidden");
   cancelAnimationFrame(G.raf); G.raf = 0; P.no++; P.dirty = false;
 }
+// „Zurück“ und „Verwerfen“
+function leave() {
+  if (P.dirty && !confirm("Nicht gespeicherte Änderungen am Gebäude verwerfen?")) return;
+  const back = P.ctx.onBack;
+  close();
+  back?.();
+}
+function askClaude() {
+  if (!window.AB_claude) return say("Die Claude-Hilfe ist nicht verfügbar.");
+  const no = P.recipe;
+  window.AB_claude.open({ getRecipe: () => P.recipe, photos: () => P.recipe.photos || [], backLabel: "Zurück zum Baukasten",
+    apply: (r) => {                                             // ein Schritt für „Rückgängig“
+      if (el("root").classList.contains("hidden") || !r?.bodies?.length || !no) return;
+      const keep = Object.fromEntries(["photos", "site", "name", "category", "replaces", "quality"].filter((k) => k in P.recipe).map((k) => [k, P.recipe[k]]));
+      remember();
+      P.recipe = { ...structuredClone(r), ...keep };
+      P.body = P.recipe.bodies.some((b) => b.id === P.body) ? P.body : P.recipe.bodies[0].id;
+      P.face = null; P.item = -1; P.vertex = null;
+      renderPanels(); buttons(); G.kit.sync(); refresh();
+    } });
+}
 async function save() {
+  G.kit.cancel();
   P.recipe.name = el("name").value.trim();
   if (!P.recipe.name) { el("name").focus(); alert("Bitte oben einen Namen eingeben."); return null; }
   busy(true, "Modell und Texturen werden geschrieben …");
   try {
-    const d = await api("/api/photo_save", { recipe: P.recipe, id: P.id });
+    const d = await api("/api/photo_save", { recipe: P.recipe, id: P.id, draft: !!P.ctx.draft });
     P.id = d.item.id; P.dirty = false;
     await loadLibrary();
-    if (S.project) {                          // schon eingesetzte Exemplare auf die neue Größe bringen
+    if (S.project && !P.ctx.draft) {          // schon eingesetzte Exemplare auf die neue Größe bringen
       let n = 0;
       for (const b of S.project.buildings) {
         if ((b.obj || "").split("/")[1] !== d.item.id) continue;
@@ -627,19 +779,22 @@ async function save() {
       window.AB3D?.refresh(S.project);
     }
     const low = d.scale < 0.95 ? ` Für volle Schärfe ist das Gebäude zu groß, die Texturen haben ${Math.round(d.scale * 100)} % der gewünschten Auflösung.` : "";
-    logLine(`„${d.item.name}“ in der eigenen Bibliothek gespeichert (${d.triangles} Dreiecke, Textur ${d.texture.join(" × ")}).${low}`);
-    el("status").textContent = "Gespeichert." + low;
+    logLine(`„${d.item.name}“ ${P.ctx.draft ? "gemerkt" : "in der eigenen Bibliothek gespeichert"} (${d.triangles} Dreiecke, Textur ${d.texture.join(" × ")}).${low}`);
     return d.item;
   } catch (e) { alert(e.message); return null; }
   finally { busy(false); }
 }
-async function place() {
+// „Änderung übernehmen“: speichern, schließen und an den Aufrufer geben bzw. einsetzen
+async function take() {
   const item = await save();
   if (!item) return;
+  const recipe = P.recipe, done = P.ctx.onSave;
+  if (done) { close(); return done(item, recipe); }
+  if (P.fromLibrary || !S.project) return close();
   if (siteHere()) {
     try {
-      const d = await api("/api/photo_place", { project: S.project, id: item.id, replaces: P.recipe.replaces });
-      applyReplacement(d); close(); selectBuilding(d.building.id, true);
+      const d = await api("/api/photo_place", { project: S.project, id: item.id, replaces: recipe.replaces });
+      close(); applyReplacement(d); selectBuilding(d.building.id, true);
       logLine(`„${item.name}“ steht jetzt an seinem Standort. ${d.exclude.length} Gebäude der Karte werden dafür weggelassen.`);
     } catch (e) { alert(e.message); }
     return;
@@ -653,38 +808,58 @@ el("category").addEventListener("change", () => { P.recipe.category = el("catego
 el("quality").addEventListener("change", () => { P.recipe.quality = el("quality").value; P.dirty = true; });
 el("undo").addEventListener("click", () => history("undo", "redo"));
 el("redo").addEventListener("click", () => history("redo", "undo"));
-el("save").addEventListener("click", save);
-el("place").addEventListener("click", place);
-el("close").addEventListener("click", close);
+el("save").addEventListener("click", take);
+el("discard").addEventListener("click", leave);
+el("close").addEventListener("click", leave);
+el("claude").addEventListener("click", askClaude);
+el("frame").addEventListener("click", () => frame());
+el("top").addEventListener("click", () => frame(true));
+el("hint-x").addEventListener("click", () => { el("hint").classList.add("hidden"); localStorage.setItem("pbHint", "aus"); });
 el("file").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) addFiles(f); });
 el("root").addEventListener("dragover", (e) => e.preventDefault());
 el("root").addEventListener("drop", (e) => { e.preventDefault(); const f = [...e.dataTransfer.files]; if (f.length) addFiles(f); });
 for (const b of document.querySelectorAll("[data-pb-add]")) b.addEventListener("click", () => addBody(b.dataset.pbAdd));
+// Pfeiltaste: Körper in die Richtung rücken, die auf dem Schirm dorthin zeigt
+function nudge(dir, step) {
+  const b = curBody(), v = G.camera.getWorldDirection(new THREE.Vector3());
+  if (!b) return;
+  const flat = Math.hypot(v.x, v.z) > 1e-3 ? [v.x, -v.z] : [0, 1];
+  const up = Math.abs(flat[0]) > Math.abs(flat[1]) ? [Math.sign(flat[0]), 0] : [0, Math.sign(flat[1])], right = [up[1], -up[0]];
+  const dx = (right[0] * dir[0] - up[0] * dir[1]) * step, dy = (right[1] * dir[0] - up[1] * dir[1]) * step;
+  change(() => { b.x = round((b.x || 0) + dx); b.y = round((b.y || 0) + dy); });
+  G.kit.shift(b.id, dx, dy);
+}
 document.addEventListener("keydown", (e) => {
-  if (el("root").classList.contains("hidden") || !$("#texedit").classList.contains("hidden") || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (el("root").classList.contains("hidden") || !$("#texedit").classList.contains("hidden") || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)
+    || e.target.isContentEditable || !$("#busy").classList.contains("hidden")) return;
   const k = e.key.toLowerCase(), it = curItem(), d = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
-  if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); history("undo", "redo"); }
-  else if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); history("redo", "undo"); }
-  else if (d && P.pane === "photo" && it?.type === "photo" && !it.raw && P.corner !== null) {
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (k === "escape" && G.kit.dragging) { e.preventDefault(); G.kit.cancel(); }
+  else if (G.kit.dragging) return;
+  else if (ctrl && k === "z") { e.preventDefault(); history(e.shiftKey ? "redo" : "undo", e.shiftKey ? "undo" : "redo"); }
+  else if (ctrl && k === "y") { e.preventDefault(); history("redo", "undo"); }
+  else if (ctrl && k === "d") { e.preventDefault(); duplicate(); }
+  else if (k === "delete") { e.preventDefault(); if (P.vertex !== null && curBody()?.shape === "poly") deleteCorner(); else removeBody(); }
+  else if (d && el("mid").dataset.split !== "3d" && P.pane === "photo" && it?.type === "photo" && !it.raw && P.corner !== null) {
     e.preventDefault();
     const n = e.shiftKey ? 10 : 1;
     change(() => { const q = curItem().quad[P.corner]; q[0] += d[0] * n; q[1] += d[1] * n; }, false); renderItem(); drawPane();
-  }
+  } else if (d && !ctrl && !e.altKey) { e.preventDefault(); nudge(d, e.shiftKey ? 0.1 : 0.5); }
 });
 window.addEventListener("beforeunload", (e) => { if (P.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 window.AB_photo = {
-  async start(building) {
-    try { await open(await api("/api/photo_start", building ? { project: S.project, building } : {})); if (building) P.dirty = true; }
+  async start(building, ctx) {
+    try { await open(await api("/api/photo_start", building ? { project: S.project, building } : {}), null, ctx); if (building) P.dirty = true; }
     catch (e) { alert(e.message); }
   },
-  async edit(id) {
+  async edit(id, ctx) {
     try {
       const d = await api("/api/photo_open", { id });
       if (d.retouched && !confirm("Die fertige Textur dieses Gebäudes wurde im Textur-Editor verändert. Beim Speichern hier entsteht sie neu und diese Änderungen gehen verloren. Trotzdem öffnen?")) return;
-      await open(d, id);
+      await open(d, id, ctx, true);
     } catch (e) { alert(e.message); }
   },
-  async adopt(d) { await open(d); P.dirty = true; },              // Vorlage aus der automatischen Erzeugung
+  async adopt(d, ctx) { await open(d, d.id || null, ctx); P.dirty = !ctx?.back; },     // Vorlage aus der automatischen Erzeugung
   state: P,
 };

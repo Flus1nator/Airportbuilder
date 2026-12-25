@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import photomodel, phototex, userlib
+from . import photo_search, photomodel, phototex, userlib
 from .geo import centroid, clean_ring, oriented_dims, point_in_ring, to_local
 from .library_api import _item, building_from_item, find_model, ui_item
 from .models import place_ring
@@ -163,6 +163,23 @@ def api_photo_rectify(st: "AppState", body: dict) -> dict:
 
 # ------------------------------------------------------------------ Speichern und Öffnen
 
+def _zones(bodies: list[dict], site: dict) -> list[list[float]]:
+    """Bereiche (Süd, West, Nord, Ost), in denen der Bau vorhandene Objekte ersetzt: je Baukörper ein Rechteck."""
+    out = []
+    for b in bodies:
+        a = math.radians(-float(b.get("rot") or 0))       # Drehung im Uhrzeigersinn
+        c, s = math.cos(a), math.sin(a)
+        pts = [(b["x"] + x * c - y * s, b["y"] + x * s + y * c) for x, y in photomodel.footprint(b)]
+        if b["h"] + b["z"] < 2 or abs(photomodel._area(pts)) < 4:
+            continue
+        ring = place_ring(pts, (float(site["lon"]), float(site["lat"])), float(site["heading"]))
+        lons, lats = [p[0] for p in ring], [p[1] for p in ring]
+        box = [round(v, 7) for v in (min(lats), min(lons), max(lats), max(lons))]
+        if not any(o[0] <= box[0] and o[1] <= box[1] and o[2] >= box[2] and o[3] >= box[3] for o in out):
+            out.append(box)
+    return out
+
+
 def api_photo_save(st: "AppState", body: dict) -> dict:
     """Modell mit Texturen schreiben und in der eigenen Bibliothek ablegen (id: vorhandenen Eintrag ersetzen)."""
     recipe = photomodel.check(body["recipe"])
@@ -172,18 +189,29 @@ def api_photo_save(st: "AppState", body: dict) -> dict:
     x0, x1, y0, y1, h = photomodel.bounds(faces)
     center = ((x0 + x1) / 2, (y0 + y1) / 2)
     old = _item(body["id"]) if body.get("id") else None
+    draft = bool(body.get("draft"))
+    if old and draft and not old.get("draft"):          # Bibliothek bleibt unverändert, bis alles zusammen übernommen wird
+        old = None
     iid = old["id"] if old else userlib.new_id()
     cat = recipe.get("category") if recipe.get("category") in CATEGORY_LABELS else "generic"
     item = {"id": iid, "name": str(recipe.get("name") or "").strip()[:80] or "Gebäude aus Fotos", "category": cat, "subtype": "",
-            "height_m": round(h, 1), "facade": None, "parts": [], "origin": "Eigene Fotos", "photo": True, "offset": None,
+            "height_m": round(h, 1), "facade": None, "parts": [], "origin": "OpenStreetMap" if body.get("landmark") else "Eigene Fotos", "photo": True, "offset": None,
             "ring": [[round(x, 3), round(y, 3)] for x, y in ((-(x1 - x0) / 2, -(y1 - y0) / 2), ((x1 - x0) / 2, -(y1 - y0) / 2),
                                                             ((x1 - x0) / 2, (y1 - y0) / 2), (-(x1 - x0) / 2, (y1 - y0) / 2))]}
+    if draft:
+        item["draft"] = True
+    if recipe.get("landmark"):
+        item["landmark"] = str(recipe["landmark"])
+    if lines := photo_search.credits([p for p in recipe.get("photos") or [] if p.get("license")]):
+        item["credits"] = lines
     if old and old.get("created"):
         item["created"] = old["created"]
     if recipe.get("site"):
         s = recipe["site"]
         lon, lat = place_ring([center], (float(s["lon"]), float(s["lat"])), float(s["heading"]))[0]
         item["site"] = {"icao": str(s.get("icao") or ""), "lon": lon, "lat": lat, "heading": float(s["heading"])}
+        if recipe.get("landmark"):
+            item["zones"] = _zones(recipe["bodies"], s)
     stage = userlib.staging_dir(iid)
     try:
         def png(img, suffix: str) -> str:

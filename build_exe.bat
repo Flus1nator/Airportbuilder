@@ -7,6 +7,7 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed --name Airportbuil
   --add-data "airportbuilder\web;airportbuilder\web" ^
   --add-data "airportbuilder\data;airportbuilder\data" ^
   --collect-all webview ^
+  --collect-all anthropic ^
   run_airportbuilder.py
 if not exist dist\Airportbuilder\tools mkdir dist\Airportbuilder\tools
 copy /y tools\README.txt dist\Airportbuilder\tools\ >nul

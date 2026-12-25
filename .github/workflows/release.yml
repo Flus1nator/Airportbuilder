@@ -62,6 +62,7 @@ jobs:
             --add-data "airportbuilder/web;airportbuilder/web" \
             --add-data "airportbuilder/data;airportbuilder/data" \
             --collect-all webview \
+            --collect-all anthropic \
             run_airportbuilder.py
           mkdir -p dist/Airportbuilder/tools
           cp tools/README.txt dist/Airportbuilder/tools/
@@ -113,7 +114,7 @@ jobs:
       - name: Tests
         run: |
           python -m pip install --upgrade pip
-          python -m pip install Pillow certifi numpy "opencv-python-headless>=5.0,<6" pytest pyinstaller
+          python -m pip install Pillow certifi numpy "opencv-python-headless>=5.0,<6" "anthropic>=1.0" pytest pyinstaller
           python -m pytest -q tests
       - name: Bildanbieter von GitHub laden (nur Hinweis, ein Ausfall hält das Release nicht auf)
         continue-on-error: true
@@ -125,6 +126,7 @@ jobs:
             --add-data "airportbuilder/web:airportbuilder/web" \
             --add-data "airportbuilder/data:airportbuilder/data" \
             --exclude-module webview \
+            --collect-all anthropic \
             run_airportbuilder.py
           mkdir -p dist/Airportbuilder/tools
           cp tools/README.txt dist/Airportbuilder/tools/

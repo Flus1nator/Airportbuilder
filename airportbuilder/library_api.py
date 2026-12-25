@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import userlib
+from .claude_api import public_settings
 from .assets import apply_patches, copy_model, textures, uv_triangles
 from .buildings import DEFAULT_HEIGHTS, Building
 from .geo import centroid, offset_point, oriented_box, oriented_dims, point_in_ring, to_local
@@ -224,7 +225,22 @@ def api_library_update(st: "AppState", body: dict) -> dict:
     return {"item": ui_item({**it, "id": body["id"]})}
 
 
+def api_library_keep(st: "AppState", body: dict) -> dict:
+    """Gemerkte Gebäude (Entwürfe) endgültig in die Bibliothek übernehmen."""
+    ids, kept = {str(i) for i in body.get("ids") or []}, []
+    for it in userlib.items():
+        if it["id"] in ids and it.pop("draft", None):
+            userlib.write_item(userlib.item_dir(it["id"]), it)
+            kept.append(it["id"])
+    return {"kept": kept}
+
+
 def api_library_delete(st: "AppState", body: dict) -> dict:
+    from . import changes
+    for c in changes.all_changes():
+        g = c["groups"].get("landmarks")
+        if g and g["state"] != changes.GONE and any(e.get("item") == body["id"] for e in c.get("landmarks") or []):
+            raise ValueError(f"Dieses Modell gehört zu den Landmarken aus „{c['title']}“. Bitte dort zuerst rückgängig machen und endgültig löschen.")
     userlib.delete(body["id"])
     userlib.register(st.library())
     return {"deleted": body["id"]}
@@ -245,7 +261,7 @@ def api_library_dir(st: "AppState", body: dict) -> dict:
     save_settings(st.settings)
     if st._lib is not None:
         userlib.register(st._lib)
-    return {"dir": str(new), "copied": copied, "settings": st.settings}
+    return {"dir": str(new), "copied": copied, "settings": public_settings(st.settings)}
 
 
 def api_place(st: "AppState", body: dict) -> dict:
@@ -365,7 +381,7 @@ def api_texture_save(st: "AppState", body: dict) -> dict:
 
 ROUTES = {
     "/api/library": api_library, "/api/library_add": api_library_add, "/api/library_update": api_library_update,
-    "/api/library_delete": api_library_delete, "/api/library_dir": api_library_dir, "/api/place": api_place,
+    "/api/library_keep": api_library_keep, "/api/library_delete": api_library_delete, "/api/library_dir": api_library_dir, "/api/place": api_place,
     "/api/copy": api_copy, "/api/model_scene": api_model_scene, "/api/texture_open": api_texture_open,
     "/api/texture_save": api_texture_save,
 }

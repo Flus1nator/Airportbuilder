@@ -51,6 +51,7 @@ function init() {
   const vis = (id, g) => $(id).addEventListener("change", (e) => { V.groups[g].visible = e.target.checked; });
   vis("#v-ortho", "ground"); vis("#v-base", "base"); vis("#v-generated", "generated"); vis("#v-imports", "imports"); vis("#v-library", "library");
   $("#v-close").addEventListener("click", close);
+  $("#v-all").addEventListener("click", showAll);
   $("#v-reload").addEventListener("click", () => V.ctx && load(V.ctx, true));
   $("#v-info-edit").addEventListener("click", () => {
     if (!V.selected) return;
@@ -320,6 +321,16 @@ function focusOn(id) {
   return true;
 }
 
+// Herauszoomen, bis alle Gebäude im Bild sind
+function showAll() {
+  const box = new THREE.Box3();
+  for (const g of V.pickables) box.expandByObject(g);
+  if (box.isEmpty()) return;
+  const c = box.getCenter(new THREE.Vector3()), r = Math.max(60, box.getSize(new THREE.Vector3()).length());
+  V.controls.target.copy(c);
+  V.camera.position.set(c.x - r * .45, c.y + r * .5, c.z + r * .6);
+}
+
 function select(obj) {
   V.hit = null;
   window.AB_onSelect?.(obj ? { data: obj.userData, target: targetOf(obj.userData) } : null);
@@ -343,6 +354,7 @@ function select(obj) {
   $("#v-info-swap").classList.toggle("hidden", !(b ? b.building : d.replaces && !d.instead));
   $("#v-info-edit").classList.toggle("hidden", !!b && !b.building);
   $("#v-info-edit").title = b ? "Tauscht das Original gegen das erzeugte Gebäude und öffnet es im Gebäude-Editor" : "";
+  $("#v-info-change").classList.toggle("hidden", !targetOf(d));
   $("#v-info-remove").classList.toggle("hidden", !b);
   for (const k of ["copy", "store", "texture"]) $(`#v-info-${k}`).classList.toggle("hidden", !targetOf(d));
 }

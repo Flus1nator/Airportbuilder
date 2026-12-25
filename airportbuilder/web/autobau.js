@@ -59,7 +59,7 @@ function renderPhotos() {
       <div class="row wrap">${r ? `<label class="check grow"><input type="checkbox" data-use${on ? " checked" : ""}> verwenden${r.used ? "" : " (nicht sicher erkannt)"}</label>
         ${r.choices > 1 ? `<button class="btn tiny" data-next title="Eine andere mögliche Lage zeigen">Anderer Vorschlag</button>` : ""}` : `<span class="small grow">${esc(p.name)}</span>`}
         <button class="btn tiny danger" data-del title="Foto entfernen">✕</button></div></div>`;
-  }).join("") || `<div class="ab-empty muted">Noch keine Fotos. Ziehe Bilder hierher oder klicke links auf „Fotos hinzufügen“.</div>`;
+  }).join("") || `<div class="ab-empty muted">Noch keine Fotos. Ziehe Bilder hierher oder suche links im Web.</div>`;
 }
 el("photos").addEventListener("click", (e) => {
   const id = e.target.closest(".ab-photo")?.dataset.id;
@@ -88,14 +88,18 @@ function render() {
   el("run").textContent = r ? "Neu erzeugen" : "Gebäude erzeugen";
   el("run").classList.toggle("accent", !r);
   const known = !!A.origin.building || !!A.origin.target;
-  el("place").textContent = known ? "Speichern und Gebäude ersetzen" : "Speichern und einsetzen";
-  el("place").classList.toggle("hidden", !S.project);
+  A.props ||= [];
+  el("place").textContent = known || A.origin.onSave || !S.project ? "Vorschlag übernehmen" : "Vorschlag übernehmen und einsetzen";
+  el("keep").textContent = A.origin.onSave || known ? "Das Gebäude wird erst nur gemerkt. In Bibliothek und X-Plane kommt es im letzten Schritt „Speichern und importieren“."
+    : "Das Gebäude kommt in deine Bibliothek.";
+  el("web").disabled = A.running;
+  renderProps();
   renderPhotos();
 }
 function note(text, bad = false) { el("note").textContent = text; el("note").style.color = bad ? "var(--danger, #ff7b72)" : ""; }
 async function run() {
   if (A.saved === null && A.result && !confirm("Das bisherige Ergebnis verwerfen und neu rechnen?")) return;
-  Object.assign(A, { result: null, use: {}, choice: {}, saved: null });
+  Object.assign(A, { result: null, use: {}, choice: {}, saved: null, props: [], prop: 0 });
   await launch("/api/auto_start", { recipe: startRecipe(), photos: A.photos, sure_roof: A.sureRoof });
 }
 async function again(d) {
@@ -128,8 +132,47 @@ async function poll(no) {
   note(n ? `${n} von ${s.result.photos.length} Fotos passen zum Gebäude. ${w.seen} von ${w.all} Wänden zeigen echte Fotos, die übrigen bekommen die passende Wandfarbe.
     Prüfe rechts unten, ob die roten Linien auf dem Gebäude liegen, und nimm falsche Fotos heraus.`
     : "Kein Foto ließ sich sicher zuordnen. Prüfe Grundriss, Höhe und angebaute Gebäude, probiere „Anderer Vorschlag“ oder verwende andere Fotos.", !n);
+  propose(s.result.recipe, A.props.length ? "Fotos neu zugeordnet" : "Aus den Fotos erzeugt");
   render(); await draw();
 }
+
+// ------------------------------------------------------------------ Vorschläge: jeder bleibt anklickbar
+function propose(recipe, text) {
+  A.props.push({ recipe, text }); A.prop = A.props.length - 1; A.result.recipe = recipe; A.saved = null;
+  for (const c of document.querySelectorAll("#ab-wants [data-want]")) c.checked = false;
+  wants();
+}
+function renderProps() {
+  el("props").innerHTML = `<div class="pb-head">Vorschläge</div><div class="chips">${A.props.map((p, i) => `<button type="button" class="chip${i === A.prop ? " on" : ""}" data-prop="${i}" aria-pressed="${i === A.prop}">Vorschlag ${i + 1}</button>`).join("")}</div>
+    <p class="muted small">${esc(A.props[A.prop]?.text || "")}</p>`;
+}
+el("props").addEventListener("click", async (e) => {
+  if (e.target.dataset.prop === undefined || A.running) return;
+  A.prop = Number(e.target.dataset.prop); A.result.recipe = A.props[A.prop].recipe; A.saved = null;
+  render(); await draw();
+});
+function wants() {
+  let n = 0;
+  for (const c of document.querySelectorAll("#ab-wants [data-want]")) {
+    n += c.checked;
+    document.querySelector(`#ab-wants [data-more="${c.dataset.want}"]`)?.classList.toggle("hidden", !c.checked);
+  }
+  el("again").disabled = !n;
+}
+el("wants").addEventListener("change", (e) => {
+  if (e.target.dataset.want === "height" && e.target.checked) el("want-h").value = Math.round((A.height || A.recipe.bodies[0].h) * 10) / 10;
+  if (e.target.dataset.want) wants();
+});
+el("again").addEventListener("click", async () => {
+  const w = Object.fromEntries([...document.querySelectorAll("#ab-wants [data-want]:checked")].map((c) => [c.dataset.want, true]));
+  if (w.height) w.height = Number(el("want-h").value);
+  if (w.roof) w.roof = el("want-roof").value;
+  busy(true, "Der Vorschlag wird verbessert …");
+  try { const d = await api("/api/photo_refine", { recipe: A.result.recipe, wants: w }); propose(d.recipe, d.notes.join(". ")); }
+  catch (e) { alert(e.message); }
+  busy(false);
+  render(); await draw();
+});
 
 // ------------------------------------------------------------------ 3D-Ansicht
 function init3D() {
@@ -177,6 +220,7 @@ async function draw() {
     m.castShadow = m.receiveShadow = true;
     G.model.add(m);
   }
+  A.height = sc.size[2];
   const [w, d, h] = sc.size, [cx, cy] = sc.center, big = Math.max(w, d, h, 4);
   G.sun.position.set(cx - big, big * 1.6, -cy + big * 1.4); G.sun.target.position.set(cx, 0, -cy);
   Object.assign(G.sun.shadow.camera, { left: -big, right: big, top: big, bottom: -big, far: big * 6 }); G.sun.shadow.camera.updateProjectionMatrix();
@@ -197,10 +241,10 @@ async function save() {
   Object.assign(A.result.recipe, { name, category: el("category").value });
   busy(true, "Modell und Texturen werden geschrieben …");
   try {
-    const d = await api("/api/photo_save", { recipe: A.result.recipe, id: A.saved });
+    const d = await api("/api/photo_save", { recipe: A.result.recipe, id: A.saved, draft: !!(A.origin.onSave || A.origin.building || A.origin.target) });
     A.saved = d.item.id;
     await loadLibrary();
-    logLine(`„${d.item.name}“ aus Fotos erzeugt und in der eigenen Bibliothek gespeichert (${d.triangles} Dreiecke, Textur ${d.texture.join(" × ")}).`);
+    logLine(`„${d.item.name}“ aus Fotos erzeugt (${d.triangles} Dreiecke, Textur ${d.texture.join(" × ")}).`);
     return d.item;
   } catch (e) { alert(e.message); return null; }
   finally { busy(false); }
@@ -208,6 +252,8 @@ async function save() {
 async function place() {
   const item = await save(), { building, target, from3d } = A.origin;
   if (!item) return;
+  if (A.origin.onSave) { hide(); return A.origin.onSave(item); }
+  if (!S.project) { hide(); return logLine(`„${item.name}“ liegt jetzt in deiner Bibliothek.`); }
   if (!building && !target) {
     hide(); startPlacing({ pts: item.ring, heading: 0, body: { library: item.id }, name: item.name });
     return;
@@ -230,8 +276,9 @@ function hide() {
 }
 function close() {
   if (A.running && !confirm("Die laufende Berechnung abbrechen?")) return;
-  if (!A.running && A.result && !A.saved && !confirm("Das erzeugte Gebäude ist noch nicht gespeichert. Trotzdem schließen?")) return;
+  if (!A.running && A.result && !A.saved && !confirm("Das erzeugte Gebäude ist noch nicht übernommen. Trotzdem zurück?")) return;
   hide();
+  A.origin.onBack?.();
 }
 el("add").addEventListener("click", () => el("file").click());
 el("file").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) addFiles(f); });
@@ -240,28 +287,50 @@ el("root").addEventListener("drop", (e) => { e.preventDefault(); const f = [...e
 el("run").addEventListener("click", run);
 el("cancel").addEventListener("click", () => { el("step").textContent = "Wird abgebrochen …"; api("/api/auto_cancel", {}).catch(() => {}); });
 el("close").addEventListener("click", close);
-el("save").addEventListener("click", async () => { const it = await save(); if (it) note(`„${it.name}“ liegt jetzt in deiner Bibliothek.`); });
+el("web").addEventListener("click", async () => {
+  const o = A.origin, s = A.recipe.site, name = el("name").value.trim() || A.recipe.name;
+  const place = s?.icao && S.project?.icao === s.icao ? S.layout?.name || "" : "";
+  const got = await window.AB_pics.pick({ title: name || "Gebäude", back: "Zurück", query: [o.landmark ? "" : place, name].filter(Boolean).join(" "), lat: s?.lat ?? o.lat, lon: s?.lon ?? o.lon });
+  if (!got?.ids.length) return;
+  busy(true, "Fotos werden geladen …");
+  try {
+    const d = await api("/api/photo_fetch", { ids: got.ids });
+    for (const p of d.photos) if (!A.photos.some((x) => x.id === p.id)) A.photos.push(p);
+    if (d.errors.length) alert(d.errors.join("\n"));
+  } catch (e) { alert(e.message); }
+  busy(false); render();
+});
 el("place").addEventListener("click", place);
 el("edit").addEventListener("click", async () => {
   const recipe = { ...A.result.recipe, name: el("name").value.trim(), category: el("category").value };
-  hide(); await window.AB_photo.adopt({ recipe, neighbors: [] });
+  hide(); await window.AB_photo.adopt({ recipe, neighbors: [] }, handOver());
 });
 el("manual").addEventListener("click", async () => {
   if (A.result && !A.saved && !confirm("Das erzeugte Gebäude verwerfen?")) return;
   const recipe = { ...startRecipe(), photos: A.photos };
-  hide(); await window.AB_photo.adopt({ recipe, neighbors: A.near.filter((n) => !A.picked.has(n.id)) });
+  hide(); await window.AB_photo.adopt({ recipe, neighbors: A.near.filter((n) => !A.picked.has(n.id)) }, handOver());
 });
+
+// Weitergabe an den Baukasten: Zurück und Übernehmen führen dorthin, wo die Fotos aufgerufen wurden
+function handOver() {
+  const o = A.origin, back = { back: "Zurück zu den Fotos", onBack: () => { el("root").classList.remove("hidden"); if (!G.raf && G.renderer) loop(); render(); if (A.result) draw(); } };
+  if (o.onSave) return { ...back, draft: true, onSave: o.onSave };
+  if (S.project && (o.building || o.target)) return { ...back, draft: true, onSave: (item, recipe) => window.AB_drafts.saved(o.target || { building: o.building }, item, recipe, o.from3d) };
+  return { ...back, draft: false };
+}
 
 window.AB_auto = {
   /** origin: {} | {building: id} | {target: Auswahl der 3D-Vorschau, from3d: true} */
   async start(origin) {
     let d;
-    try { d = await api("/api/photo_start", origin.building || origin.target ? { project: S.project, ...origin } : {}); } catch (e) { alert(e.message); return; }
-    const near = d.neighbors || [];
-    Object.assign(A, { recipe: d.recipe, near, picked: new Set(near.filter((n) => n.near).map((n) => n.id)), photos: [], result: null, origin,
+    if (origin.data) d = origin.data;
+    else try { d = await api("/api/photo_start", origin.building || origin.target ? { project: S.project, ...origin } : {}); } catch (e) { alert(e.message); return; }
+    const near = d.neighbors || [], known = !!(origin.building || origin.target);
+    Object.assign(A, { recipe: d.recipe, near, picked: new Set(near.filter((n) => n.near).map((n) => n.id)), photos: [...(d.recipe.photos || [])], props: [], prop: 0, result: null, origin,
       use: {}, choice: {}, saved: null, running: false, sureRoof: !!d.sure_roof });
     G.placed = false;
-    el("name").value = "";
+    el("name").value = d.recipe.name || (known && S.project ? `${S.categories[d.recipe.category] || "Gebäude"} ${S.project.icao}` : "");
+    el("close").textContent = `← ${origin.back || "Zurück"}`;
     el("category").innerHTML = Object.entries(S.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
     el("category").value = d.recipe.category || "generic";
     const root = el("root");
