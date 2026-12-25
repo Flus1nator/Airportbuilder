@@ -1,0 +1,112 @@
+/* 3D-Vorschau einer Landmarke auf dem Luftbild. Gezeigt wird das Netz, das auch in die OBJ-Datei geschrieben wird. */
+import * as THREE from "./vendor/three/three.module.min.js";
+import { OrbitControls } from "./vendor/three/OrbitControls.js";
+import { geometry } from "./viewer.js";
+
+const $ = (s) => document.querySelector(s);
+const W = { id: null, raf: 0, no: 0, keep: [] };
+
+function init() {
+  const host = $("#lm-canvas");
+  W.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  W.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  W.renderer.shadowMap.enabled = true;
+  W.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  W.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  host.prepend(W.renderer.domElement);
+  W.scene = new THREE.Scene();
+  W.scene.background = new THREE.Color("#a9bfd4");
+  W.scene.fog = new THREE.Fog("#a9bfd4", 900, 4000);
+  W.scene.add(new THREE.HemisphereLight("#dfe9f5", "#6b705c", 1.3));
+  W.sun = new THREE.DirectionalLight("#fff4e0", 2.6);
+  W.sun.castShadow = true;
+  W.sun.shadow.mapSize.set(4096, 4096);
+  W.sun.shadow.bias = -0.0005;
+  W.scene.add(W.sun);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshStandardMaterial({ color: "#66745a", roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.4; ground.receiveShadow = true;
+  W.scene.add(ground);
+  W.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 20000);
+  W.controls = new OrbitControls(W.camera, W.renderer.domElement);
+  W.controls.enableDamping = true;
+  W.controls.maxPolarAngle = Math.PI * 0.495;
+  window.addEventListener("resize", resize);
+  $("#lm-close").addEventListener("click", close);
+  $("#lm-prev").addEventListener("click", () => step(-1));
+  $("#lm-next").addEventListener("click", () => step(1));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#lm-viewer").classList.contains("hidden")) close(); });
+}
+function resize() {
+  const h = $("#lm-canvas");
+  if (!h.clientWidth) return;
+  W.renderer.setSize(h.clientWidth, h.clientHeight, false);
+  W.camera.aspect = h.clientWidth / h.clientHeight;
+  W.camera.updateProjectionMatrix();
+}
+function loop() { W.raf = requestAnimationFrame(loop); W.controls.update(); W.renderer.render(W.scene, W.camera); }
+function close() { $("#lm-viewer").classList.add("hidden"); cancelAnimationFrame(W.raf); W.raf = 0; W.no++; }
+function step(d) {
+  const ids = [...document.querySelectorAll("#lm-groups li[data-id]")].map((x) => x.dataset.id);
+  if (ids.length) open(ids[(ids.indexOf(W.id) + d + ids.length) % ids.length]);
+}
+function status(t) { $("#lm-status").textContent = t; $("#lm-status").classList.toggle("hidden", !t); }
+const texture = (url) => new Promise((ok) => {
+  const t = new THREE.TextureLoader().load(url, () => ok(t), undefined, () => ok(null));
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.anisotropy = W.renderer.capabilities.getMaxAnisotropy();
+});
+function add(mesh) { W.scene.add(mesh); W.keep.push(mesh); return mesh; }
+function clear() {
+  for (const m of W.keep) { W.scene.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); }
+  W.keep = [];
+}
+
+async function open(id) {
+  if (!W.renderer) init();
+  W.id = id;
+  const no = ++W.no;
+  $("#lm-viewer").style.top = document.querySelector(".topbar").offsetHeight + "px";
+  $("#lm-viewer").style.bottom = document.querySelector(".logbar").offsetHeight + "px";
+  $("#lm-viewer").classList.remove("hidden");
+  resize();
+  if (!W.raf) loop();
+  status("Modell wird erzeugt …");
+  let d;
+  try {
+    const r = await fetch("/api/landmarks_mesh", { method: "POST", headers: { "X-Token": window.AB_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+    d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+  } catch (e) { if (no === W.no) status("Fehler: " + e.message); return; }
+  const map = await texture(d.texture);
+  if (no !== W.no) return;
+  clear();
+  $("#lm-title").textContent = d.name;
+  $("#lm-info").textContent = [`${Number(d.height).toLocaleString("de-DE")} m hoch`, `${d.triangles.toLocaleString("de-DE")} Dreiecke`, d.source && `Daten: ${d.source}`, d.note].filter(Boolean).join(" · ");
+  const model = add(new THREE.Mesh(geometry(d.mesh), new THREE.MeshStandardMaterial({ map, roughness: 0.8, side: THREE.DoubleSide })));
+  model.castShadow = model.receiveShadow = true;
+  model.geometry.computeBoundingBox();
+  const b = model.geometry.boundingBox, c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
+  const s = Math.max(size.x, size.y, size.z, 15), q = s * 1.6;
+  c.y = b.max.y * 0.48;
+  W.sun.position.set(c.x - q * 0.9, q * 1.5, c.z + q * 1.1);
+  W.sun.target.position.copy(c); W.scene.add(W.sun.target);
+  Object.assign(W.sun.shadow.camera, { left: -q, right: q, top: q, bottom: -q, near: 1, far: q * 5 });
+  W.sun.shadow.camera.updateProjectionMatrix();
+  W.controls.target.copy(c);
+  W.camera.position.set(c.x + s * 1.15, c.y + s * 0.55, c.z + s * 1.35);
+  status(d.ortho.length ? "Luftbild wird geladen …" : "");
+  const my = Math.PI * 6371008.8 / 180, mx = my * Math.cos(d.lat * Math.PI / 180);
+  await Promise.all(d.ortho.map(async (o) => {
+    const t = await texture(`/ortho/${o.key}.jpg?t=${window.AB_TOKEN}`);
+    if (!t || no !== W.no) return;
+    const [[lat0, lon0], [lat1, lon1]] = o.bounds;
+    const x0 = (lon0 - d.lon) * mx, x1 = (lon1 - d.lon) * mx, z0 = -(lat1 - d.lat) * my, z1 = -(lat0 - d.lat) * my;
+    const p = add(new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), new THREE.MeshStandardMaterial({ map: t, roughness: 1 })));
+    p.rotation.x = -Math.PI / 2;
+    p.position.set((x0 + x1) / 2, -0.2 + o.zoom * 0.005, (z0 + z1) / 2);
+    p.receiveShadow = true;
+  }));
+  if (no === W.no) status("");
+}
+window.AB_landmark3d = open;

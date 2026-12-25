@@ -153,6 +153,19 @@ Die Bilderkennung nutzt ein kleines Netz des MIT CSAIL (ADE20K, BSD-Lizenz, sieh
 Die ZIP-Datei enthält auch die Originalfotos, damit sich das Gebäude weiter bearbeiten lässt. In gebaute Szenerien kommen
 die Originalfotos nicht.
 
+## Landmarken
+
+Der Reiter „Landmarken“ erzeugt Wahrzeichen wie das Gasometer Oberhausen oder den Tetraeder Bottrop als eigene
+3D-Modelle. „Szenerie prüfen“ zeigt, was die eingeschalteten Pakete an diesen Stellen schon enthalten, „3D“ öffnet die
+Vorschau. „Landmarken bauen“ schreibt das Paket `b_Airportbuilder_Landmarken` nach `Custom Scenery`; es braucht DSFTool
+und muss in der `scenery_packs.ini` über simHeaven und den Orthos stehen. Ersatzformen an derselben Stelle werden über
+kleine Ausschlussbereiche ausgeblendet, andere Pakete bleiben unverändert.
+
+- Der Katalog liegt in `airportbuilder/data/landmarks.json`. Geschätzte Höhen sind gekennzeichnet und änderbar.
+- „＋ Weiteres Gebäude“ erzeugt ein angeklicktes Gebäude aus OpenStreetMap-Daten. Wie genau es wird, hängt davon ab,
+  ob dort 3D-Teile eingetragen sind.
+- Stadien und Brücken sind nicht enthalten.
+
 ## Texturen bearbeiten
 
 1. *Textur bearbeiten* im Gebäude-Editor, in der Bibliothek oder in der 3D-Vorschau. Aus der 3D-Vorschau öffnet sich die Textur genau an der angeklickten Stelle.
