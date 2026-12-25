@@ -77,6 +77,8 @@ class AppState:
         self.orthos = ortho_api.Orthos(self.cache_dir)
         self.scan: dict[str, dict] = {}               # Vorschläge der letzten Untersuchung (landmarks_api)
         self.landmark_choices: dict[str, dict] = {}   # zuletzt gefundene OSM-Gebäude (landmarks_api)
+        self.unsaved = False                 # die Seite meldet Ungespeichertes: Fenster nicht ohne Rückfrage schließen
+        self.moved = False                   # läuft auf einem Ausweichport
         self.task = None                     # laufender Import oder Rückbau (changes_api.Task)
         self.auto = None                     # laufende Erzeugung aus Fotos (auto_api.Job)
         if broken_file:
@@ -635,9 +637,67 @@ def api_update_check(st: AppState, body: dict) -> dict:
     return update.check()
 
 
+# ------------------------------------------------------------------ Neu starten, Beenden, Update
+
+def busy_reason(st: AppState) -> str | None:
+    """Was ein Beenden gerade abbrechen würde, sonst None."""
+    if st.orthos.job is not None and not st.orthos.job.finished:
+        return "Orthos werden gerade erzeugt."
+    if st.task is not None and not st.task.finished:
+        return f"{st.task.step} läuft."
+    if st.auto is not None and not st.auto.done:
+        return "Ein Gebäude wird gerade aus Fotos erzeugt."
+    return None
+
+
+def _refusal(st: AppState, body: dict) -> dict | None:
+    reason = None if body.get("force") else busy_reason(st)
+    return {"busy": reason} if reason else None
+
+
+def _leave(st: AppState) -> None:
+    """Aufträge anhalten, die Antwort ausliefern, dann beenden. Ein angehaltener Ortho-Auftrag vermerkt
+    dabei seine fertigen Texturen, deshalb wird auf sein Ende gewartet (höchstens 20 Sekunden)."""
+    def run() -> None:
+        for job in (st.orthos.job, st.auto):
+            if job is not None:
+                job.stop.set()
+        end = time.monotonic() + 20
+        while busy_reason(st) and time.monotonic() < end:
+            time.sleep(.1)
+        st.quit_event.set()
+
+    threading.Timer(.5, run).start()
+
+
+def api_busy(st: AppState, body: dict) -> dict:
+    """Für die Rückfrage vor Neustart, Beenden und Update. keeps: Fertiges bleibt beim Abbruch erhalten."""
+    job = st.orthos.job
+    return {"busy": busy_reason(st), "keeps": job is not None and not job.finished}
+
+
+def api_unsaved(st: AppState, body: dict) -> dict:
+    st.unsaved = bool(body.get("dirty"))
+    return {}
+
+
+def api_restart(st: AppState, body: dict) -> dict:
+    from . import update
+    if refused := _refusal(st, body):
+        return refused
+    try:
+        update._spawn(instance.restart_command(), instance.restart_folder())
+    except OSError as ex:
+        raise ValueError(f"Neustart nicht möglich: {ex}. Bitte den Airportbuilder beenden und neu öffnen.") from ex
+    _leave(st)
+    return {"restart": True}
+
+
 def api_update_install(st: AppState, body: dict) -> dict:
     """Neue Version laden, einspielen und neu starten."""
     from . import update
+    if refused := _refusal(st, body):
+        return refused
     st.log_lines.clear()
     last = [-1]
 
@@ -648,8 +708,7 @@ def api_update_install(st: AppState, body: dict) -> dict:
             st.log(f"  {pct} % von {size / 1e6:.0f} MB")
 
     res = update.install(progress, st.log)
-    # Antwort noch ausliefern, dann beenden: das neue Programm wartet darauf
-    threading.Timer(1.0, st.quit_event.set).start()
+    _leave(st)                                  # das neue Programm wartet darauf
     return res
 
 
@@ -672,8 +731,10 @@ def api_tools_download(st: AppState, body: dict) -> dict:
 
 
 def api_quit(st: AppState, body: dict) -> dict:
-    """Programm beenden (nur im Browser-Modus nötig; das eigene Fenster schließt man einfach)."""
-    st.quit_event.set()
+    """Programm beenden: Knopf im Browser, Rückfrage beim Schließen des eigenen Fensters."""
+    if refused := _refusal(st, body):
+        return refused
+    _leave(st)
     return {"quit": True}
 
 
@@ -691,6 +752,7 @@ POST_ROUTES = {
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
+    "/api/restart": api_restart, "/api/busy": api_busy, "/api/unsaved": api_unsaved,
     "/api/tools_check": api_tools_check, "/api/tools_download": api_tools_download,
     "/api/providers": api_providers,
     "/api/update_check": api_update_check, "/api/update_install": api_update_install, "/api/open_url": api_open_url,

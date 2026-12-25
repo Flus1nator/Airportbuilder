@@ -214,6 +214,12 @@ def wait_for_exit(pid: int, timeout: float = 60) -> bool:
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         try:
+            # beendet, aber vom Elternprozess noch nicht abgeholt: für uns ist es weg
+            if Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z":
+                return True
+        except (OSError, IndexError):
+            pass
+        try:
             os.kill(pid, 0)
         except ProcessLookupError:
             return True

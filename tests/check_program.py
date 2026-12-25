@@ -10,6 +10,7 @@ import io
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,40 @@ def main() -> None:
             keys += [json.loads(f.read_text(encoding="utf-8"))["token"] for f in tmp.glob("*/**/Airportbuilder/session.json")]
         assert len(keys) == 2 and keys[0] == keys[1], "Adresse hat sich geändert"
         print(f"Adresse: zweimal Port {instance.PORT} mit demselben Schlüssel")
+
+        # „Neu starten“, dreimal mit offener Verbindung: gleiche Adresse, neues Programm, das alte ist beendet
+        def ping() -> str | None:
+            return (instance.running(instance.PORT) or {}).get("boot")
+
+        def post(path: str) -> dict:
+            token = next(json.loads(f.read_text(encoding="utf-8"))["token"] for f in tmp.glob("*/**/Airportbuilder/session.json"))
+            req = urllib.request.Request(f"http://127.0.0.1:{instance.PORT}{path}", data=b'{"force": true}', headers={"X-Token": token}, method="POST")
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as r:
+                return json.loads(r.read())
+
+        def until(check, what: str):
+            end = time.monotonic() + 90
+            while not (found := check()):
+                assert time.monotonic() < end, what
+                time.sleep(.2)
+            return found
+
+        p = subprocess.Popen([str(app / exe.name)], env={**env, **quiet})
+        try:
+            boots = [until(ping, "Programm antwortet nicht")]
+            for n in range(3):
+                page = socket.create_connection(("127.0.0.1", instance.PORT))
+                page.sendall(f"GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1:{instance.PORT}\r\n\r\n".encode())
+                assert post("/api/restart") == {"restart": True}
+                boots.append(until(lambda: (b := ping()) not in (None, *boots) and b, f"Neustart {n + 1} kam nicht zurück"))
+                page.close()
+                if n == 0:                                  # weitere Prozesse kennen wir nicht: Sie haben den Port freigegeben
+                    assert p.wait(60) == 0, "Das alte Programm läuft noch"
+            post("/api/quit")
+            until(lambda: instance.free(instance.PORT), "Programm beendet sich nicht")
+        finally:
+            p.poll() is None and p.kill()
+        print(f"Neustart: dreimal auf Port {instance.PORT}")
 
         if "--window" in sys.argv:
             app = tmp / "programm 2"
