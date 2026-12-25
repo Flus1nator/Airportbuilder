@@ -246,15 +246,20 @@ def api_open(st: AppState, body: dict) -> dict:
 
     project = None if body.get("reload_buildings") else load_project(icao, on_broken=broken)
     if project is None:
+        failed: list[bool] = []
         blds, sources = collect_buildings(
             ap, st.cache_dir, float(st.settings.get("margin_m", 400)),
             bool(st.settings.get("only_inside_aerodrome", True)), bool(st.settings.get("use_nrw", True)),
-            log=st.log)
+            log=st.log, failed=failed)
         old = load_project(icao, on_broken=broken)
-        project = Project(icao=icao, buildings=blds, sources=sources,
-                          layout_edits=old.layout_edits if old else {"runways": {}, "points": [], "added": []},
-                          base=old.base if old else {})
-        save_project(project)
+        if failed and old and old.buildings:
+            project = old                       # das gescheiterte „Neu laden“ ersetzt nichts
+        else:
+            project = Project(icao=icao, buildings=blds, sources=sources,
+                              layout_edits=old.layout_edits if old else {"runways": {}, "points": [], "added": []},
+                              base=old.base if old else {})
+            if not failed:                      # sonst bliebe der Flughafen so: Das nächste Öffnen fragt neu
+                save_project(project)
     base_sources = list_sources(st.root, icao)
     known = {(s["kind"], s["pack"]) for s in base_sources}
     if (project.base.get("kind"), project.base.get("pack") or "") not in known:

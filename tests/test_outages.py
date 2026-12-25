@@ -14,6 +14,7 @@ import pytest
 
 from airportbuilder import nrw, settings, tools
 from airportbuilder.net import reason
+from airportbuilder.project import load_project
 from airportbuilder.server import start_server
 
 from .e2e.fakenet import Answer, FakeNet
@@ -162,6 +163,25 @@ def test_airport_opens_without_openstreetmap(app, monkeypatch, how, why):
     monkeypatch.setattr(app.net, "_overpass", whole)
     status, answer = app.use("lod2")
     assert status == 200 and len(answer["project"]["buildings"]) == 3
+
+
+def test_failed_openstreetmap_is_not_saved(app):
+    """Sonst bliebe der Flughafen für immer ohne Gebäude: Die gespeicherte Fassung wird nicht noch einmal geladen."""
+    app.net.fail("overpass", "timeout")
+    status, answer = app.post("/api/open", {"icao": "EDXX"})
+    assert status == 200 and answer["project"]["buildings"] == [] and load_project("EDXX") is None
+    app.net.fail("overpass", None)
+    status, answer = app.post("/api/open", {"icao": "EDXX"})
+    assert status == 200 and len(answer["project"]["buildings"]) == 3 and len(load_project("EDXX").buildings) == 3
+
+
+def test_failed_reload_keeps_the_saved_buildings(app):
+    assert len(app.post("/api/open", {"icao": "EDXX"})[1]["project"]["buildings"]) == 3
+    app.net.fail("overpass", "500")
+    for f in app.state.cache_dir.glob("overpass_*.json"):
+        f.unlink()
+    status, answer = app.post("/api/open", {"icao": "EDXX", "reload_buildings": True})
+    assert status == 200 and len(answer["project"]["buildings"]) == 3 and len(load_project("EDXX").buildings) == 3
 
 
 def test_broken_building_file_of_older_versions_is_fetched_again(tmp_path, monkeypatch):
