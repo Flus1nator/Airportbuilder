@@ -170,6 +170,11 @@ def test_archive(ui, app, tmp_path):
     titles = lambda: ui.page.locator(f"{group} summary").all_text_contents()                  # noqa: E731
     assert titles() == ["Ohne Region1 Eintrag"]
     ui.click(f"{group} summary")
+    ui.accept_next("Alter Rundflug")                        # auch im Archiv lässt sich umbenennen
+    ui.click("#ch-archive-list .ch-card .ch-name")
+    ui.idle()
+    ui.dialog()
+    assert log(app, first)["title"] == "Alter Rundflug" and ui.cards("#ch-archive-list") == ["Alter Rundflug"]
     ui.pick("#ch-archive-by", "type")
     assert titles() == ["Flugplan1 Eintrag"]
     ui.pick("#ch-archive-by", "icao")

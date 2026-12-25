@@ -165,13 +165,14 @@ def test_change_points(ui):
     ui.idle()
     assert coords(ui) == moved
 
+    popup = lambda what: ui.page.locator(f'.rt-pop [data-a="{what}"]').last      # noqa: E731  (das alte Fenster blendet noch aus)
     ui.points().nth(1).click()
-    ui.click('.rt-pop [data-a="del"]')
+    popup("del").click()
     ui.idle()
     assert coords(ui) == [start[0], start[2]]
     ui.points().nth(0).click()
-    assert ui.page.locator('.rt-pop [data-a="del"]').is_disabled(), "zwei Punkte braucht die Route"
-    ui.click('.rt-pop [data-a="ap"]')                       # „Zielflugplatz …“
+    assert popup("del").is_disabled(), "zwei Punkte braucht die Route"
+    popup("ap").click()                                     # „Zielflugplatz …“
     ui.idle()
     ui.click('.rt-pop [data-k="0"]')
     ui.idle()

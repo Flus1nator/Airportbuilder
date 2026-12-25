@@ -68,6 +68,19 @@ def test_quality_and_preview(ui, app):
     quality(ui, -1)
     assert "Mit steigender Flughöhe" in ui.text("#rt-rules-note")
 
+    ui.route_step("plan")                                   # „Flugprofil optimiert“ bei IFR
+    ui.page.locator("#rt-alt").fill("20000")
+    ui.page.locator("#rt-alt").press("Tab")
+    ui.click('#body-route-plan [data-rules="ifr"]')
+    ui.route_step("quality")
+    assert ui.page.locator('#rt-quality [data-zl="-1"]').get_attribute("aria-checked") == "true"
+    assert "um Start und Ziel" in ui.text("#rt-landmarks-text")
+    plan(ui)
+    assert total(ui) > 0 and ui.page.evaluate("RT.plan.quality") == -1
+    assert 0 < max(p[1] for p in ui.page.evaluate("RT.plan.profile")) < 20000, "nah an Start und Ziel fliegt man noch nicht auf Reiseflughöhe"
+    ui.route_step("plan")
+    ui.click('#body-route-plan [data-rules="vfr"]')
+
     quality(ui, 0)                                          # nur Landmarken: nichts zu erzeugen
     assert ui.page.evaluate("RT.plan") is None and ui.text("#rt-plan") == "Landmarken suchen"
     assert ui.page.locator("#rt-build").is_disabled() and ui.page.locator("#rt-both").is_disabled()
@@ -199,6 +212,14 @@ def test_view_in_3d(ui, app):
     ui.page.keyboard.press("Escape")
     ui.idle()
     assert not ui.page.locator("#rt-root").is_visible()
+
+    quality(ui, 16)                                         # anderer Plan: das alte Gelände wird ersetzt
+    ui.route_step("result")
+    ui.click("#rt-3d")
+    ui.page.wait_for_function(loaded, timeout=WAIT * 3000)
+    ui.idle()
+    assert ui.page.evaluate(f"{f}.meshes.size") == total(ui) and "Detailstufe 16" in ui.text("#rt-where")
+    ui.click("#rt-close")
 
 
 @pytest.mark.timeout(300)
