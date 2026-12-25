@@ -188,3 +188,90 @@ def test_only_links_are_dropped(tmp_path):
     (tmp_path / "echt" / "a.txt").write_text("x")
     changes.remove(tmp_path / "link")
     assert (tmp_path / "echt" / "a.txt").is_file() and not (tmp_path / "link").exists()
+
+
+# ------------------------------------------------------------------ Abbrüche
+
+def two_tiles(root, settings):
+    """Änderung mit zwei Kacheln, die erste ersetzt ein Paket von Ortho4XP."""
+    old = tile_pack(root / "Custom Scenery", "zOrtho4XP_+39+002", (39, 2), [16])
+    scenery_ini.register(root, [old], "ortho")
+    c = changes.new(settings, root, "Route")
+    packs = [tile_pack(c.folder / "pakete", f"zOrtho4XP_+39+00{n}", (39, n), [18]) for n in (2, 3)]
+    changes.set_group(c, "orthos", packs, replace=True)
+    return c
+
+
+class Stops(changes.Mover):
+    """Verschieben, das bei einer Kachel scheitert, als hätte X-Plane sie offen."""
+
+    def __init__(self, word):
+        super().__init__()
+        self.word = word
+
+    def move(self, src, dst):
+        if self.word in str(src):
+            raise ValueError("in Benutzung")
+        super().move(src, dst)
+
+
+def zoom(root, settings):  # noqa: F811
+    return {t["tile"]: t["zl"] for t in ortho_tiles.inventory(settings, root) if t["state"] == "aktiv"}
+
+
+def test_half_import_then_delete_restores_the_old_pack(root, settings):  # noqa: F811
+    c = two_tiles(root, settings)
+    with pytest.raises(ValueError, match="in Benutzung"):
+        changes.import_groups(c, ["orthos"], settings, root, QUIET, Stops("+39+003"))
+    with pytest.raises(ValueError, match="teilweise importiert"):
+        changes.discard(c)
+    changes.undo_groups(c, ["orthos"], "delete", settings, root, QUIET)
+    assert zoom(root, settings)["+39+002"] == {"16": 1}
+
+
+@pytest.mark.parametrize("mode", ["backup", "delete"])
+def test_undo_can_be_retried(root, settings, monkeypatch, mode):  # noqa: F811
+    c = two_tiles(root, settings)
+    changes.import_groups(c, ["orthos"], settings, root, QUIET)
+    real, fail = changes._take_out, [True]
+
+    def take_out(change, it, *a):
+        if it["name"].endswith("3") and fail.pop():
+            raise ValueError("in Benutzung")
+        real(change, it, *a)
+    fail = [False, True]
+    monkeypatch.setattr(changes, "_take_out", take_out)
+    with pytest.raises(ValueError, match="in Benutzung"):
+        changes.undo_groups(c, ["orthos"], mode, settings, root, QUIET)
+    changes.undo_groups(changes.load(c["id"]), ["orthos"], mode, settings, root, QUIET)
+    assert zoom(root, settings) == {**zoom(root, settings), "+39+002": {"16": 1}} and "+39+003" not in zoom(root, settings)
+
+
+def test_failed_restore_is_repeated(root, settings):  # noqa: F811
+    c = two_tiles(root, settings)
+    changes.import_groups(c, ["orthos"], settings, root, QUIET)
+    with pytest.raises(ValueError, match="in Benutzung"):
+        changes.undo_groups(c, ["orthos"], "backup", settings, root, QUIET, Stops("ersetzt"))
+    c = changes.load(c["id"])
+    changes.undo_groups(c, ["orthos"], "backup", settings, root, QUIET)
+    assert zoom(root, settings)["+39+002"] == {"16": 1}
+    assert all(Path(settings["backup_dir"]) in Path(i["where"]).parents for i in c["groups"]["orthos"]["items"])
+
+
+def test_disabled_pack_stays_disabled_after_undo(root, settings):  # noqa: F811
+    c = two_tiles(root, settings)
+    scenery_ini.switch(root, root / "Custom Scenery" / "zOrtho4XP_+39+002", False)
+    changes.import_groups(c, ["orthos"], settings, root, QUIET)
+    changes.undo_groups(c, ["orthos"], "delete", settings, root, QUIET)
+    assert "SCENERY_PACK_DISABLED Custom Scenery/zOrtho4XP_+39+002/" in ini(root)
+
+
+def test_foreign_overlay_links_stay(root, settings, tmp_path):  # noqa: F811
+    (tmp_path / "weg").mkdir()
+    mine = root / "Custom Scenery" / "yOrtho4XP_Overlays_Platte"
+    links.make(tmp_path / "weg", mine)
+    (tmp_path / "weg").rmdir()                                  # Laufwerk nicht angeschlossen
+    far = tile_pack(Path(settings["backup_dir"]), "zOrtho4XP_+39+002", (39, 2), [17])
+    ortho_tiles.link(settings, root, str(far))
+    ortho_tiles.switch(settings, root, str(root / "Custom Scenery" / far.name), False)
+    assert links.is_link(mine)

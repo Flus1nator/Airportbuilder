@@ -125,6 +125,10 @@ def _overlay_packs(root: Path) -> list[Path]:
     return [p for p, on in _lines(root) if on and "overlay" in p.name.lower()]
 
 
+def own_overlay(p: Path) -> bool:
+    return p.name.startswith(OVERLAY_PACK)
+
+
 def sync_overlays(root: Path, tiles: set[str]) -> list[str]:
     """Eigene Overlays der Kacheln an- oder abschalten: Ohne Orthos stünden Straßen und Wälder doppelt."""
     active = {t for p, on in _lines(root) if on for t in content(p)}
@@ -133,7 +137,7 @@ def sync_overlays(root: Path, tiles: set[str]) -> list[str]:
         rel = tile_relpath(parse_tile(name))
         for p in _overlay_packs(root):
             on, off = p / rel, (p / rel).with_name(rel.name + OFF)
-            if not p.name.startswith(OVERLAY_PACK):
+            if not own_overlay(p):
                 if name not in active and on.is_file():
                     notes.append(f"{name}: „{p.name}“ legt weiter Straßen und Wälder über die Kachel, sie stehen dort jetzt doppelt. "
                                  "Dieses Paket stammt nicht vom Airportbuilder und bleibt unverändert.")
@@ -211,7 +215,7 @@ def unlink(settings: dict, root: Path, folder: str) -> list[str]:
     links.drop(p)
     notes = sync_overlays(root, {t["tile"] for t in hit})
     for o in _overlay_packs(root):              # verknüpfte Overlays, die zu keiner aktiven Kachel mehr gehören
-        if links.is_link(o) and not any((o / "Earth nav data").glob("*/*.dsf")):
+        if links.is_link(o) and own_overlay(o) and links.target(o).is_dir() and not any((o / "Earth nav data").glob("*/*.dsf")):
             scenery_ini.unregister(root, [o])
             links.drop(o)
     return notes

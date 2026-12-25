@@ -200,10 +200,17 @@ def set_file(change: Change, group: str, f: Path, target: Path) -> None:
     change.save()
 
 
+def partial(change: Change) -> bool:
+    """Ein Import brach ab und hat schon etwas in X-Plane ersetzt."""
+    return any(i.get("replaced") or i.get("relink") for g in change["groups"].values() for i in g["items"])
+
+
 def discard(change: Change) -> None:
     """Eine nie importierte Änderung samt Arbeitsordner entfernen."""
     if any(g["state"] not in (READY, OPEN) for g in change["groups"].values()):
         raise ValueError("Diese Änderung ist schon in X-Plane oder im Backup.")
+    if partial(change):
+        raise ValueError("Diese Änderung wurde nur teilweise importiert. Bitte zuerst rückgängig machen.")
     if change.get("folder") and change.folder.name.endswith(change["id"]):
         remove(change.folder, quiet=True)
     change.path.unlink(missing_ok=True)
@@ -368,11 +375,21 @@ def _target(item: dict, group: str, settings: dict, root: Path) -> Path:
     return base / item["name"]
 
 
-def drop_links(root: Path, folder: Path) -> None:
+def drop_links(root: Path, folder: Path) -> list[Path]:
     """Verknüpfungen auf einen Ordner entfernen, bevor er selbst umzieht oder gelöscht wird."""
-    for link in links.to(root, folder):
-        scenery_ini.unregister(root, [link])
+    found = links.to(root, folder)
+    for link in found:
         links.drop(link)
+    return found
+
+
+def _finish_links(root: Path, folder: Path, dropped: list[Path], moved: bool) -> None:
+    """Nach dem Umzug die Einträge austragen; ist er gescheitert, die Verknüpfungen wieder anlegen."""
+    for link in dropped:
+        if not moved and not os.path.lexists(link):
+            links.make(folder, link)
+        elif moved and not os.path.lexists(link):
+            scenery_ini.unregister(root, [link])
 
 
 def _later(change: Change, targets: set[str]) -> str | None:
@@ -412,15 +429,18 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
                 notes += _merge_in(change, it)
             elif it["kind"] == "shared":                    # die eigene Fassung bleibt, das gemeinsame Paket wird neu geschrieben
                 src = _check_ours(it, change)
-                if g["state"] == SAVED:
-                    mover.move(src, change.folder / "pakete" / it["name"])
-                    it["where"] = str(change.folder / "pakete" / it["name"])
+                home = landmark_pack.home(settings, root, change) / it["name"]
+                if g["state"] == SAVED and src != home:
+                    mover.move(src, home)
+                    it["where"] = str(home)
                     change.save()
                 landmark_pack.rebuild(settings, root, change, True, log)
                 it["target"] = str(landmark_pack.folder(root))
             else:
                 src, dst = _check_ours(it, change), _target(it, key, settings, root)
-                drop_links(root, src)
+                dropped = [d for d in drop_links(root, src) if d != dst]
+                if it.get("replace") and os.path.lexists(dst):
+                    it["was_off"] = scenery_ini.disabled(root, dst)
                 if links.is_link(dst) and it.get("replace"):    # Verknüpfung ins Backup: nur sie weicht, nicht der Ordner dahinter
                     it["relink"] = str(links.target(dst))
                     links.drop(dst)
@@ -434,14 +454,17 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
                 try:
                     mover.move(src, dst)
                 except BaseException:
+                    _finish_links(root, src, dropped, False)
                     if it.get("replaced"):
-                        mover.move(Path(it.pop("replaced")), dst)
+                        mover.move(Path(it["replaced"]), dst)
+                        del it["replaced"]
                         change.save()
                     if it.get("relink"):
                         links.make(Path(it.pop("relink")), dst)
                         change.save()
                     raise
                 it["where"], it["target"] = str(dst), str(dst)
+                _finish_links(root, src, dropped, True)
             it["done"] = True
             change.save()
             log(f"Importiert: {it['name']}")
@@ -524,6 +547,71 @@ def _merge_out(it: dict, log: Log) -> None:
 
 # ------------------------------------------------------------------ Rückgängig machen, sichern, löschen
 
+def _take_out(change: Change, it: dict, g: dict, mode: str, dest: Path | None, root: Path, log: Log, mover: Mover) -> None:
+    """Das Eigene eines Eintrags sichern oder löschen."""
+    p = Path(it["where"])
+    if it["kind"] == "merge":
+        if g["state"] == ACTIVE and it.get("done"):
+            _merge_out(it, log)
+        if mode == "backup":
+            mover.move(p, dest / it["name"])
+            it["where"] = str(dest / it["name"])
+        elif p.exists():
+            remove(p)
+        return
+    if not p.exists():
+        log(f"{it['name']} ist nicht mehr da, der Eintrag wird bereinigt.")
+        return
+    _check_ours(it, change)
+    dropped = drop_links(root, p) if g["state"] == SAVED else []
+    try:
+        if mode == "backup":
+            mover.move(p, dest / it["name"])
+            it["where"] = str(dest / it["name"])
+            log(f"Ins Backup verschoben: {it['name']}")
+            return
+        trash = p.with_name(p.name + ".wird_geloescht")
+        try:
+            os.rename(p, trash)                             # scheitert, solange X-Plane Dateien offen hat
+        except PermissionError as ex:
+            raise ValueError(f"„{p.name}“ ist in Benutzung. Bitte X-Plane beenden und noch einmal versuchen.") from ex
+    except BaseException:
+        _finish_links(root, p, dropped, False)
+        raise
+    _finish_links(root, p, dropped, True)
+    remove(trash)
+    mover.progress(it.get("size", 0))
+    log(f"Gelöscht: {it['name']}")
+
+
+def _put_back(change: Change, it: dict, key: str, root: Path, log: Log, mover: Mover) -> None:
+    """Was der Import ersetzt hatte, kommt zurück. Das Protokoll vergisst es erst, wenn es wieder an seinem Platz ist."""
+    old, relink, off = it.get("replaced"), it.get("relink"), it.get("was_off", False)
+    if it["kind"] == "merge":
+        if old:
+            remove(Path(old), quiet=True)
+            del it["replaced"]
+        return
+    dst = Path(it["target"]) if it.get("target") else None
+    back = []
+    if old and Path(old).exists():
+        mover.move(Path(old), dst)
+        log(f"Vorherige Fassung wiederhergestellt: {it['name']}")
+        back.append(dst)
+    if relink and not os.path.lexists(dst):
+        if Path(relink).is_dir():
+            links.make(Path(relink), dst)
+            back.append(dst)
+        else:
+            log(f"Die frühere Verknüpfung auf „{relink}“ ließ sich nicht wiederherstellen: Der Ordner ist nicht erreichbar.")
+    for k in ("replaced", "relink", "was_off"):
+        it.pop(k, None)
+    if back:
+        scenery_ini.register(root, back, PLACE[key])
+        if off:
+            scenery_ini.switch(root, dst, False)
+
+
 def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, root: Path, log: Log = print,
                 mover: Mover | None = None) -> None:
     """mode: "backup" (in den Backup-Ordner verschieben) oder "delete" (endgültig löschen)."""
@@ -554,50 +642,15 @@ def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, ro
         if active and any(i["kind"] == "shared" for i in g["items"]):
             landmark_pack.rebuild(settings, root, change, False, log)
         for it in g["items"]:
-            p = Path(it["where"])
-            if g["state"] == SAVED and it["kind"] == "pack":
-                drop_links(root, p)
-            if it["kind"] == "merge":
-                if active and it.get("done"):
-                    _merge_out(it, log)
-                if mode == "backup":
-                    mover.move(p, dest / it["name"])
-                    it["where"] = str(dest / it["name"])
-                elif p.exists():
-                    remove(p)
-            elif not p.exists():
-                log(f"{it['name']} ist nicht mehr da, der Eintrag wird bereinigt.")
-            else:
-                _check_ours(it, change)
-                if mode == "backup":
-                    mover.move(p, dest / it["name"])
-                    it["where"] = str(dest / it["name"])
-                    log(f"Ins Backup verschoben: {it['name']}")
-                else:
-                    try:
-                        trash = p.with_name(p.name + ".wird_geloescht")
-                        os.rename(p, trash)                 # scheitert, solange X-Plane Dateien offen hat
-                    except PermissionError as ex:
-                        raise ValueError(f"„{p.name}“ ist in Benutzung. Bitte X-Plane beenden und noch einmal versuchen.") from ex
-                    remove(trash)
-                    mover.progress(it.get("size", 0))
-                    log(f"Gelöscht: {it['name']}")
-            old = it.pop("replaced", None)
-            if old and active and it["kind"] == "pack" and Path(old).exists():
-                os.makedirs(Path(it["target"]).parent, exist_ok=True)
-                mover.move(Path(old), Path(it["target"]))
-                log(f"Vorherige Fassung wiederhergestellt: {it['name']}")
-            elif old and it["kind"] == "merge":
-                remove(Path(old), quiet=True)
-            relink = it.pop("relink", None)
-            if relink and active and Path(relink).is_dir() and not os.path.lexists(it["target"]):
-                links.make(Path(relink), Path(it["target"]))
-                scenery_ini.register(root, [Path(it["target"])], PLACE[key])
-                packs = [x for x in packs if os.path.normcase(str(x)) != os.path.normcase(it["target"])]
+            if not it.get("away"):                          # nach einem Abbruch nicht noch einmal
+                _take_out(change, it, g, mode, dest, root, log, mover)
+                it["away"] = True
+                change.save()
+            _put_back(change, it, key, root, log, mover)
             it["done"] = False
             change.save()
         if active and key in PLACE:
-            gone = [p for p in packs if not p.exists()]
+            gone = [p for p in packs if not os.path.lexists(p)]
             if gone and scenery_ini.unregister(root, gone):
                 log("Aus der scenery_packs.ini ausgetragen")
         if active:
@@ -605,6 +658,8 @@ def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, ro
                 for d in it.pop("disabled", []):
                     if Path(d).is_dir() and scenery_ini.switch(root, Path(d), True):
                         log(f"Wieder eingeschaltet: {Path(d).name}")
+        for it in g["items"]:
+            it.pop("away", None)
         g["state"] = SAVED if mode == "backup" else GONE
         change.get("imported", {}).pop(key, None)
         change.event(f"{LABELS[key]} " + ("ins Backup verschoben" if mode == "backup" else "endgültig gelöscht"))

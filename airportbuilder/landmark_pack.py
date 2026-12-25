@@ -22,6 +22,22 @@ def folder(root: Path) -> Path:
     return Path(root) / "Custom Scenery" / landmarks.PACK
 
 
+def home(settings: dict, root: Path, change: "Change") -> Path:
+    """Ordner für die eigene Fassung einer Änderung; Pakete aus 0.10 haben keinen Arbeitsordner."""
+    from . import changes
+    return (Path(change["folder"]) if change.get("folder") else changes.work_dir(settings, root) / "Landmarken_alt") / "pakete"
+
+
+def _free(folder: Path) -> None:
+    """Früh merken, dass X-Plane noch Dateien offen hat: Umbenennen und gleich zurück."""
+    probe = folder.with_name(folder.name + ".probe")
+    try:
+        folder.rename(probe)
+    except PermissionError as ex:
+        raise ValueError(f"„{folder.name}“ ist in Benutzung. Bitte X-Plane beenden und noch einmal versuchen.") from ex
+    probe.rename(folder)
+
+
 def entries_of(change: "Change") -> list[dict] | None:
     """Landmarken dieser Änderung, None wenn sich Pakete älterer Versionen nicht mehr nachbauen lassen."""
     known = {e["id"]: e for e in landmarks.entries()} | {e["id"]: e for e in change.get("landmarks") or []}
@@ -36,7 +52,7 @@ def entries_of(change: "Change") -> list[dict] | None:
 
 def _active(root: Path) -> list["Change"]:
     from . import changes
-    own = [c for c in changes.all_changes() if c.get("root") == str(root)
+    own = [c for c in changes.all_changes() if c.get("root") and Path(c["root"]) == Path(root)
            and c["groups"].get("landmarks", {}).get("state") == changes.ACTIVE]
     return sorted(own, key=lambda c: c.get("imported", {}).get("landmarks", 0))
 
@@ -66,6 +82,16 @@ def rebuild(settings: dict, root: Path, change: "Change", on: bool, log: Log = p
     if on:
         items.update({e["id"]: e for e in entries_of(change) or []})
     out = folder(root)
+    if out.exists():
+        if not (out / landmarks.MARKER).is_file():
+            raise ValueError(f"„{out}“ stammt nicht vom Airportbuilder und bleibt unverändert.")
+        # steht dort etwas ohne Protokoll (Einstellungen neu angelegt), darf es nicht verschwinden
+        mine = set(items) | {e["id"] for e in entries_of(change) or []}
+        known = {e["id"]: e for e in landmarks.entries()}
+        lost = [i for i in landmarks.pack_ids(out) if i not in mine]
+        if any(i not in known for i in lost):
+            raise ValueError(f"In „{out.name}“ stehen Landmarken, zu denen es kein Protokoll mehr gibt. Bitte den Ordner zuerst selbst sichern oder entfernen.")
+        items.update({i: known[i] for i in lost})
     work = changes.work_dir(settings, root)
     new = work / "_landmarken_neu" / landmarks.PACK
     try:
@@ -74,19 +100,26 @@ def rebuild(settings: dict, root: Path, change: "Change", on: bool, log: Log = p
             landmarks.build_pack(root, list(items.values()), new, Path(settings["dsftool"]) if settings.get("dsftool") else None, log)
             (new / changes.MARK).write_text(json.dumps({"change": "gemeinsam", "title": "Landmarken", "group": "landmarks",
                                                         "version": __version__}), encoding="utf-8")
+        for p in {out, *(Path(i["where"]) for c in old for i in c["groups"]["landmarks"]["items"])}:
+            if p.is_dir():
+                _free(p)
         for c in old:
             _own_copy(settings, root, c, log)
         if out.exists():
-            if not (out / landmarks.MARKER).is_file():
-                raise ValueError(f"„{out}“ stammt nicht vom Airportbuilder und bleibt unverändert.")
             trash = out.with_name(out.name + ".wird_geloescht")
-            try:
-                out.rename(trash)
-            except PermissionError as ex:
-                raise ValueError(f"„{out.name}“ ist in Benutzung. Bitte X-Plane beenden und noch einmal versuchen.") from ex
+            out.rename(trash)
+        else:
+            trash = None
+        try:
+            if items:
+                changes.Mover().move(new, out)
+        except BaseException:
+            if trash:
+                trash.rename(out)
+            raise
+        if trash:
             changes.remove(trash)
         if items:
-            changes.Mover().move(new, out)
             scenery_ini.register(root, [out], "top")
         else:
             scenery_ini.unregister(root, [out])
@@ -98,7 +131,7 @@ def _own_copy(settings: dict, root: Path, c: "Change", log: Log) -> None:
     """Paket einer älteren Version aus Custom Scenery nehmen und als eigene Fassung der Änderung aufheben."""
     from . import changes
     g = c["groups"]["landmarks"]
-    keep = (Path(c["folder"]) if c.get("folder") else changes.work_dir(settings, root) / "Landmarken_alt") / "pakete"
+    keep = home(settings, root, c)
     c["landmarks"] = entries_of(c)
     for n, it in enumerate(g["items"]):
         src = Path(it["where"])

@@ -527,7 +527,7 @@ def api_build(st: AppState, body: dict) -> dict:
         changes.discard(change)
         raise
     for old in changes.all_changes():       # überholte, nie importierte Fassungen desselben Airports
-        if old["id"] != change["id"] and old.get("icao") == project.icao \
+        if old["id"] != change["id"] and old.get("icao") == project.icao and not changes.partial(old) \
                 and all(g["state"] == changes.READY for g in old["groups"].values()):
             changes.discard(old)
     return {"change": changes_api.view(change), "compiled": res.compiled, "warnings": res.warnings,

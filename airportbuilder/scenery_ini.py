@@ -102,6 +102,11 @@ def switch(root: Path, pack: Path, on: bool) -> bool:
     return True
 
 
+def disabled(root: Path, pack: Path) -> bool:
+    off = {x.replace("SCENERY_PACK ", "SCENERY_PACK_DISABLED ", 1) for x in (entry(root, pack), f"SCENERY_PACK {pack}/")}
+    return any(x.strip() in off for x in read(root))
+
+
 def unregister(root: Path, packs: list[Path]) -> bool:
     lines = read(root)
     gone = {w for p in packs for w in (entry(root, p), f"SCENERY_PACK {p}/")}
