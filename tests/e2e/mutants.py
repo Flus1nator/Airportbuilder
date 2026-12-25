@@ -1,0 +1,73 @@
+"""Finden die Tests Fehler? Baut in einer Kopie nacheinander absichtliche Fehler ein: `python -m tests.e2e.mutants [Filter]`.
+
+Jeder muss den genannten Test rot machen. Bleibt einer unbemerkt, wird der Test verbessert, nicht die Liste gekürzt.
+Meldet Robin einen Fehler, kommt er hier dazu."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+# (Was kaputtgeht, Datei in airportbuilder/, alter Text, neuer Text, Test)
+MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("F1 Status „fehlt“ ohne Beschriftung", "web/landmarks.js", ', fehlt: ["ch-back", "fehlt"] }', " }",
+     "tests/e2e/test_region_flow.py::test_every_state_has_a_label"),
+    ("F2 Fehler der Seite bleiben stumm", "web/app.js", 'window.addEventListener("error", (e) => showUiError(e.error, e.message));', "",
+     "tests/e2e/test_region_flow.py::test_errors_in_the_page_are_shown"),
+    ("F4 beschädigte Einstellungen ohne Hinweis", "server.py", "        if broken_file:\n", "        if False:\n",
+     "tests/test_settings_api.py::test_broken_settings_are_reported"),
+    ("F6 Schleuse als Ring ohne Länge", "landmark_sites.py", "chambers = lines + [_ring_axis(s) for s in chambers", "chambers = lines + [s for s in chambers",
+     "tests/test_landmark_sites.py"),
+    ("F7 falscher X-Plane-Ordner wird übernommen", "server.py", "and not is_xplane_root(root):", "and False:",
+     "tests/test_settings_api.py::test_wrong_folder_keeps_the_valid_one"),
+    ("W4 Port wechselt bei jedem Start", "instance.py", "    return range(first, min(first + TRIES, 65536))",
+     "    return range(first + secrets.randbelow(5), first + TRIES)", "tests/test_instance.py::test_same_address_on_every_start"),
+    ("W4 Schlüssel wechselt bei jedem Start", "instance.py", '        _save({**data, "token": key})\n', "",
+     "tests/test_instance.py::test_same_address_on_every_start"),
+    ("Fremde Seite kommt an den Schlüssel", "server.py", "            if not self._local():\n", "            if False:\n",
+     "tests/test_instance.py::test_permanent_key_does_not_leak"),
+    ("Windows weist gleichzeitige Verbindungen ab", "server.py", "request_queue_size = 128", "request_queue_size = 5",
+     "tests/test_instance.py::test_page_may_open_many_connections_at_once"),
+]
+
+
+def stale() -> list[str]:
+    """Einträge, deren Textstelle es so nicht mehr genau einmal gibt."""
+    return [name for name, file, old, _, _ in MUTANTS if (ROOT / "airportbuilder" / file).read_text(encoding="utf-8").count(old) != 1]
+
+
+def survives(mutant: tuple[str, str, str, str, str]) -> str | None:
+    """None, wenn der Test den Fehler findet, sonst was stattdessen geschah."""
+    name, file, old, new, test = mutant
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+        copy = Path(d) / "kopie"
+        shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "build", "dist", "__pycache__", ".pytest_cache"))
+        f = copy / "airportbuilder" / file
+        f.write_text(f.read_text(encoding="utf-8").replace(old, new), encoding="utf-8", newline="\n")
+        env = {k: v for k, v in os.environ.items() if k not in ("AB_LEDGER_DIR", "PYTHONPATH")}
+        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", test], cwd=copy, env=env,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode == 1 and " failed" in r.stdout:         # 1: Tests liefen und einer war rot; 2 bis 5: gar nicht erst gelaufen
+        return None
+    return f"{name}: {test} endete mit Code {r.returncode}\n" + "\n".join(r.stdout.splitlines()[-5:])
+
+
+def main(only: str = "") -> int:
+    gone = stale()
+    if gone:
+        print("Textstelle nicht mehr eindeutig:", *gone, sep="\n  ")
+        return 1
+    todo = [m for m in MUTANTS if only in m[0]]
+    with ThreadPoolExecutor(3) as pool:
+        bad = [x for x in pool.map(survives, todo) if x]
+    print("\n".join(bad) if bad else f"Alle {len(todo)} absichtlichen Fehler gefunden.")
+    return 1 if bad or not todo else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:2]))
