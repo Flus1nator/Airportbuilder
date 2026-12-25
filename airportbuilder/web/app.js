@@ -19,10 +19,16 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// Zahl für die Anzeige: deutsches Komma, höchstens eine Nachkommastelle
+const num1 = (v) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 });
+// fetch scheitert nur, wenn der Server nicht antwortet (beendet oder abgestürzt)
+async function serverFetch(path, opt) {
+  try { return await fetch(path, opt); } catch (_) { throw new Error("Der Airportbuilder läuft nicht mehr. Bitte neu starten."); }
+}
 async function api(path, body) {
   const opt = body === undefined ? { headers: { "X-Token": TOKEN } }
     : { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) };
-  const r = await fetch(path, opt);
+  const r = await serverFetch(path, opt);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data;
@@ -338,7 +344,7 @@ function drawImports() {
       const ed = impEdit(e, `o:${k}`);
       const sel = S.impSel && S.impSel.eid === e.id && S.impSel.kind === "o" && S.impSel.k === k;
       const poly = L.polygon(ringToLatLngs(movedRing(o, ed)), impObjStyle(o, ed, sel))
-        .bindTooltip(`${esc(o.name)} · ${o.height_m} m (importiert${ed.state ? ", " + IMP_STATE[ed.state] : ""})`, { sticky: true });
+        .bindTooltip(`${esc(o.name)} · ${num1(o.height_m)} m (importiert${ed.state ? ", " + IMP_STATE[ed.state] : ""})`, { sticky: true });
       poly.on("click", (ev) => { L.DomEvent.stopPropagation(ev); selectImport(e.id, "o", k); });
       poly.on("pm:dragend", () => {
         const o2 = d.objects[k], ed2 = impEdit(e, `o:${k}`, true);
@@ -403,7 +409,7 @@ function renderImports() {
           return `<li data-obj="${k}" class="${ed.state === "excluded" ? "excluded" : ""}">
             <span class="grow">${esc(o.name)}</span>
             ${ed.state ? `<span class="pill ${ed.state}">${IMP_STATE[ed.state]}</span>` : ""}
-            <span class="muted small">${o.height_m} m</span></li>`;
+            <span class="muted small">${num1(o.height_m)} m</span></li>`;
         }).join("")}</ul></details>
       <details ${types.length ? "open" : ""}><summary>MSFS-Bibliotheksobjekte: ${types.length} Typen, ${mapped} von ${libTotal} zugeordnet</summary>
         ${d.old_format ? `<div class="muted small">Dieser Import stammt aus Version 0.3. Bitte neu importieren, um Bibliotheksobjekte zuzuordnen.</div>` : ""}
@@ -534,7 +540,7 @@ function showImportEditor() {
   if (c.kind === "o") {
     const o = c.item;
     $("#io-title").textContent = o.name;
-    $("#io-info").textContent = `Importiertes Modell aus „${c.e.title}“ · Höhe ${o.height_m} m`
+    $("#io-info").textContent = `Importiertes Modell aus „${c.e.title}“ · Höhe ${num1(o.height_m)} m`
       + (o.building ? " · gilt als Gebäude" : "");
     $("#io-map").textContent = st === "replaced" ? "Wird durch ein Airportbuilder-Gebäude ersetzt (unter „Gebäude“ anpassbar)."
       : st === "excluded" ? "Wird nicht gebaut." : "Wird als umgewandeltes Modell gebaut.";
@@ -637,7 +643,7 @@ function addBuildingLayer(b) {
   const poly = L.polygon(ringToLatLngs(b.ring), bStyle(b, false));
   poly.buildingId = b.id;
   poly.on("click", (e) => { L.DomEvent.stopPropagation(e); selectBuilding(b.id); });
-  poly.bindTooltip(() => `${esc(b.name || typeLabel(b))} · ${b.height_m} m`, { sticky: true });
+  poly.bindTooltip(() => `${esc(b.name || typeLabel(b))} · ${num1(b.height_m)} m`, { sticky: true });
   poly.on("pm:edit pm:dragend", () => {
     b.ring = latLngsToRing(poly.getLatLngs());
     setDirty();
@@ -749,7 +755,7 @@ function renderBuildingList() {
   ul.innerHTML = items.map((b) => `<li data-id="${esc(b.id)}" class="${b.excluded ? "excluded" : ""} ${b.id === S.selected ? "selected" : ""}">
       <span class="sw" style="background:${COLORS[b.category] || COLORS.generic}"></span>
       <span class="grow">${esc(b.name || typeLabel(b))}</span>${window.AB_drafts?.item(b)?.draft ? '<span class="pill noted">gemerkt</span>' : ""}
-      <span class="muted small">${b.height_m} m</span></li>`).join("");
+      <span class="muted small">${num1(b.height_m)} m</span></li>`).join("");
   const n = S.project.buildings.length, own = S.project.buildings.filter((b) => b.source === "manual").length;
   $("#b-count").textContent = `${n} Gebäude`;
   stepInfo("buildings", `${n} Gebäude${own ? `, ${own} selbst gezeichnet` : ""}`, n > 0);
@@ -1340,7 +1346,7 @@ $("#btn-settings").addEventListener("click", async () => {
     work_dir: $("#set-work").value.trim(), backup_dir: $("#set-backup").value.trim(), backup_on: $("#set-backup-on").checked,
     ortho_sources: Object.fromEntries($$("#set-sources input, #set-extern input").map((x) => [x.dataset.source, x.checked])), ortho_source: $("#set-source").value,
     photo_sources: { commons: $("#set-photo-commons").checked, openverse: $("#set-photo-openverse").checked },
-  }); } catch (e) { $("#set-status").textContent = "✗ " + e.message; return; }
+  }); } catch (e) { $("#set-status").textContent = "✗ " + e.message; alert(e.message); return; }
   const moved = S.settings.xplane_root !== d.settings.xplane_root;
   S.settings = d.settings; S.orthoSources = d.ortho_sources; fillSources(); settingsInfo();
   if (moved) { checkTools(); loadAirports(); }
@@ -1426,6 +1432,9 @@ $("#update-install").addEventListener("click", async () => {
   setupCharts(); loadLibrary();
   if (st.settings.xplane_root) loadAirports();
   if (st.update_result) logLine("Update: " + st.update_result);
+  // Meldungen vom Programmstart (z. B. beschädigte Einstellungen) zeigen
+  await pollLog();
+  if ($("#log").textContent.includes("beschädigt")) $("#log").classList.remove("hidden");
   checkTools();
   if (st.settings.check_updates ?? true) { checkUpdate(false); setProviders({ auto: true }); }
   if (st.settings.last_icao) $("#icao").value = st.settings.last_icao;

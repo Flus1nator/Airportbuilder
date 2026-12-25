@@ -75,7 +75,7 @@ $("#lm-scan").addEventListener("click", () => lmScan({ bbox: frameBox().bbox, ca
 
 // ------------------------------------------------------------------ 2. Funde auswählen
 function lmFacts(it) {
-  if (it.cat === "lock") return `${it.chambers > 1 ? `${it.chambers} Kammern` : "1 Kammer"}, ${it.size} m lang`;
+  if (it.cat === "lock") return `${it.chambers > 1 ? `${it.chambers} Kammern` : "1 Kammer"}, ${lmNum(it.size)} m lang`;
   if (it.reach && !it.height) return `Gelände rund ${lmNum(it.reach * 2)} m groß`;
   return `${it.group !== lmCat(it).title && it.group !== "Mallorca" ? `${esc(it.group)}, ` : ""}${it.estimated ? "ca. " : ""}${lmNum(it.height)} m hoch`;
 }

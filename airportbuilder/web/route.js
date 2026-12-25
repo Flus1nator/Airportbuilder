@@ -372,14 +372,14 @@ const STATE = { neu: ["rt-new", "wird erzeugt"], vorhanden: ["rt-old", "schon vo
 const monthText = (d) => (/^\d{4}-\d{2}/.test(d) ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : d);
 function tileText(t) {
   if (t.state === "neu") {
-    const zl = Object.entries(t.zl).sort((a, b) => b[0] - a[0]).map(([z, n]) => `${n}× DL${z}`).join(", ");
+    const zl = Object.entries(t.zl).sort((a, b) => b[0] - a[0]).map(([z, n]) => `${n}× ZL${z}`).join(", ");
     return `${esc(t.source)}${t.date ? `, Aufnahme ${esc(monthText(t.date))}` : ""}<br>${t.textures} Texturen: ${zl}`
       + (t.hint ? `<br><span class="rt-warn">Nicht erreichbar: ${esc(t.hint)}</span>` : "")
       + (t.matched.length ? "<br>Farben an die vorhandenen Nachbar-Orthos angeglichen" : "")
       + (t.existing ? `<br>Ersetzt in X-Plane „${esc(t.existing.pack)}“, das Paket selbst bleibt erhalten` : "");
   }
   if (t.state === "vorhanden") {
-    const zl = Object.keys(t.existing.zl).map((z) => "DL" + z).join(", ");
+    const zl = Object.keys(t.existing.zl).map((z) => "ZL" + z).join(", ");
     return `${esc(t.existing.pack)}${zl ? ` (${zl})` : ""}` + (t.missing_zl > 0 ? "<br>Gröber, als die Route es verlangt." : "");
   }
   if (t.state === "ohne_quelle") return t.hint ? `Der Luftbilddienst antwortet gerade nicht. Bitte später noch einmal prüfen.<br>${esc(t.hint)}`
@@ -431,7 +431,7 @@ function renderProfile() {
   }
   const n = RT.plan.total.zl;
   $("#rt-legend").innerHTML = Object.keys(ZL_COLORS).reverse().filter((z) => n[z])
-    .map((z) => `<span><i style="background:${ZL_COLORS[z]}"></i>DL${z}: ${n[z]} Texturen</span>`).join("");
+    .map((z) => `<span><i style="background:${ZL_COLORS[z]}"></i>ZL${z}: ${n[z]} Texturen</span>`).join("");
 }
 
 function drawPlan() {

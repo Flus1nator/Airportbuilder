@@ -76,7 +76,7 @@ async function open(id) {
   status("Modell wird erzeugt …");
   let d;
   try {
-    const r = await fetch("/api/landmarks_mesh", { method: "POST", headers: { "X-Token": window.AB_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+    const r = await serverFetch("/api/landmarks_mesh", { method: "POST", headers: { "X-Token": window.AB_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
     d = await r.json();
     if (!r.ok) throw new Error(d.error);
   } catch (e) { if (no === W.no) status("Fehler: " + e.message); return; }
