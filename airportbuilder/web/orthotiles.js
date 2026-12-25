@@ -4,7 +4,7 @@
 const OT = { tiles: [], sel: new Set(), layer: L.layerGroup(), loaded: false, info: new Map() };
 const OT_STATE = { aktiv: ["rt-new", "aktiv"], verdeckt: ["rt-old", "verdeckt"], inaktiv: ["ch-back", "inaktiv"], backup: ["ch-back", "im Backup"], erzeugt: ["ch-ready", "noch nicht importiert"] };
 const otOn = (t) => t.state === "aktiv" || t.state === "verdeckt";
-const otTab = () => $("#tab-route").classList.contains("active");
+const otTab = () => at("orthos") || NAV.area === "route";       // entlang der Route nur zur Ansicht
 const zlText = (zl) => Object.entries(zl).sort((a, b) => b[0] - a[0]).map(([z, n]) => `ZL${z} (${n.toLocaleString("de")} Texturen)`).join(", ");
 // maßgebliches Paket je Kachel: das sichtbare, sonst das erste inaktive
 const otMain = (id) => { const t = OT.tiles.filter((x) => x.tile === id); return t.find((x) => x.state === "aktiv") || t[0]; };
@@ -12,6 +12,9 @@ const otMain = (id) => { const t = OT.tiles.filter((x) => x.tile === id); return
 async function loadTiles() {
   try { OT.tiles = (await api("/api/tiles", {})).tiles; OT.loaded = true; } catch (_) { OT.tiles = []; }
   for (const id of [...OT.sel]) if (!otMain(id)) OT.sel.delete(id);
+  const ids = [...new Set(OT.tiles.map((t) => t.tile))].map(otMain), n = (f) => ids.filter(f).length;
+  const parts = [[n(otOn), "aktiv"], [n((t) => t.state === "backup"), "im Backup"], [n((t) => ["inaktiv", "erzeugt"].includes(t.state)), "nicht aktiv"]].filter(([k]) => k).map(([k, t]) => `${k} ${t}`);
+  stepInfo("orthos", parts.length ? `Kacheln: ${parts.join(", ")}` : "Noch keine Orthos gefunden");
   drawTiles();
 }
 function drawTiles() {
@@ -26,7 +29,7 @@ function drawTiles() {
     const zl = Object.keys(t.zl).map(Number).sort((a, b) => b - a);
     box.bindTooltip(`${esc(id)}, ${t.own ? "mit Airportbuilder erzeugt" : "bereits vorhanden"}: ${OT_STATE[t.state][1]}${t.linked ? ", verknüpft" : ""}<br>${esc(zlText(t.zl))}`, { sticky: true });
     box.on("click", (e) => {
-      if (RT.drawing || LM_picking()) return;
+      if (!at("orthos") || LM_picking()) return;
       L.DomEvent.stop(e);
       if (OT.sel.has(id)) OT.sel.delete(id); else { OT.sel.add(id); $("#ot-area").value = t.own ? "fine" : "all"; }
       drawTiles();
@@ -39,7 +42,7 @@ function drawTiles() {
     }
   }
   OT.layer.eachLayer((l) => l.bringToBack?.());
-  drawSelection();
+  drawSelection(); drawOrthoBar();
 }
 const LM_picking = () => typeof LM !== "undefined" && LM.picking;
 map.on("zoomend", () => { if (OT.loaded && otTab()) drawTiles(); });
@@ -115,7 +118,37 @@ async function planTiles() {
   $("#rt-result").scrollIntoView({ block: "start", behavior: "smooth" });
   checkTileLandmarks();
 }
-$("#ot-plan").addEventListener("click", planTiles);
+// Neue Detailstufe, anderer Bereich oder andere Auswahl: Der alte Plan gilt nicht mehr
+for (const id of ["#ot-zl", "#ot-area"]) $(id).addEventListener("change", () => { if (tilePlan()) clearPlan(); });
+
+// ------------------------------------------------------------------ Leiste unter „Orthos und Landmarken“: wirkt auf den offenen Schritt
+function orthoStep() {
+  if (at("orthos")) {
+    const p = tilePlan(), t = p?.total, tight = !!p && t.disk_mb * 1.05 > p.free_mb, made = RT.jobTiles && RT.built;
+    return { plan: OT.sel.size > 0, build: !!t?.textures && !tight, import: !!made,
+      note: (RT.jobTiles && RT.msg) || (!OT.sel.size && !p ? "Zuerst eine Kachel auf der Karte anklicken."
+        : !p ? "„Prüfen“ zeigt Bildquelle und Datenmenge für die neue Detailstufe." : !t.textures ? "Geprüft: Hier gibt es nichts zu erzeugen." : tight ? "Geprüft: Der Speicherplatz reicht nicht."
+          : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}.`) };
+  }
+  const big = frameBox().km > LM_MAX_KM;
+  if (at("landmarks")) {
+    const n = LM.on.size, k = lmKept();
+    return { plan: !big, build: n > 0, import: k > 0,
+      note: big ? "Bitte näher heranzoomen." : k ? `${k === 1 ? "1 Landmarke ist" : `${k} Landmarken sind`} erzeugt und noch nicht importiert.`
+        : LM.scanned ? `Ausgewählt: ${n === 1 ? "1 Landmarke" : `${n} Landmarken`}.` : "„Prüfen“ sucht Landmarken im Rahmen." };
+  }
+  return { plan: !big, build: false, import: false, note: big ? "Bitte näher heranzoomen." : RG.data ? "Vorschläge lassen sich oben direkt umsetzen." : "„Prüfen“ untersucht alles im Rahmen." };
+}
+function drawOrthoBar() {
+  if (typeof RG === "undefined") return;                   // beim Laden der Seite
+  const s = orthoStep(), busy = RT.running && at("orthos");
+  $("#or-note").textContent = busy ? "" : s.note;
+  $("#or-actions").classList.toggle("hidden", !!busy);
+  $("#or-plan").disabled = !s.plan; $("#or-build").disabled = !s.build; $("#or-import").disabled = !s.import;
+}
+$("#or-plan").addEventListener("click", () => (at("orthos") ? planTiles() : at("landmarks") ? lmScan({ bbox: frameBox().bbox }, "") : rgScan()));
+$("#or-build").addEventListener("click", () => (at("orthos") ? build(false, true) : lmBuild()));
+$("#or-import").addEventListener("click", () => (at("orthos") ? importBuilt() : lmImportAll()));
 async function checkTileLandmarks() {
   for (const id of [...OT.sel]) {
     OT.info.set(id, `<p><b>${esc(id)}:</b> Landmarken werden geprüft …</p>`); drawSelection();
@@ -138,6 +171,6 @@ $("#ot-lm-info").addEventListener("click", (e) => {
   const [[s, w], [n, x]] = otMain(id).bounds;
   lmScan({ bbox: [s, w, n, x] }, `Kachel ${id}`);
 });
-$("#rt-tiles").addEventListener("click", (e) => { if (e.target.dataset.renew) RT.tilesMode = false; });
-$$(".tabs button").forEach((b) => b.addEventListener("click", () => { if (b.dataset.tab === "route") loadTiles(); else drawTiles(); }));
+let otWas = false;
+window.addEventListener("ab-nav", () => { const on = otTab(); if (on && !otWas) loadTiles(); else drawTiles(); otWas = on; });
 window.addEventListener("ab-changes", () => { if (OT.loaded) loadTiles(); });

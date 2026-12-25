@@ -1,8 +1,8 @@
-/* Reiter „Landmarken“: Bereich im Rahmen überprüfen, Vorschläge auswählen, erzeugen, ansehen, importieren. */
+/* Schritt „Landmarken“: Bereich im Rahmen überprüfen, Vorschläge auswählen, erzeugen, ansehen, importieren. */
 "use strict";
 
 const LM = { items: [], on: new Set(), built: [], keep: new Map(), layer: L.layerGroup(), pins: new Map(), picking: false, title: "", change: "", notes: [], more: 0 };
-const lmTab = () => $("#tab-landmarks").classList.contains("active");
+const lmTab = () => at("landmarks");
 const lmItem = (id) => LM.items.find((x) => x.id === id) || LM.built.flatMap((b) => b.items).find((x) => x.id === id);
 const lmNum = (v) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 });
 const LM_STATE = { importiert: ["rt-new", "in X-Plane"], vorhanden: ["rt-old", "schon vorhanden"], einfach: ["rt-old", "einfache Form"], fehlt: ["ch-back", "fehlt"] };
@@ -19,14 +19,14 @@ function frameBox() {
   return { bbox: [se.lat, nw.lng, nw.lat, se.lng], km: Math.max(map.distance([mid, nw.lng], [mid, se.lng]), map.distance(nw, [se.lat, nw.lng])) / 1000 };
 }
 function showFrame() {
-  const region = $("#tab-region").classList.contains("active"), on = (lmTab() || region) && !LM.picking;
+  const on = (lmTab() || at("region")) && !LM.picking;
   lmFrame.classList.toggle("hidden", !on);
   if (!on) return;
   const f = frameBox(), big = f.km > LM_MAX_KM, km = `${f.km < 10 ? lmNum(f.km) : Math.round(f.km)} × ${f.km < 10 ? lmNum(f.km) : Math.round(f.km)} km`;
   lmFrame.classList.toggle("big", big);
   lmFrame.firstChild.textContent = big ? "Bitte näher heranzoomen" : km;
   $("#lm-size").textContent = $("#rg-size").textContent = km;
-  $("#lm-scan").disabled = $("#rg-scan").disabled = big;
+  drawOrthoBar();
   $("#rg-where").textContent = big ? `Der Bereich ist zu groß, höchstens ${LM_MAX_KM} km. Bitte näher heranzoomen.`
     : "Geprüft wird alles im Rahmen auf der Karte: Orthos, Landmarken und Airports. Mit Zoom und Verschieben der Karte legst du ihn fest.";
   $("#lm-where").textContent = big ? `Der Bereich ist zu groß, höchstens ${LM_MAX_KM} km. Bitte näher heranzoomen.`
@@ -46,12 +46,11 @@ async function lmScan(body, title, change = "") {
   const d = await withBusy("Landmarken und vorhandene Szenerie werden geprüft. Das kann eine Minute dauern …", () => api("/api/landmarks_scan", body));
   if (!d) return;
   lmTake(d, title, change);
-  if (!lmTab()) $$(".tabs button").find((b) => b.dataset.tab === "landmarks").click();
+  if (!lmTab()) go("landmarks");
   lmDraw();
   if (!body.bbox && d.items.length) map.fitBounds(L.latLngBounds(d.items.map((x) => [x.lat, x.lon])).pad(0.1));
   $("#lm-step2").scrollIntoView({ block: "start", behavior: "smooth" });
 }
-$("#lm-scan").addEventListener("click", () => lmScan({ bbox: frameBox().bbox }, ""));
 
 function lmRow(it, checked, group) {
   const made = group === "lm-on" && LM.built.some((b) => b.state !== "importiert" && b.items.some((x) => x.id === it.id));
@@ -78,18 +77,17 @@ function lmDraw() {
     const its = LM.items.filter((x) => x.group === box.dataset.group && x.status !== "importiert"), on = its.filter((x) => LM.on.has(x.id)).length;
     box.indeterminate = on > 0 && on < its.length;
   }
-  $("#lm-build").textContent = LM.on.size === 1 ? "1 Landmarke erzeugen" : `${LM.on.size} Landmarken erzeugen`;
-  $("#lm-build").disabled = !LM.on.size;
-  drawBuilt(); drawPins();
+  if (LM.scanned) stepInfo("landmarks", `${LM.on.size} von ${LM.items.length} Vorschlägen ausgewählt`, true);
+  drawBuilt(); drawPins(); drawOrthoBar();
 }
 function drawBuilt() {
   const wait = LM.built.filter((b) => b.state !== "importiert");
   $("#lm-step3").innerHTML = wait.map((b) => {
     const off = LM.keep.get(b.change) || new Set(), n = b.items.filter((x) => !off.has(x.id)).length;
-    return `<div class="card" data-change="${esc(b.change)}"><div class="card-title">3. Ansehen und importieren <span class="pill ${b.state === "backup" ? "ch-back" : "ch-ready"}">${b.state === "backup" ? "im Backup" : "erzeugt"}</span></div>
+    return `<div class="card" data-change="${esc(b.change)}"><div class="card-title">Ansehen und importieren <span class="pill ${b.state === "backup" ? "ch-back" : "ch-ready"}">${b.state === "backup" ? "im Backup" : "erzeugt"}</span></div>
       <div class="muted small">${esc(b.title)}. In X-Plane ist davon noch nichts. Mit „3D“ ansehen, was nicht gefällt abwählen.</div>
       <ul class="list lm-list">${b.items.map((it) => lmRow(it, !off.has(it.id), "lm-keep")).join("")}</ul>
-      <button class="btn accent wide lm-import"${n ? "" : " disabled"}>${n === 1 ? "1 Landmarke" : `${n} Landmarken`} in X-Plane importieren</button></div>`;
+      ${b.state === "backup" ? `<button class="btn wide lm-import"${n ? "" : " disabled"}>Wieder importieren</button>` : ""}</div>`;
   }).join("");
 }
 function drawPins() {
@@ -107,10 +105,14 @@ async function lmLoad() {
   try { LM.built = (await api("/api/landmarks", {})).built; } catch (_) { LM.built = []; }
   lmDraw();
 }
-$$(".tabs button").forEach((b) => b.addEventListener("click", () => {
-  if (lmTab()) { LM.layer.addTo(map); lmLoad(); } else { LM.layer.remove(); lmPick(false); }
+let lmWas = false;
+window.addEventListener("ab-nav", () => {
+  const on = lmTab();
+  if (on && !lmWas) { LM.layer.addTo(map); lmLoad(); }
+  if (!on) { LM.layer.remove(); lmPick(false); }
+  lmWas = on;
   showFrame();
-}));
+});
 window.addEventListener("ab-changes", () => { if (lmTab()) lmLoad(); });
 
 $("#tab-landmarks").addEventListener("change", async (e) => {
@@ -138,7 +140,7 @@ $("#tab-landmarks").addEventListener("click", async (e) => {
     LM.items = LM.items.filter((x) => x.id !== it.id); LM.on.delete(it.id); lmDraw();
   }
 });
-$("#lm-build").addEventListener("click", async () => {
+async function lmBuild() {
   const d = await withBusy("Landmarken werden erzeugt …", () => api("/api/landmarks_build", { ids: LM.items.filter((x) => LM.on.has(x.id)).map((x) => x.id), change: LM.change }));
   if (!d) return;
   LM.built = d.built; LM.on.clear(); LM.change = "";
@@ -146,7 +148,13 @@ $("#lm-build").addEventListener("click", async () => {
   lmDraw(); refreshChanges();
   $("#lm-step3").scrollIntoView({ block: "start", behavior: "smooth" });
   if (d.skipped.length) await ask("Nicht erzeugt", d.skipped.map((x) => `<p>${esc(x)}</p>`).join(""), [["ok", "Schließen", "primary"]]);
-});
+}
+// Erzeugt, noch nicht importiert und nicht abgewählt
+const lmWaiting = () => LM.built.filter((b) => b.state === "erzeugt").map((b) => [b.change, b.items.filter((x) => !LM.keep.get(b.change)?.has(x.id)).length]).filter(([, n]) => n);
+const lmKept = () => lmWaiting().reduce((s, [, n]) => s + n, 0);
+async function lmImportAll() {
+  for (const [change] of lmWaiting()) if (!await lmImport(change)) return;
+}
 async function lmImport(change) {
   const b = LM.built.find((x) => x.change === change), off = LM.keep.get(change) || new Set();
   const ids = b.items.filter((x) => !off.has(x.id)).map((x) => x.id);
@@ -154,14 +162,16 @@ async function lmImport(change) {
     LM.items.forEach((x) => { if (ids.includes(x.id)) Object.assign(x, { status: "importiert", info: "Schon in X-Plane importiert." }); });
     lmDraw();
     logLine(`${ids.length} Landmarken importiert. X-Plane zeigt sie nach dem nächsten Start.`);
+    return true;
   }
+  return false;
 }
 
 // ------------------------------------------------------------------ eigenes Gebäude aus OSM
 function lmPick(on) {
   if (LM.picking === on) return;
   LM.picking = on;
-  $("#lm-add").textContent = on ? "Abbrechen" : "＋ Weiteres Gebäude";
+  $("#lm-add").textContent = on ? "Abbrechen" : "＋ Gebäude von der Karte wählen";
   hint(on ? "Auf der Karte das Gebäude anklicken" : "");
   showFrame();
 }

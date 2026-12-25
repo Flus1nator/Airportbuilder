@@ -63,7 +63,7 @@ async function refreshChanges() {
   } catch (_) { CH.list = []; }
   const n = CH.list.filter((c) => !c.running && c.groups.some((g) => g.state === "erzeugt")).length;
   $("#ch-badge").textContent = n; $("#ch-badge").classList.toggle("hidden", !n);
-  drawChanges();
+  drawChanges(); drawAirportBar();
 }
 function drawChanges() {
   $("#ch-empty").classList.toggle("hidden", CH.list.length > 0);
@@ -154,4 +154,4 @@ $("#si-fix").addEventListener("click", async () => {
   await checkScenery();
 });
 
-$$(".tabs button").forEach((b) => b.addEventListener("click", () => { if (b.dataset.tab === "changes") refreshChanges(); }));
+window.addEventListener("ab-nav", () => { if (NAV.area === "changes" && CH.seen !== "changes") refreshChanges(); CH.seen = NAV.area; });

@@ -2,25 +2,23 @@
 "use strict";
 
 const RG = { data: null, layer: L.layerGroup() };
-const rgTab = () => $("#tab-region").classList.contains("active");
-const rgOpen = (tab) => $$(".tabs button").find((b) => b.dataset.tab === tab).click();
+const rgTab = () => at("region");
 const RG_TILE = { ...OT_STATE, fehlt: ["", "keine Orthos"] };
 const RG_COLOR = { aktiv: "#4fd08a", verdeckt: "#4fd08a", fehlt: "#8b93a3" };
 const RG_PORT = { custom: ["rt-new", "eigene Szenerie", "#4fd08a"], aus: ["ch-back", "abgeschaltet", "#ff9f43"], "3d": ["rt-old", "Standard mit 3D", "#5b9dff"], leer: ["", "Standard ohne 3D", "#8b93a3"] };
 const RG_KIND = { orthos: "Orthos", landmarken: "Landmarken", airport: "Airport", reihenfolge: "Reihenfolge", info: "Hinweis" };
 
 async function rgScan() {
-  if (!rgTab()) rgOpen("region");
   const f = frameBox();
-  if (f.km > LM_MAX_KM) return;             // der Hinweis steht im Rahmen und im Reiter
+  if (f.km > LM_MAX_KM) return;             // der Hinweis steht im Rahmen und unten in der Leiste
   const d = await withBusy("Orthos, Landmarken und Airports werden geprüft. Das kann eine Minute dauern …", () => api("/api/region", { bbox: f.bbox }));
   if (!d) return;
   RG.data = d;
+  stepInfo("region", [[d.tiles.length, "Kachel", "Kacheln"], [d.landmarks.items.length, "Landmarke", "Landmarken"], [d.tips.length, "Vorschlag", "Vorschläge"]].map(([n, a, b]) => `${n} ${n === 1 ? a : b}`).join(", "), true);
+  stepInfo("landmarks", "Vorschläge aus der Untersuchung", false);
   lmTake(d.landmarks, "Region auf der Karte");
-  rgDraw();
+  rgDraw(); drawOrthoBar();
 }
-$("#btn-region").addEventListener("click", rgScan);
-$("#rg-scan").addEventListener("click", rgScan);
 
 function rgDraw() {
   const d = RG.data;
@@ -73,30 +71,31 @@ $("#tab-region").addEventListener("click", async (e) => {
 });
 async function rgDo(a) {
   if (a.do === "landmarks") {
-    rgOpen("landmarks"); lmDraw();
+    go("landmarks"); lmDraw();
     $("#lm-step2").scrollIntoView({ block: "start", behavior: "smooth" });
   } else if (a.do === "airport") {
     $("#icao").value = a.icao;
-    rgOpen("buildings"); openAirport(false);
+    go("airport"); openAirport(false);
   } else if (a.do === "check") {
-    rgOpen("changes"); checkScenery();
+    goArea("changes"); checkScenery();
   } else if (a.do === "tiles") {
     OT.sel = new Set(a.tiles);
     $("#ot-show").checked = true; $("#ot-area").value = "all";
     if (a.zl) $("#ot-zl").value = String(a.zl);
-    rgOpen("route"); await loadTiles();
+    go("orthos"); await loadTiles();
     $("#ot-list").scrollIntoView({ block: "center", behavior: "smooth" });
   } else if (a.do === "plan") {
     const d = await withBusy("Kacheln und Bildquellen werden geprüft …", () => api("/api/tiles/plan", { tiles: a.tiles.map((tile) => ({ tile, zl: a.zl, all: a.all })) }));
     if (!d) return;
-    rgOpen("route"); showPlan(d);
+    OT.sel = new Set(a.tiles); $("#ot-zl").value = String(a.zl); $("#ot-area").value = a.all ? "all" : "fine";
+    go("orthos"); showPlan(d);
     $("#rt-result").scrollIntoView({ block: "start", behavior: "smooth" });
   } else if (a.do === "overlays") {
     const d = await withBusy("Overlays werden erzeugt …", () => api("/api/region/overlays", { tiles: a.tiles }));
     if (d) await offerImport(d.change, "Die Overlays sind erzeugt. In X-Plane ist davon noch nichts.", d.warnings);
   }
 }
-$$(".tabs button").forEach((b) => b.addEventListener("click", () => { if (rgTab()) RG.layer.addTo(map); else RG.layer.remove(); }));
+window.addEventListener("ab-nav", () => { if (rgTab()) RG.layer.addTo(map); else RG.layer.remove(); });
 // nach einem Import oder Rückgängigmachen stimmt das Ergebnis nicht mehr
 window.addEventListener("ab-changes", () => {
   if (RG.data) $("#rg-notes").innerHTML = '<p class="muted">Seit dieser Prüfung wurde etwas erzeugt, importiert oder zurückgenommen. Eine neue Prüfung zeigt den aktuellen Stand.</p>';

@@ -56,7 +56,7 @@ def start(st: "AppState", step: str, work: Callable[[Task], None]) -> dict:
 
 def view(c: changes.Change) -> dict:
     return {"id": c["id"], "title": c["title"], "created": c["created"], "events": c.get("events", [])[-12:],
-            "folder": c.get("folder", ""),
+            "folder": c.get("folder", ""), "icao": c.get("icao", ""),
             "groups": [{"key": k, "label": changes.LABELS[k], "state": g["state"], "size": g["size"], "count": g["count"],
                         "note": g.get("note", ""), "places": sorted({str(Path(i["target"] if i["kind"] == "shared" and g["state"] == changes.ACTIVE else i["where"]).parent)
                                                           for i in g["items"]}),

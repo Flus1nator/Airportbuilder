@@ -13,17 +13,14 @@
 <body>
 <header class="topbar">
   <div class="brand"><img class="logo" src="/static/logo.svg" alt="" width="22" height="22"> Airportbuilder <span id="version" class="muted"></span></div>
-  <form id="open-form" class="open-form">
-    <input id="icao" placeholder="ICAO, z. B. EDLB" maxlength="8" autocomplete="off" spellcheck="false">
-    <button type="submit" class="btn primary">Öffnen</button>
-    <button type="button" id="btn-reload" class="btn" title="Gebäude neu aus NRW-LoD2/OSM laden (eigene Änderungen gehen verloren)">Gebäude neu laden</button>
-    <button type="button" id="btn-region" class="btn" title="Orthos, Landmarken und Airports im Kartenrahmen prüfen und Verbesserungen vorschlagen">Region untersuchen</button>
-  </form>
+  <nav class="areas" aria-label="Bereiche">
+    <button type="button" data-area="airport">Flughafen</button>
+    <button type="button" data-area="orthos">Orthos &amp; Landmarken</button>
+    <button type="button" data-area="route">Route</button>
+  </nav>
   <div class="top-actions">
-    <span id="dirty" class="muted"></span>
-    <button id="btn-3d" class="btn" title="So sieht X-Plane das Projekt: Facades, Objekte und importierte Modelle in 3D">3D-Vorschau</button>
-    <button id="btn-save" class="btn">Speichern</button>
-    <button id="btn-build" class="btn accent" title="Erzeugt die Szenerie. In X-Plane kommt sie erst mit dem Import.">Szenerie erzeugen</button>
+    <button type="button" data-area="changes" class="btn">Änderungen <span id="ch-badge" class="badge hidden" title="Erzeugt, aber noch nicht importiert"></span></button>
+    <button type="button" data-area="settings" class="btn">Einstellungen</button>
     <button id="btn-quit" class="btn hidden" title="Airportbuilder beenden">Beenden</button>
   </div>
 </header>
@@ -46,21 +43,17 @@
   <div id="map-hint" class="map-hint hidden"></div>
 
   <aside class="sidebar">
-    <nav class="tabs">
-      <button data-tab="buildings" class="active">Gebäude</button>
-      <button data-tab="library">Bibliothek</button>
-      <button data-tab="lighting">Beleuchtung</button>
-      <button data-tab="layout">Rollwege</button>
-      <button data-tab="import">Import</button>
-      <button data-tab="region">Region</button>
-      <button data-tab="route">Route &amp; Orthos</button>
-      <button data-tab="landmarks">Landmarken</button>
-      <button data-tab="changes">Änderungen <span id="ch-badge" class="badge hidden" title="Erzeugt, aber noch nicht importiert"></span></button>
-      <button data-tab="sceneries">Szenerien <span id="scn-badge" class="badge hidden"></span></button>
-      <button data-tab="settings" title="Einstellungen">⚙ Einstellungen</button>
-    </nav>
-
-    <section id="tab-buildings" class="tab active">
+    <section class="area" id="area-airport">
+      <header class="area-head"><h2>Flughafen bearbeiten</h2><div class="muted small" id="sub-airport">Noch kein Flughafen geöffnet</div></header>
+      <div class="steps">
+        <section class="step" id="step-airport">
+          <h3><button type="button" class="step-head" data-go="airport" aria-expanded="false" aria-controls="body-airport"><span class="step-no"></span><span class="step-title">Flughafen wählen</span><span class="step-sub muted small">Noch keiner geöffnet</span></button></h3>
+          <div class="step-body" id="body-airport">
+            <form id="open-form" class="open-form">
+              <input id="icao" placeholder="ICAO, z. B. EDLB" aria-label="Flughafen (ICAO)" maxlength="8" autocomplete="off" spellcheck="false">
+              <button type="submit" class="btn primary">Öffnen</button>
+            </form>
+            <p class="muted small">Oder einen Flughafen auf der Karte anklicken.</p>
       <div id="base-card" class="card hidden">
         <label class="base-label">Ausgangsszenerie
           <select id="base-source" title="Was in X-Plane für diesen Airport schon steht. Davon bleibt alles stehen, was du nicht austauschst."></select></label>
@@ -71,11 +64,31 @@
           <button id="base-restore" class="btn hidden" title="Die vom Airportbuilder geänderten Dateien des Pakets durch die gesicherten Originale ersetzen">Paket zurücksetzen</button>
         </div>
       </div>
-      <div id="extra-card" class="card hidden">
-        <div class="card-title">Beim Erzeugen zusätzlich</div>
-        <label class="check" title="Wie bei Ortho4XP: Straßen, Wälder und Autogen der X-Plane-Standardszenerie als eigenes Paket über den Orthos"><input id="opt-overlays" type="checkbox"> Overlays für die Kachel des Airports erzeugen</label>
-        <button id="btn-airport-ortho" class="btn">Orthos rund um den Airport …</button>
-      </div>
+            <details id="tab-sceneries"><summary>Fertige Szenerien im Netz <span id="scn-badge" class="badge hidden"></span></summary>
+      <p class="muted small">Beim Öffnen eines Airports wird nach fertigen X-Plane-Szenerien gesucht.
+        Angezeigt werden nur Funde, die besser wären als das, was für diesen Airport schon installiert ist.
+        Kostenlose stehen oben.</p>
+      <div class="row"><span id="scn-status" class="muted small">Noch kein Airport geöffnet.</span>
+        <button id="btn-scn-refresh" class="btn small-btn" title="Erneut suchen">↻ Neu suchen</button></div>
+      <div id="scn-installed" class="small muted"></div>
+      <ul id="scn-list" class="list scn-list"></ul>
+      <details id="scn-hidden-box" class="small"><summary id="scn-hidden-sum">Ausgeblendet</summary>
+        <ul id="scn-hidden" class="muted"></ul></details>
+      <div class="card"><div class="card-title">Weitere Quellen (selbst suchen)</div>
+        <p class="muted small">Diese Seiten lassen keine automatische Abfrage zu. Ein Klick öffnet die Suche im Browser.</p>
+        <ul id="scn-links" class="scn-links"></ul></div>
+            </details>
+          </div>
+        </section>
+        <section class="step" id="step-buildings">
+          <h3><button type="button" class="step-head" data-go="buildings" aria-expanded="false" aria-controls="body-buildings"><span class="step-no"></span><span class="step-title">Gebäude</span><span class="step-sub muted small">Zeichnen, einsetzen, eigene Modelle</span></button></h3>
+          <div class="step-body" id="body-buildings">
+            <div class="views" role="tablist" aria-label="Gebäude">
+              <button type="button" role="tab" data-go="buildings" data-view="buildings">Auf der Karte</button>
+              <button type="button" role="tab" data-go="library" data-view="library">Bibliothek</button>
+              <button type="button" role="tab" data-go="import" data-view="import">Szenerie importieren</button>
+            </div>
+            <div class="view" id="tab-buildings">
       <div class="row">
         <select id="draw-category" title="Typ für neue Gebäude"></select>
         <select id="draw-subtype" title="Art für neue Gebäude"></select>
@@ -124,9 +137,9 @@
       </div>
       <div id="b-stats" class="stats"></div>
       <ul id="b-list" class="list"></ul>
-    </section>
-
-    <section id="tab-library" class="tab">
+      <button type="button" id="btn-reload" class="btn wide" title="Gebäude neu aus NRW-LoD2/OSM laden (eigene Änderungen gehen verloren)">Gebäudedaten neu laden</button>
+            </div>
+            <div class="view" id="tab-library">
       <p class="muted small">Gespeicherte Gebäude lassen sich an jedem Airport einsetzen. Zum Speichern ein Gebäude
         auf der Karte oder in der 3D-Vorschau anklicken und „In Bibliothek speichern“ wählen.</p>
       <div class="list-head">
@@ -140,44 +153,8 @@
       </div>
       <ul id="lib-list" class="lib-cards"></ul>
       <div class="muted small">Ordner: <span id="lib-dir"></span> (änderbar in den Einstellungen)</div>
-    </section>
-
-    <section id="tab-lighting" class="tab">
-      <div class="row">
-        <button id="btn-suggest" class="btn primary">Beleuchtung vorschlagen</button>
-      </div>
-      <div id="suggest-notes" class="muted small"></div>
-      <div id="runway-cards"></div>
-      <div class="card">
-        <div class="card-title">Einzelne Lichter und Objekte</div>
-        <div class="row wrap">
-          <button class="btn" data-add="21">＋ PAPI</button>
-          <button class="btn" data-add="19">＋ Windsack</button>
-          <button class="btn" data-add="18">＋ Beacon</button>
-        </div>
-        <ul id="point-list" class="list"></ul>
-        <div class="muted small">Punkte lassen sich auf der Karte verschieben.</div>
-      </div>
-    </section>
-
-    <section id="tab-layout" class="tab">
-      <div class="card">
-        <div class="card-title">Runways</div>
-        <ul id="rwy-list" class="list"></ul>
-      </div>
-      <div class="card">
-        <div class="card-title">Rollwege (Taxi-Routing)</div>
-        <div class="muted small">Klick auf eine Bezeichnung hebt den Rollweg auf der Karte hervor.</div>
-        <ul id="twy-list" class="list chips"></ul>
-      </div>
-      <div class="card">
-        <div class="card-title">Karte</div>
-        <label class="check"><input id="opt-labels" type="checkbox" checked> Rollweg-Bezeichnungen anzeigen</label>
-        <label class="check"><input id="opt-signs" type="checkbox" checked> Schilder anzeigen</label>
-      </div>
-    </section>
-
-    <section id="tab-import" class="tab">
+            </div>
+            <div class="view" id="tab-import">
       <div id="io-editor" class="card hidden">
         <div class="card-title"><span id="io-title">Importiertes Objekt</span> <span id="io-state" class="pill"></span></div>
         <div class="muted small" id="io-info"></div>
@@ -227,9 +204,152 @@
       <datalist id="xpobj-list"></datalist>
       <div class="card muted small">Klick auf ein importiertes Modell oder einen Punkt auf der Karte öffnet es oben.
         Bitte nur Szenerien verwenden, die du selbst nutzen darfst.</div>
+            </div>
+          </div>
+        </section>
+        <section class="step" id="step-layout">
+          <h3><button type="button" class="step-head" data-go="layout" aria-expanded="false" aria-controls="body-layout"><span class="step-no"></span><span class="step-title">Rollwege und Runways</span><span class="step-sub muted small">Ansehen und beschriften</span></button></h3>
+          <div class="step-body" id="body-layout">
+      <div class="card">
+        <div class="card-title">Runways</div>
+        <ul id="rwy-list" class="list"></ul>
+      </div>
+      <div class="card">
+        <div class="card-title">Rollwege (Taxi-Routing)</div>
+        <div class="muted small">Klick auf eine Bezeichnung hebt den Rollweg auf der Karte hervor.</div>
+        <ul id="twy-list" class="list chips"></ul>
+      </div>
+      <div class="card">
+        <div class="card-title">Karte</div>
+        <label class="check"><input id="opt-labels" type="checkbox" checked> Rollweg-Bezeichnungen anzeigen</label>
+        <label class="check"><input id="opt-signs" type="checkbox" checked> Schilder anzeigen</label>
+      </div>
+          </div>
+        </section>
+        <section class="step" id="step-lighting">
+          <h3><button type="button" class="step-head" data-go="lighting" aria-expanded="false" aria-controls="body-lighting"><span class="step-no"></span><span class="step-title">Beleuchtung</span><span class="step-sub muted small">Runways, PAPI, Windsack</span></button></h3>
+          <div class="step-body" id="body-lighting">
+      <div class="row">
+        <button id="btn-suggest" class="btn primary">Beleuchtung vorschlagen</button>
+      </div>
+      <div id="suggest-notes" class="muted small"></div>
+      <div id="runway-cards"></div>
+      <div class="card">
+        <div class="card-title">Einzelne Lichter und Objekte</div>
+        <div class="row wrap">
+          <button class="btn" data-add="21">＋ PAPI</button>
+          <button class="btn" data-add="19">＋ Windsack</button>
+          <button class="btn" data-add="18">＋ Beacon</button>
+        </div>
+        <ul id="point-list" class="list"></ul>
+        <div class="muted small">Punkte lassen sich auf der Karte verschieben.</div>
+      </div>
+          </div>
+        </section>
+        <section class="step" id="step-surroundings">
+          <h3><button type="button" class="step-head" data-go="surroundings" aria-expanded="false" aria-controls="body-surroundings"><span class="step-no"></span><span class="step-title">Umgebung</span><span class="step-sub muted small">Optional</span></button></h3>
+          <div class="step-body" id="body-surroundings">
+      <div id="extra-card">
+        <label class="check" title="Wie bei Ortho4XP: Straßen, Wälder und Autogen der X-Plane-Standardszenerie als eigenes Paket über den Orthos"><input id="opt-overlays" type="checkbox"> Overlays für die Kachel des Airports erzeugen</label>
+        <button id="btn-airport-ortho" class="btn">Orthos rund um den Airport …</button>
+      </div>
+          </div>
+        </section>
+      </div>
+      <div class="foot">
+        <div class="row foot-note"><span id="ap-note" class="small grow" role="status"></span><span id="dirty" class="muted small"></span><button id="btn-save" class="btn tiny hidden">Speichern</button></div>
+        <div class="action-row">
+          <button id="btn-3d" class="btn" title="So sieht X-Plane das Projekt: Facades, Objekte und importierte Modelle in 3D">3D-Vorschau</button>
+          <button id="btn-build" class="btn accent" title="Erzeugt die Szenerie. In X-Plane kommt sie erst mit dem Import.">Erzeugen</button>
+          <button id="btn-ap-import" class="btn" disabled>Importieren</button>
+        </div>
+      </div>
     </section>
-
-    <section id="tab-route" class="tab">
+    <section class="area" id="area-orthos">
+      <header class="area-head"><h2>Orthos und Landmarken</h2><div class="muted small" id="sub-orthos">Für den Rahmen auf der Karte</div></header>
+      <div class="steps">
+        <section class="step" id="step-region">
+          <h3><button type="button" class="step-head" data-go="region" aria-expanded="false" aria-controls="body-region"><span class="step-no"></span><span class="step-title">Region untersuchen</span><span class="step-sub muted small">Orthos, Landmarken und Airports im Rahmen</span></button></h3>
+          <div class="step-body" id="body-region">
+            <div id="tab-region">
+      <div class="card">
+        <div class="card-title">Bereich im Rahmen <span id="rg-size" class="pill"></span></div>
+        <p id="rg-where" class="muted small"></p>
+        <div id="rg-notes" class="small"></div>
+      </div>
+      <div id="rg-result" class="hidden">
+        <div class="card">
+          <div class="card-title">Vorschläge <span id="rg-tip-count" class="muted small"></span></div>
+          <ul id="rg-tips" class="rg-tips"></ul>
+        </div>
+        <details class="card" open><summary>Orthos <span id="rg-tile-count" class="muted small"></span></summary><ul id="rg-tiles" class="list lm-list"></ul></details>
+        <details class="card" open><summary>Airports <span id="rg-port-count" class="muted small"></span></summary><ul id="rg-ports" class="list lm-list"></ul></details>
+        <details class="card" open><summary>Landmarken <span id="rg-mark-count" class="muted small"></span></summary><ul id="rg-marks" class="list lm-list"></ul></details>
+      </div>
+            </div>
+          </div>
+        </section>
+        <section class="step" id="step-orthos">
+          <h3><button type="button" class="step-head" data-go="orthos" aria-expanded="false" aria-controls="body-orthos"><span class="step-no"></span><span class="step-title">Orthos</span><span class="step-sub muted small">Kacheln schalten und aktualisieren</span></button></h3>
+          <div class="step-body" id="body-orthos">
+      <div class="card">
+        <label class="check"><input id="ot-show" type="checkbox" checked> Kacheln auf der Karte zeigen</label>
+        <div class="ot-legend small"><span><i class="ot-on"></i>aktiv</span><span><i class="ot-off"></i>inaktiv oder im Backup</span>
+          <span><i class="ot-own"></i>mit Airportbuilder erzeugt</span><span><i class="ot-ext"></i>bereits vorhanden</span></div>
+        <div id="ot-hint" class="muted small">Zum Auswählen eine Kachel auf der Karte anklicken.</div>
+        <ul id="ot-list" class="rt-tiles"></ul>
+        <div id="ot-update" class="hidden">
+          <div class="grid2">
+            <label>Neue Detailstufe <select id="ot-zl"><option>19</option><option selected>18</option><option>17</option><option>16</option><option>15</option><option>14</option></select></label>
+            <label>Bereich <select id="ot-area"><option value="fine">nur feinste Flächen</option><option value="all">ganze Kachel</option></select></label>
+          </div>
+          <button id="ot-lm" class="btn wide">Auf Landmarken prüfen</button>
+          <div id="ot-lm-info" class="small"></div>
+        </div>
+      </div>
+      <div id="ot-result"></div>
+          </div>
+        </section>
+        <section class="step" id="step-landmarks">
+          <h3><button type="button" class="step-head" data-go="landmarks" aria-expanded="false" aria-controls="body-landmarks"><span class="step-no"></span><span class="step-title">Landmarken</span><span class="step-sub muted small">Vorschläge auswählen und erzeugen</span></button></h3>
+          <div class="step-body" id="body-landmarks">
+            <div id="tab-landmarks">
+      <div class="card">
+        <div class="card-title">Bereich im Rahmen <span id="lm-size" class="pill"></span></div>
+        <p id="lm-where" class="muted small">Der Rahmen auf der Karte zeigt den Bereich. Mit Zoom und Verschieben der Karte legst du ihn fest.</p>
+        <div class="row wrap">
+          <button id="lm-add" class="btn" title="Ein beliebiges Gebäude auf der Karte anklicken und aus OpenStreetMap-Daten erzeugen">＋ Gebäude von der Karte wählen</button>
+        </div>
+      </div>
+      <div id="lm-found" class="card hidden">
+        <div class="card-title">Gebäude an dieser Stelle <button id="lm-found-close" class="btn tiny">Schließen</button></div>
+        <ul id="lm-found-list" class="list lm-list"></ul>
+      </div>
+      <div id="lm-step2" class="card hidden">
+        <div class="card-title">Vorschläge auswählen <span id="lm-count" class="muted small"></span></div>
+        <div id="lm-notes" class="small"></div>
+        <div id="lm-groups"></div>
+      </div>
+      <div id="lm-step3"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="foot" id="or-bar">
+        <div id="or-note" class="small" role="status"></div>
+        <div id="or-actions" class="action-row">
+          <button id="or-plan" class="btn">Prüfen</button>
+          <button id="or-build" class="btn accent">Erzeugen</button>
+          <button id="or-import" class="btn">Importieren</button>
+        </div>
+      </div>
+    </section>
+    <section class="area" id="area-route">
+      <header class="area-head"><h2>Anpassung entlang der Route</h2><div class="muted small" id="sub-route">Noch keine Route</div></header>
+      <div class="steps">
+        <section class="step" id="step-route-plan">
+          <h3><button type="button" class="step-head" data-go="route-plan" aria-expanded="false" aria-controls="body-route-plan"><span class="step-no"></span><span class="step-title">Route planen</span><span class="step-sub muted small">Start und Ziel, Karte, Datei oder SimBrief</span></button></h3>
+          <div class="step-body" id="body-route-plan">
       <div class="card">
         <div class="card-title"><span id="rt-title">Flugroute</span><span id="rt-length" class="pill hidden"></span></div>
         <form id="rt-find" class="rt-find">
@@ -271,14 +391,24 @@
           <button id="rt-fms" class="btn wide" title="Speichert die Route in „Output/FMS plans“. Im Simulator lässt sie sich dann im FMS oder GPS laden.">In das FMS von X-Plane laden</button>
         </div>
       </div>
-      <div id="rt-options" class="card">
-        <div class="card-title">Szenerie entlang der Route</div>
+          </div>
+        </section>
+        <section class="step" id="step-route-quality">
+          <h3><button type="button" class="step-head" data-go="route-quality" aria-expanded="false" aria-controls="body-route-quality"><span class="step-no"></span><span class="step-title">Qualität und Umfang</span><span class="step-sub muted small"></span></button></h3>
+          <div class="step-body" id="body-route-quality">
+      <div id="rt-options">
         <div id="rt-quality" class="rt-quality" role="radiogroup" aria-label="Qualitätsstufe"></div>
         <div id="rt-rules-note" class="muted small"></div>
         <label class="check"><input id="rt-overlays" type="checkbox" checked> Overlays mit erzeugen (Straßen, Wälder, Autogen)</label>
         <label class="check"><input id="rt-landmarks" type="checkbox" checked> <span id="rt-landmarks-text"></span></label>
         <label id="rt-width-row" title="So weit links und rechts der Route gilt die volle Detailstufe. Mit jeder Verdopplung des Abstands sinkt sie um eins.">Breite je Seite (km) <input id="rt-width" type="number" min="0.5" max="15" step="0.5" value="3"></label>
       </div>
+          </div>
+        </section>
+        <section class="step" id="step-route-result">
+          <h3><button type="button" class="step-head" data-go="route-result" aria-expanded="false" aria-controls="body-route-result"><span class="step-no"></span><span class="step-title">Ergebnis ansehen</span><span class="step-sub muted small">Erst nach der Prüfung</span></button></h3>
+          <div class="step-body" id="body-route-result">
+            <p id="rt-none" class="muted small">Nach der Prüfung stehen hier Kacheln, Höhenprofil, Datenmenge und die 3D-Vorschau.</p>
       <div id="rt-result" class="hidden">
         <div class="card">
           <div class="card-title">Höhe und Detailstufe</div>
@@ -300,24 +430,10 @@
           <div id="rt-size" class="small"></div>
         </div>
       </div>
-      <div class="card">
-        <div class="card-title">Orthos in X-Plane und im Backup</div>
-        <label class="check"><input id="ot-show" type="checkbox" checked> Kacheln auf der Karte zeigen</label>
-        <div class="ot-legend small"><span><i class="ot-on"></i>aktiv</span><span><i class="ot-off"></i>inaktiv oder im Backup</span>
-          <span><i class="ot-own"></i>mit Airportbuilder erzeugt</span><span><i class="ot-ext"></i>bereits vorhanden</span></div>
-        <div id="ot-hint" class="muted small">Zum Auswählen eine Kachel auf der Karte anklicken.</div>
-        <ul id="ot-list" class="rt-tiles"></ul>
-        <div id="ot-update" class="hidden">
-          <div class="grid2">
-            <label>Neue Detailstufe <select id="ot-zl"><option>19</option><option selected>18</option><option>17</option><option>16</option><option>15</option><option>14</option></select></label>
-            <label>Bereich <select id="ot-area"><option value="fine">nur feinste Flächen</option><option value="all">ganze Kachel</option></select></label>
           </div>
-          <button id="ot-plan" class="btn primary wide">Aktualisierung prüfen</button>
-          <button id="ot-lm" class="btn wide">Auf Landmarken prüfen</button>
-          <div id="ot-lm-info" class="small"></div>
-        </div>
+        </section>
       </div>
-      <div class="action-bar">
+      <div class="foot" id="rt-bar">
         <div id="rt-note" class="small" role="status"></div>
         <div id="rt-progress" class="hidden"><div class="ab-bar"><div></div></div>
           <div class="row"><span id="rt-step" class="muted small grow"></span><button id="rt-cancel" class="btn tiny">Abbrechen</button></div></div>
@@ -329,63 +445,9 @@
         </div>
       </div>
     </section>
-
-    <section id="tab-sceneries" class="tab">
-      <p class="muted small">Beim Öffnen eines Airports wird nach fertigen X-Plane-Szenerien gesucht.
-        Angezeigt werden nur Funde, die besser wären als das, was für diesen Airport schon installiert ist.
-        Kostenlose stehen oben.</p>
-      <div class="row"><span id="scn-status" class="muted small">Noch kein Airport geöffnet.</span>
-        <button id="btn-scn-refresh" class="btn small-btn" title="Erneut suchen">↻ Neu suchen</button></div>
-      <div id="scn-installed" class="small muted"></div>
-      <ul id="scn-list" class="list scn-list"></ul>
-      <details id="scn-hidden-box" class="small"><summary id="scn-hidden-sum">Ausgeblendet</summary>
-        <ul id="scn-hidden" class="muted"></ul></details>
-      <div class="card"><div class="card-title">Weitere Quellen (selbst suchen)</div>
-        <p class="muted small">Diese Seiten lassen keine automatische Abfrage zu. Ein Klick öffnet die Suche im Browser.</p>
-        <ul id="scn-links" class="scn-links"></ul></div>
-    </section>
-
-    <section id="tab-region" class="tab">
-      <div class="card">
-        <div class="card-title">Region untersuchen <span id="rg-size" class="pill"></span></div>
-        <p id="rg-where" class="muted small"></p>
-        <button id="rg-scan" class="btn primary wide">Diesen Ausschnitt untersuchen</button>
-        <div id="rg-notes" class="small"></div>
-      </div>
-      <div id="rg-result" class="hidden">
-        <div class="card">
-          <div class="card-title">Vorschläge <span id="rg-tip-count" class="muted small"></span></div>
-          <ul id="rg-tips" class="rg-tips"></ul>
-        </div>
-        <details class="card" open><summary>Orthos <span id="rg-tile-count" class="muted small"></span></summary><ul id="rg-tiles" class="list lm-list"></ul></details>
-        <details class="card" open><summary>Airports <span id="rg-port-count" class="muted small"></span></summary><ul id="rg-ports" class="list lm-list"></ul></details>
-        <details class="card" open><summary>Landmarken <span id="rg-mark-count" class="muted small"></span></summary><ul id="rg-marks" class="list lm-list"></ul></details>
-      </div>
-    </section>
-
-    <section id="tab-landmarks" class="tab">
-      <div class="card">
-        <div class="card-title">1. Bereich überprüfen <span id="lm-size" class="pill"></span></div>
-        <p id="lm-where" class="muted small">Der Rahmen auf der Karte zeigt den Bereich. Mit Zoom und Verschieben der Karte legst du ihn fest.</p>
-        <div class="row wrap">
-          <button id="lm-scan" class="btn primary grow">Bereich überprüfen</button>
-          <button id="lm-add" class="btn" title="Ein beliebiges Gebäude auf der Karte anklicken und aus OpenStreetMap-Daten erzeugen">＋ Weiteres Gebäude</button>
-        </div>
-      </div>
-      <div id="lm-found" class="card hidden">
-        <div class="card-title">Gebäude an dieser Stelle <button id="lm-found-close" class="btn tiny">Schließen</button></div>
-        <ul id="lm-found-list" class="list lm-list"></ul>
-      </div>
-      <div id="lm-step2" class="card hidden">
-        <div class="card-title">2. Vorschläge auswählen <span id="lm-count" class="muted small"></span></div>
-        <div id="lm-notes" class="small"></div>
-        <div id="lm-groups"></div>
-        <button id="lm-build" class="btn accent wide">Landmarken erzeugen</button>
-      </div>
-      <div id="lm-step3"></div>
-    </section>
-
-    <section id="tab-changes" class="tab">
+    <section class="area" id="area-changes">
+      <header class="area-head"><h2>Änderungen</h2><div class="muted small">Importieren, rückgängig machen, ins Backup verschieben</div></header>
+      <div class="steps plain" id="tab-changes">
       <div class="card">
         <div class="card-title">Reihenfolge der Szenerien</div>
         <div id="si-info" class="muted small">Prüft die scenery_packs.ini auf falsche Reihenfolge, doppelte und fehlende Pakete.</div>
@@ -396,10 +458,12 @@
       <p id="ch-empty" class="muted small hidden">Hier steht später alles, was der Airportbuilder erzeugt und in X-Plane geändert hat.</p>
       <div id="ch-list"></div>
       <div id="ch-foot" class="muted small"></div>
+      </div>
     </section>
-
-    <section id="tab-settings" class="tab">
-      <div class="card">
+    <section class="area" id="area-settings">
+      <header class="area-head"><h2>Einstellungen</h2></header>
+      <div class="steps plain" id="tab-settings">
+        <fieldset class="set-group"><legend>X-Plane und Werkzeuge</legend>
         <label for="set-root">X-Plane-12-Ordner</label>
         <div class="turn"><input id="set-root" type="text" list="root-list" spellcheck="false">
           <button type="button" class="btn browse hidden" data-for="set-root">Durchsuchen …</button></div>
@@ -407,6 +471,9 @@
         <label for="set-dsftool">Ordner mit DSFTool und DDSTool (leer = Ordner „tools“)</label>
         <div class="turn"><input id="set-dsftool" type="text" spellcheck="false">
           <button type="button" class="btn browse hidden" data-for="set-dsftool">Durchsuchen …</button></div>
+        <div id="tools-status" class="muted small"></div>
+        </fieldset>
+        <fieldset class="set-group"><legend>Eigene Ordner</legend>
         <label for="set-library">Ordner der eigenen Bibliothek (leer = Standardordner)</label>
         <div class="turn"><input id="set-library" type="text" spellcheck="false">
           <button type="button" class="btn browse hidden" data-for="set-library">Durchsuchen …</button></div>
@@ -416,36 +483,41 @@
         <label for="set-work">Arbeitsordner für Erzeugtes vor dem Import (leer = „Output/Airportbuilder“ in X-Plane)</label>
         <div class="turn"><input id="set-work" type="text" spellcheck="false">
           <button type="button" class="btn browse hidden" data-for="set-work">Durchsuchen …</button></div>
+        </fieldset>
+        <fieldset class="set-group"><legend>Backup</legend>
         <label for="set-backup">Backup-Verzeichnis</label>
         <div class="turn"><input id="set-backup" type="text" spellcheck="false" placeholder="z. B. E:\X-Plane-Backup">
           <button type="button" class="btn browse hidden" data-for="set-backup">Durchsuchen …</button></div>
         <label class="check"><input id="set-backup-on" type="checkbox"> Backup beim Rückgängigmachen verwenden</label>
         <div id="set-backup-note" class="muted small"></div>
-        <fieldset class="set-sources"><legend>Bildquellen für neue Orthos</legend>
+        </fieldset>
+        <fieldset class="set-group"><legend>Bildquellen für neue Orthos</legend>
           <div id="set-sources"></div>
           <label>Bevorzugte Quelle, wo es mehrere gibt <select id="set-source"></select></label>
           <div class="muted small">Automatisch nimmt die Quelle mit den meisten Bildern in der Kachel. An Landesgrenzen ergänzen sich die eingeschalteten Quellen.</div>
         </fieldset>
-        <div id="tools-status" class="muted small"></div>
+        <fieldset class="set-group"><legend>Flughäfen und Gebäude</legend>
         <label>Suchrand um den Airport (m) <input id="set-margin" type="number" min="0" max="3000" step="50"></label>
         <label class="check"><input id="set-nrw" type="checkbox"> Amtliche Gebäudedaten NRW (LoD2) nutzen</label>
         <label class="check"><input id="set-inside" type="checkbox"> Nur Gebäude innerhalb der Flughafengrenze</label>
         <label class="check"><input id="set-excl" type="checkbox"> Autogen und Bäume unter den Gebäuden ausblenden</label>
+        </fieldset>
+        <fieldset class="set-group"><legend>Karten und Updates</legend>
         <label class="check"><input id="set-updates" type="checkbox"> Beim Start nach einer neuen Version suchen</label>
         <label>openAIP-Schlüssel (optional, für die weltweite Luftfahrtkarte)
           <input id="set-openaip" type="text" spellcheck="false" autocomplete="off"></label>
         <div class="muted small">Den Schlüssel gibt es kostenlos nach der Anmeldung auf <a href="#" data-ext="https://www.openaip.net/">openaip.net</a>.
           Ohne ihn steht die Karte von open flightmaps bereit (vor allem Europa).</div>
-        <button id="btn-settings" class="btn primary">Übernehmen</button>
         <button id="btn-update-check" class="btn">Jetzt nach Updates suchen</button>
-        <div id="set-status" class="muted small"></div>
-      </div>
+        </fieldset>
       <div class="card muted small">
         Gebäudedaten und Landmarken: Geobasis NRW (dl-de/zero-2-0), © OpenStreetMap-Mitwirkende (ODbL).
         Luftbilder: deine lokalen Ortho4XP-Kacheln. Neue Orthos: <span id="set-credits"></span>. Kartengrundlage online: © OpenStreetMap.
         Luftfahrtkarten: © open flightmaps, openAIP (CC BY-NC). Nicht für die echte Navigation.
         Flughafen-Steckbriefe: aus der apt.dat deiner X-Plane-Installation.
       </div>
+      </div>
+      <div class="foot"><div id="set-status" class="small" role="status"></div><button id="btn-settings" class="btn primary wide">Übernehmen</button></div>
     </section>
   </aside>
 </main>
@@ -663,6 +735,7 @@
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/geoman/leaflet-geoman.min.js"></script>
+<script src="/static/nav.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/airports.js"></script>
 <script src="/static/library.js"></script>

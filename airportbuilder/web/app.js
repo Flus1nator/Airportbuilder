@@ -58,6 +58,9 @@ function setDirty(v = true) {
   S.dirty = v;
   if (v) scheduleXpPreview();
   $("#dirty").textContent = v ? "● ungespeichert" : "";
+  $("#btn-save").classList.toggle("hidden", !v);
+  if (v) S.builtNote = "";
+  drawAirportBar();
 }
 function hint(text) {
   const h = $("#map-hint");
@@ -221,6 +224,7 @@ function drawBaseSources() {
   $("#base-fill").checked = S.project.base.fill_gaps ?? S.project.base.kind !== "custom";
   $("#base-card").classList.remove("hidden");
   $("#extra-card").classList.remove("hidden");
+  airportInfo();
 }
 function baseSummary(i) {
   if (!i || i.kind === "none") return "";
@@ -491,7 +495,7 @@ function selectImport(eid, kind, k, pan = false) {
   if (eid) selectBuilding(null);
   drawImports(); showImportEditor();
   if (!eid) return;
-  $$(".tabs button").find((x) => x.dataset.tab === "import").click();
+  go("import");
   const lyr = S.impLayers.get(`${eid}:${kind}:${k}`);
   if (pan && lyr) {
     if (lyr.getBounds) map.fitBounds(lyr.getBounds(), { maxZoom: 19, padding: [80, 80] });
@@ -520,7 +524,7 @@ function showImportEditor() {
     $("#io-title").textContent = o.name;
     $("#io-info").textContent = `Importiertes Modell aus „${c.e.title}“ · Höhe ${o.height_m} m`
       + (o.building ? " · gilt als Gebäude" : "");
-    $("#io-map").textContent = st === "replaced" ? "Wird durch ein Airportbuilder-Gebäude ersetzt (im Reiter Gebäude anpassbar)."
+    $("#io-map").textContent = st === "replaced" ? "Wird durch ein Airportbuilder-Gebäude ersetzt (unter „Gebäude“ anpassbar)."
       : st === "excluded" ? "Wird nicht gebaut." : "Wird als umgewandeltes Modell gebaut.";
     $("#io-replace").classList.remove("hidden");
   } else {
@@ -674,8 +678,7 @@ function selectBuilding(id, pan = false) {
   refreshFacadeChoices(b);
   showXpNote();
   showHeading();
-  const tab = $$(".tabs button").find((x) => x.dataset.tab === "buildings");
-  tab.click();
+  go("buildings");
 }
 
 function fillSubtypes(sel, category, value) {
@@ -733,7 +736,9 @@ function renderBuildingList() {
       <span class="sw" style="background:${COLORS[b.category] || COLORS.generic}"></span>
       <span class="grow">${esc(b.name || typeLabel(b))}</span>
       <span class="muted small">${b.height_m} m</span></li>`).join("");
-  $("#b-count").textContent = `${S.project.buildings.length} Gebäude`;
+  const n = S.project.buildings.length, own = S.project.buildings.filter((b) => b.source === "manual").length;
+  $("#b-count").textContent = `${n} Gebäude`;
+  stepInfo("buildings", `${n} Gebäude${own ? `, ${own} selbst gezeichnet` : ""}`, n > 0);
   const counts = {};
   S.project.buildings.forEach((b) => { counts[b.category] = (counts[b.category] || 0) + 1; });
   $("#b-stats").innerHTML = Object.entries(counts).map(([c, n]) =>
@@ -1018,11 +1023,13 @@ $("#btn-suggest").addEventListener("click", async () => {
 
 // ------------------------------------------------------------------ Rollwege-Tab
 function renderLayoutTab() {
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   $("#rwy-list").innerHTML = S.layout.runways.map((rw) =>
     `<li data-lat="${(rw.ends[0].lat + rw.ends[1].lat) / 2}" data-lon="${(rw.ends[0].lon + rw.ends[1].lon) / 2}">
       <span class="grow">${esc(rw.name)}</span><span class="muted small">${rw.length} × ${Math.round(rw.width)} m, ${esc(rw.surface_name)}</span></li>`).join("");
   const names = new Set(S.layout.features.features.filter((f) => f.properties.kind === "taxi_edge" && f.properties.name)
     .map((f) => f.properties.name));
+  stepInfo("layout", `${count(S.layout.runways.length, "Runway", "Runways")}, ${count(names.size, "Rollweg", "Rollwege")}`);
   $("#twy-list").innerHTML = [...names].sort((a, b) => a.localeCompare(b, "de", { numeric: true }))
     .map((n) => `<li data-name="${esc(n)}">${esc(n)}</li>`).join("") || "<li class='muted'>Kein Taxi-Routing im Datensatz</li>";
 }
@@ -1060,7 +1067,7 @@ async function openAirport(reload) {
   map.setView(d.layout.center, 15);
   const allB = L.featureGroup([...layoutGroup.getLayers()]);
   try { map.fitBounds(allB.getBounds(), { padding: [30, 30] }); } catch (_) { /* leer */ }
-  drawAirports();
+  drawAirports(); go("buildings");
   document.title = `Airportbuilder – ${icao} ${d.layout.name}`;
   setDirty(false);
   searchSceneries(icao, false);
@@ -1081,9 +1088,32 @@ $("#btn-build").addEventListener("click", async () => {
   setDirty(false);
   logLine(`Erzeugt: ${r.change.title}, ${r.buildings} Gebäude`);
   const notes = [...(r.compiled ? [] : ["DSFTool fehlt, Gebäude liegen nur als Text vor."]), ...r.warnings];
-  await offerImport(r.change, `${r.buildings} Gebäude sind erzeugt. In X-Plane ist noch nichts geändert.`, notes);
+  await refreshChanges();
+  S.builtNote = `Erzeugt: ${r.buildings} Gebäude. In X-Plane ist noch nichts geändert.`;
+  drawAirportBar();
+  if (notes.length) await ask("Erzeugt, mit Hinweisen", notes.map((n) => `<p class="rt-warn">${esc(n)}</p>`).join(""), [["ok", "Schließen", "primary"]]);
   loadAirports();                        // Markierung „Custom Scenery“ auffrischen
 });
+// Leiste unter „Flughafen bearbeiten“: Import der zuletzt erzeugten Fassung dieses Flughafens
+const airportChange = () => S.project && CH.list.find((c) => c.icao === S.project.icao && !c.running && c.groups.some((g) => g.state === "erzeugt"));
+function drawAirportBar() {
+  const c = airportChange();
+  for (const id of ["#btn-3d", "#btn-build"]) $(id).disabled = !S.project;
+  $("#btn-ap-import").disabled = !c;
+  $("#ap-note").textContent = !S.project ? "Zuerst einen Flughafen öffnen." : S.builtNote || (c ? "Erzeugt, aber noch nicht importiert." : "Noch nicht erzeugt.");
+}
+function airportInfo() {
+  const src = $("#base-source").selectedOptions[0]?.textContent, a = `${S.project.icao} ${S.layout.name}`;
+  $("#sub-airport").textContent = a;
+  stepInfo("airport", src ? `${a}, Ausgangsszenerie: ${src}` : a, true);
+}
+$("#btn-ap-import").addEventListener("click", async () => {
+  const c = airportChange();
+  if (!c || !await importChange(c.id, c.groups.filter((g) => g.state === "erzeugt").map((g) => g.key), c.title)) return;
+  S.builtNote = "Importiert. X-Plane zeigt es nach dem nächsten Start.";
+  drawAirportBar(); loadAirports();
+});
+$("#opt-overlays").addEventListener("change", (e) => stepInfo("surroundings", e.target.checked ? "Mit Overlays für die Kachel" : "Optional", e.target.checked));
 // ------------------------------------------------------------------ 3D-Vorschau (viewer.js)
 async function open3D(focusId) {
   if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
@@ -1150,11 +1180,7 @@ $("#scn-links").addEventListener("click", (ev) => {
 });
 $("#btn-scn-refresh").addEventListener("click", () => { if (S.project) searchSceneries(S.project.icao, true); });
 
-// ------------------------------------------------------------------ Tabs, Einstellungen, Start
-$$(".tabs button").forEach((b) => b.addEventListener("click", () => {
-  $$(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
-  $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${b.dataset.tab}`));
-}));
+// ------------------------------------------------------------------ Einstellungen, Start
 $("#log-toggle").addEventListener("click", () => $("#log").classList.toggle("hidden"));
 
 function backupNote() {
@@ -1279,7 +1305,7 @@ $("#update-install").addEventListener("click", async () => {
   $("#root-list").innerHTML = st.detected_roots.map((r) => `<option value="${esc(r)}">`).join("");
   fillSettings();
   if (!st.settings.xplane_root) {
-    $$(".tabs button").find((x) => x.dataset.tab === "settings").click();
+    goArea("settings");
     logLine("Bitte X-Plane-12-Ordner in den Einstellungen angeben.");
   }
   setupCharts(); loadLibrary();
