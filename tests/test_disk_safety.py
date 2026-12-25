@@ -5,6 +5,7 @@ import shutil
 import sys
 from itertools import count
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -381,6 +382,83 @@ def test_leftovers_of_a_crash_are_not_taken_for_old_packs(xplane):
     (d / "airportbuilder_ortho.json").write_text("{}")
     changes.adopt_old(xplane.settings, xplane.root)
     assert changes.all_changes() == []
+
+
+def test_foreign_pack_changed_or_gone_since_making_is_not_touched(xplane):
+    """Zwischen Erzeugen und Importieren kam ein Update des fremden Pakets, oder es wurde gelöscht."""
+    c = xplane.make("fremdes_paket")
+    pack = xplane.cs / "Fremd_EDXX"
+    (pack / "Earth nav data" / "+50+000" / "+50+007.dsf").write_bytes(b"neue Fassung des Herstellers")
+    before = xplane.tree()
+    with pytest.raises(ValueError, match="hat sich seit dem Erzeugen geändert .* Bitte die Szenerie neu erzeugen"):
+        xplane.run(c)
+    assert xplane.tree() == before
+    shutil.rmtree(pack)
+    before = xplane.tree()
+    with pytest.raises(ValueError, match="Das Paket „Fremd_EDXX“ gibt es nicht mehr"):
+        xplane.run(c)
+    assert xplane.tree() == before
+
+
+def test_full_disk_is_noticed_before_anything_is_copied(xplane, monkeypatch):
+    c = xplane.make("orthos")
+    before = xplane.tree()
+    monkeypatch.setattr(changes, "same_disk", lambda a, b: False)
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: SimpleNamespace(total=100, used=99, free=1))
+    with pytest.raises(ValueError, match="Auf dem Ziellaufwerk ist zu wenig Platz"):
+        xplane.run(c)
+    assert xplane.tree() == before
+
+
+def test_old_packs_are_adopted_once_and_foreign_ones_never(xplane):
+    def old(name, mark):
+        (xplane.cs / name).mkdir()
+        (xplane.cs / name / mark).write_text("{}")
+    before = xplane.tree()
+    old("zAirportbuilder_Ortho_+39+008", "airportbuilder_ortho.json")
+    old("b_Airportbuilder_Landmarken", "airportbuilder_landmarken.json")
+    changes.adopt_old(xplane.settings, xplane.root)
+    old("zAirportbuilder_Ortho_+39+009", "airportbuilder_ortho.json")
+    with_old = xplane.tree()
+    for _ in range(2):
+        changes.adopt_old(xplane.settings, xplane.root)
+    assert xplane.tree() == with_old                        # aufnehmen ändert in X-Plane nichts
+    (c,) = changes.all_changes()
+    assert {k: [i["name"] for i in g["items"]] for k, g in c["groups"].items()} == {
+        "orthos": ["zAirportbuilder_Ortho_+39+008", "zAirportbuilder_Ortho_+39+009"], "landmarks": ["b_Airportbuilder_Landmarken"]}
+    xplane.undo(c["id"])
+    assert xplane.tree() == before
+
+
+def test_damaged_log_entry_is_set_aside_and_explained(xplane):
+    c = xplane.make("airport")
+    f = changes.log_dir() / f"{c}.json"
+    f.write_bytes(b'{"id": "abgebro')
+    before = xplane.tree()
+    assert changes.all_changes() == []                      # die Liste geht trotzdem auf
+    with pytest.raises(ValueError, match="war beschädigt. Er liegt jetzt als .* daneben"):
+        changes.load(c)
+    assert b'{"id": "abgebro' in [x.read_bytes() for x in changes.log_dir().iterdir()]
+    (changes.log_dir().parent / "fremd.json").write_text('{"id": "fremd", "groups": {}}')
+    for ident in (c, "gibt-es-nicht", "../fremd"):          # nur Einträge aus dem Protokollordner
+        with pytest.raises(ValueError, match="Diese Änderung gibt es nicht"):
+            changes.load(ident)
+    assert xplane.tree() == before
+
+
+def test_outdated_data_is_only_removed_when_it_is_our_own(xplane):
+    """Nach dem Zusammenführen zweier Einträge räumt das Programm Überholtes weg. Im Zweifel bleibt es liegen."""
+    c = changes.load(xplane.make("orthos"))
+    mine = Path(c["groups"]["orthos"]["items"][0]["where"])
+    plan = xplane.root / "Output" / "FMS plans" / "EIGENER.fms"
+    before = xplane.tree()
+    drops = [(xplane.cs / TILE, {}), (xplane.cs / LINKED, {}), (xplane.cs / OWN, {"old": True}), (plan, {"sha": "0" * 64}), (xplane.cs / "fehlt", {})]
+    for path, more in drops:
+        changes._discard_old({"path": str(path), "marks": [c["id"]], **more}, set(), xplane.root)
+    changes._discard_old({"path": str(mine), "marks": [c["id"]]}, {changes._norm(mine)}, xplane.root)
+    assert mine.is_dir()                                    # ein anderer Eintrag braucht es noch
+    changes._discard_old({"path": str(mine), "marks": [c["id"]]}, set(), xplane.root)
+    assert not mine.exists() and xplane.tree() == before
 
 
 # ------------------------------------------------------------------ scenery_packs.ini
