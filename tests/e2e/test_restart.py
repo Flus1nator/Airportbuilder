@@ -10,6 +10,8 @@ import pytest
 from airportbuilder import app as program
 from airportbuilder import instance, ortho_build, server, update
 
+from .ui_base import WAIT
+
 
 @pytest.fixture
 def spawned(monkeypatch):
@@ -19,7 +21,7 @@ def spawned(monkeypatch):
 
 
 def quits(app) -> bool:
-    return app.state.quit_event.wait(10)
+    return app.state.quit_event.wait(WAIT)
 
 
 def saved_names(app) -> list:
@@ -45,7 +47,7 @@ def test_page_reloads_itself_when_the_new_program_answers(app, ui, spawned):
     ui.click("#btn-restart")
     assert quits(app)
     app.restart()                                   # spielt den neuen Prozess: gleiche Adresse, neue Kennung
-    ui.page.wait_for_function("window.alt === undefined && window.__ab && window.__ab.pending === 0", timeout=15000)
+    ui.page.wait_for_function("window.alt === undefined && window.__ab && window.__ab.pending === 0")
     assert ui.page.locator("#btn-restart").is_visible()
 
 
@@ -83,7 +85,7 @@ def test_finished_textures_survive_a_forced_restart(app, ui, spawned, monkeypatc
     monkeypatch.setattr(ortho_build, "cell_image", two_then_wait)
     monkeypatch.setattr(ortho_build, "WORKERS", 1)
     ui.start_ortho_build()
-    ui.page.locator("#rt-step", has_text="2 von").wait_for(state="attached", timeout=20000)
+    ui.page.locator("#rt-step", has_text="2 von").wait_for(state="attached")
     ui.click("#btn-restart")
     ui.answer("Trotzdem neu starten")
     assert quits(app)

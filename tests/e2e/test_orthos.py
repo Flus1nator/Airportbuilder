@@ -21,7 +21,7 @@ def _zoom(ui, z, lat=39.5, lon=3.5):
 
 
 def _says(ui, selector, text):
-    ui.page.locator(selector).get_by_text(text).first.wait_for(state="attached", timeout=10000)
+    ui.page.locator(selector).get_by_text(text).first.wait_for(state="attached")
 
 
 def test_select_a_tile_without_orthos(ui):

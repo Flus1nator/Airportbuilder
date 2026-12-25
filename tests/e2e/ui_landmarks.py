@@ -15,7 +15,7 @@ class LandmarksUi(BaseUi):
         self.click("#lm-check")
         self.idle()
         self.click("#lm-build")
-        self.page.locator("#lm-made li[data-id]").first.wait_for(timeout=30000)
+        self.page.locator("#lm-made li[data-id]").first.wait_for()
         self.idle()
 
     def edit_landmark(self, index: int) -> None:
@@ -27,14 +27,14 @@ class LandmarksUi(BaseUi):
         self.idle()
         self.click('[data-pb-add="box"]')
         self.click("#pb-save")
-        self.page.locator("#pb-root").wait_for(state="hidden", timeout=30000)
+        self.page.locator("#pb-root").wait_for(state="hidden")
         self.idle()
 
     def commit_landmarks(self) -> None:
         """Erzeugte Landmarken in die Bibliothek und nach X-Plane übernehmen."""
         self.step("lm-import")
         self.click("#lm-commit")
-        self.page.locator("#lm-note", has_text="In X-Plane importiert").wait_for(timeout=30000)
+        self.page.locator("#lm-note", has_text="In X-Plane importiert").wait_for()
         self.job_done()
 
     def made(self) -> int:

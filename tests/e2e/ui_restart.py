@@ -9,7 +9,7 @@ class RestartUi(BaseUi):
         self.page.locator("#rg-tips button[data-tip]").first.click()
         self.idle()
         self.click("#or-build")
-        self.page.locator("#or-actions").wait_for(state="hidden", timeout=40000)     # die Vorschaubilder kommen zuerst
+        self.page.locator("#or-actions").wait_for(state="hidden")     # die Vorschaubilder kommen zuerst
 
     def rename_first_building(self, name: str) -> None:
         """Ungespeicherte Änderung am offenen Flughafen."""

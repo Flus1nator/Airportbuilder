@@ -38,5 +38,5 @@ def test_every_state_has_a_label(ui, table, states):
 def test_errors_in_the_page_are_shown(ui, js):                          # F2
     ui.expect_error("kaputt")
     ui.page.evaluate(f"void ({js})")
-    ui.page.locator("#log").get_by_text("Fehler in der Oberfläche: kaputt").wait_for(timeout=5000)
+    ui.page.locator("#log").get_by_text("Fehler in der Oberfläche: kaputt").wait_for()
     assert ui.page.locator("#log").is_visible()

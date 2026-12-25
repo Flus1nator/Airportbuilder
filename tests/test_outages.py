@@ -138,7 +138,7 @@ def good(service: str, answer: dict, app: App) -> None:
     elif service == "fotos":
         assert [p["name"] for p in answer["photos"]] == ["Halle 1"]
     elif service == "werkzeuge":
-        assert answer["missing"] == [] and all((app.root.parent / "programm" / "tools" / i["name"]).stat().st_size for i in answer["items"])
+        assert answer["missing"] == [] and all((app.root.parent / "programm" / "tools" / tools.file_name(i["name"])).stat().st_size for i in answer["items"])
     elif service == "lod2":
         assert len(answer["project"]["buildings"]) == 3 and not any("nicht verfügbar" in x for x in app.state.log_lines)
     elif service == "simbrief":
