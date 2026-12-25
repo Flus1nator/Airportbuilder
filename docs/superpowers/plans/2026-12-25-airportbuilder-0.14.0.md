@@ -826,7 +826,7 @@ def test_drop_with_unknown_and_duplicate_ids(st, made):
   - `claude_desktop.bundle() -> bytes` (`Airportbuilder.mcpb`), `POST /api/bridge/open {recipe}`, `/api/bridge/model`, `/api/bridge/propose`, `/api/bridge/poll`
 
 Entscheidungen:
-- **Prompt:** enthält Aufgabe, Maße und Achsen aus `SYSTEM`, das JSON-Schema aus `TOOL`, das aktuelle Gebäude und den Wunsch. Verlangt genau einen JSON-Block als Antwort. Knöpfe „Prompt kopieren“, „Fotos speichern“, „Antwort einfügen“.
+- **Prompt:** enthält Aufgabe, Maße und Achsen aus `SYSTEM`, das JSON-Schema aus `TOOL`, das aktuelle Gebäude und den Wunsch. Verlangt genau einen JSON-Block als Antwort. Der Text wird immer erst gezeigt (Robins Frage vom 25.12.2026): „Prompt anzeigen“ öffnet ihn in einem änderbaren Feld `#cl-prompt`, dort stehen „Kopieren“, „Fotos speichern“ und „Zurück“. Kopiert wird genau das, was im Feld steht. Nach dem Kopieren lässt er sich mit den Änderungen noch einmal anzeigen. Neben „Prompt anzeigen“ steht „Antwort einfügen“.
 - **Claude Desktop:** Erweiterung mit Servertyp `node` (bringt Claude Desktop mit), ohne weitere Pakete, zwei Werkzeuge `gebaeude_lesen` und `gebaeude_aendern`. Sie liest Port und Schlüssel aus `session.json`. Der Chat läuft in Claude Desktop, der Vorschlag erscheint im Baukasten. Anthropic nennt für solche Erweiterungen Windows und macOS; unter Linux steht das beim Weg dabei.
 - **Alle Wege** enden in derselben Vorschlagskarte mit „Einsetzen“ und „Verwerfen“.
 
@@ -891,6 +891,12 @@ def test_each_way_ends_in_the_same_card(ui, way):
     ui.set_claude_way(way); ui.open_builder(); ui.receive_proposal(way, ANSWER)
     ui.answer_card("Verwerfen"); assert ui.building_height() == 8
     ui.receive_proposal(way, ANSWER); ui.answer_card("Einsetzen"); assert ui.building_height() == 12
+
+def test_prompt_is_shown_before_it_is_copied(ui, clipboard):
+    ui.set_claude_way("prompt"); ui.open_builder(); ui.click("#pb-claude"); ui.fill("#cl-wish", "Tor nach links")
+    ui.click("#cl-show"); assert clipboard() == "" and "Tor nach links" in ui.value("#cl-prompt")
+    ui.fill("#cl-prompt", "eigener Text"); ui.click("#cl-copy"); assert clipboard() == "eigener Text"
+    ui.click("#cl-show"); assert ui.value("#cl-prompt") == "eigener Text"
 
 def test_saving_works_without_browser_downloads(app, ui, picked_folder):      # Review Focus 8
     ui.set_claude_way("prompt"); ui.open_builder_with_photo(); ui.click("#pb-claude"); ui.click("#cl-photos")
