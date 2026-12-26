@@ -697,6 +697,23 @@ async function refresh(framed = false) {
 }
 
 // ------------------------------------------------------------------ Öffnen, Schließen, Speichern
+// Übernommenes fremdes Modell durchscheinend an seiner Stelle, als Vorlage zum Nachbauen
+async function showShadow(id) {
+  if (G.shadow) { G.scene.remove(G.shadow); G.shadow.traverse((m) => { m.geometry?.dispose(); m.material?.dispose(); }); G.shadow = null; }
+  if (!id || !P.recipe.site) return;
+  const recipe = P.recipe;
+  let d;
+  try { d = await api("/api/landmarks_mesh", { id, plain: true, original: true }); } catch (e) { return say(e.message); }
+  if (P.recipe !== recipe && P.ctx.shadow !== id) return;                 // inzwischen ist etwas anderes offen
+  const s = recipe.site, [mx, my] = metersPerDeg(s.lat), a = (s.heading || 0) * Math.PI / 180, group = new THREE.Group();
+  const e = (d.lon - s.lon) * mx, n = (d.lat - s.lat) * my;
+  for (const p of [d, ...(d.more || [])]) group.add(new THREE.Mesh(geometry(p.mesh), new THREE.MeshBasicMaterial({ color: "#8fb7ff", transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })));
+  group.position.set(e * Math.cos(a) - n * Math.sin(a), 0, -(e * Math.sin(a) + n * Math.cos(a)));
+  group.rotation.y = -((d.heading || 0) - (s.heading || 0)) * Math.PI / 180;
+  group.scale.setScalar(d.scale || 1);
+  G.shadow = group;
+  G.scene.add(group);
+}
 async function open(d, id = null, ctx = {}, fromLibrary = false) {
   if (!G.renderer) init3D();
   G.kit.cancel();
@@ -719,6 +736,7 @@ async function open(d, id = null, ctx = {}, fromLibrary = false) {
   renderPanels(); buttons(); resize();
   if (!G.raf) loop();
   G.kit.sync();
+  showShadow(ctx.shadow);
   await refresh(true);
 }
 // Platz für die Claude-Leiste (.cl-root) rechts, damit der Editor bedienbar bleibt
@@ -781,6 +799,7 @@ async function save() {
   if (!P.recipe.name) { el("name").focus(); alert("Bitte oben einen Namen eingeben."); return null; }
   busy(true, "Modell und Texturen werden geschrieben …");
   try {
+    if (P.ctx.write) { const item = await P.ctx.write(P.recipe); P.dirty = false; return item; }      // eine Landmarken-Gruppe verteilt der Server selbst
     const d = await api("/api/photo_save", { recipe: P.recipe, id: P.id, draft: !!P.ctx.draft });
     P.id = d.item.id; P.dirty = false;
     await loadLibrary();

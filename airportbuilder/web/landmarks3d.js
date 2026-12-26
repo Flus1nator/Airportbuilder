@@ -58,7 +58,7 @@ function loop() {
 function close() { $("#lm-viewer").classList.add("hidden"); cancelAnimationFrame(W.raf); W.raf = 0; W.no++; }
 function step(d) {
   const ids = [...document.querySelectorAll("#lm-made li[data-id]")].map((x) => x.dataset.id).filter((x, i, a) => a.indexOf(x) === i);
-  if (ids.length) open(ids[(ids.indexOf(W.id) + d + ids.length) % ids.length]);
+  if (ids.length) window.lmView(ids[(ids.indexOf(W.id) + d + ids.length) % ids.length]);
 }
 function status(t) { $("#lm-status").textContent = t; $("#lm-status").classList.toggle("hidden", !t); }
 const texture = (url) => new Promise((ok) => {
@@ -73,10 +73,19 @@ function clear() {
   W.keep = [];
 }
 
+const post = async (path, body) => {
+  const r = await serverFetch(path, { method: "POST", headers: { "X-Token": window.AB_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+};
+const de = (v) => Number(v).toLocaleString("de-DE");
+
+// Eine Landmarke oder eine Gruppe. Bei Gruppen stehen die Modelle in ihren wirklichen Abständen.
 async function open(id) {
   if (!W.renderer) init();
   W.id = id;
-  const no = ++W.no;
+  const no = ++W.no, group = lmGroup(id);
   $("#lm-viewer").style.top = document.querySelector(".topbar").offsetHeight + "px";
   $("#lm-viewer").style.bottom = document.querySelector(".logbar").offsetHeight + "px";
   $("#lm-viewer").classList.remove("hidden");
@@ -84,25 +93,39 @@ async function open(id) {
   if (!W.raf) loop();
   // Schlägt das Laden fehl, darf nicht die vorige Landmarke unter den Knöpfen stehen bleiben
   clear();
-  $("#lm-title").textContent = lmItem(id)?.name || "";
+  const foreign = !group && lmItem(id)?.foreign;
+  $("#lm-title").textContent = group?.name || lmItem(id)?.name || "";
   $("#lm-info").textContent = "";
+  $("#lm-v-photos").disabled = !!(group || foreign);
+  $("#lm-v-change").textContent = group ? "Gruppe ändern" : foreign ? "Durch eigenes Modell ersetzen" : "Landmarke ändern";
   status("Modell wird erzeugt …");
-  let d;
-  try {
-    const r = await serverFetch("/api/landmarks_mesh", { method: "POST", headers: { "X-Token": window.AB_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-    d = await r.json();
-    if (!r.ok) throw new Error(d.error);
-  } catch (e) { if (no === W.no) status("Fehler: " + e.message); return; }
-  const map = await texture(d.tex ? `/api/tex?k=${encodeURIComponent(d.tex)}&t=${encodeURIComponent(window.AB_TOKEN)}` : d.texture);
+  const found = [], failed = [];
+  for (const m of group ? group.members : [id]) {
+    if (group) status(`Modell ${found.length + failed.length + 1} von ${group.members.length} wird erzeugt …`);
+    try { found.push(await post("/api/landmarks_mesh", { id: m })); } catch (e) { failed.push(e.message); }
+    if (no !== W.no) return;
+  }
+  if (!found.length) { status("Fehler: " + failed[0]); return; }
+  const lat = found.reduce((s, d) => s + d.lat, 0) / found.length, lon = found.reduce((s, d) => s + d.lon, 0) / found.length;
+  const my = Math.PI * 6371008.8 / 180, mx = my * Math.cos(lat * Math.PI / 180);
+  const pieces = found.flatMap((d) => [d, ...(d.more || [])].map((p) => ({ d, p })));
+  const maps = await Promise.all(pieces.map(({ d, p }) => (p.tex ? texture(`/api/tex?k=${encodeURIComponent(p.tex)}&t=${encodeURIComponent(window.AB_TOKEN)}`) : p === d && d.texture ? texture(d.texture) : null)));
   if (no !== W.no) return;
-  $("#lm-title").textContent = d.name;
-  $("#lm-info").textContent = [`${Number(d.height).toLocaleString("de-DE")} m hoch`, `${d.triangles.toLocaleString("de-DE")} Dreiecke`, d.source && `Daten: ${d.source}`, d.note].filter(Boolean).join(" · ");
-  const model = add(new THREE.Mesh(geometry(d.mesh), new THREE.MeshStandardMaterial({ map, roughness: 0.8, side: THREE.DoubleSide })));
-  model.rotation.y = -(d.heading || 0) * Math.PI / 180;
-  model.castShadow = model.receiveShadow = true;
-  model.geometry.computeBoundingBox();
-  model.updateMatrixWorld();
-  const b = new THREE.Box3().setFromObject(model), c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
+  const b = new THREE.Box3();
+  pieces.forEach(({ d, p }, i) => {
+    const model = add(new THREE.Mesh(geometry(p.mesh), new THREE.MeshStandardMaterial({ map: maps[i], roughness: 0.8, side: THREE.DoubleSide })));
+    model.position.set((d.lon - lon) * mx, 0, -(d.lat - lat) * my);
+    model.rotation.y = -(d.heading || 0) * Math.PI / 180;
+    model.scale.setScalar(d.scale || 1);
+    model.castShadow = model.receiveShadow = true;
+    model.updateMatrixWorld();
+    b.expandByObject(model);
+  });
+  const first = found[0], count = de(found.reduce((s, d) => s + d.triangles, 0));
+  $("#lm-title").textContent = group ? group.name : first.name;
+  $("#lm-info").textContent = (group ? [`${found.length} Landmarken`, `${count} Dreiecke`, failed.length && `${failed.length} ohne Vorschau`]
+    : [`${de(first.height)} m hoch`, `${count} Dreiecke`, first.source && `Daten: ${first.source}`, first.note]).filter(Boolean).join(" · ");
+  const c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
   const s = Math.max(size.x, size.y, size.z, 15);
   c.y = b.max.y * 0.48;
   W.controls.target.copy(c);
@@ -110,13 +133,13 @@ async function open(id) {
   const off = new THREE.Vector3(1.15, 0.6, 1.35).multiplyScalar(s * k);
   if (s > 1000) off.setLength(Math.max(off.length(), fitDistance(b, c, off, W.camera)));   // große Anlagen ganz ins Bild
   W.camera.position.copy(c).add(off);
-  status(d.ortho.length ? "Luftbild wird geladen …" : "");
-  const my = Math.PI * 6371008.8 / 180, mx = my * Math.cos(d.lat * Math.PI / 180);
-  await Promise.all(d.ortho.map(async (o) => {
+  const ortho = [...new Map(found.flatMap((d) => d.ortho).map((o) => [o.key, o])).values()];
+  status(ortho.length ? "Luftbild wird geladen …" : "");
+  await Promise.all(ortho.map(async (o) => {
     const t = await texture(`/ortho/${o.key}.jpg?t=${window.AB_TOKEN}`);
     if (!t || no !== W.no) return;
     const [[lat0, lon0], [lat1, lon1]] = o.bounds;
-    const x0 = (lon0 - d.lon) * mx, x1 = (lon1 - d.lon) * mx, z0 = -(lat1 - d.lat) * my, z1 = -(lat0 - d.lat) * my;
+    const x0 = (lon0 - lon) * mx, x1 = (lon1 - lon) * mx, z0 = -(lat1 - lat) * my, z1 = -(lat0 - lat) * my;
     const p = add(new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), new THREE.MeshStandardMaterial({ map: t, roughness: 1 })));
     p.rotation.x = -Math.PI / 2;
     p.position.set((x0 + x1) / 2, -0.2 + o.zoom * 0.005, (z0 + z1) / 2);

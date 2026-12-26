@@ -26,7 +26,10 @@ KEYS = ("id", "name", "group", "from", "scale", "heading", "cat", "size", "reach
 
 
 def _public(e: dict) -> dict:
-    return {k: e[k] for k in KEYS if k in e}
+    out = {k: e[k] for k in KEYS if k in e}
+    if e.get("raw") or e.get("model") == "own":             # übernommenes Modell: lib = Eintrag der Bibliothek, falls es eigene Dateien hat
+        out["foreign"], out["lib"] = True, userlib.ref_id(e["raw"][0]["path"]) if e.get("raw") else e.get("item")
+    return out
 
 
 def _built(st: AppState) -> list[dict]:

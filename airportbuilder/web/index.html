@@ -358,6 +358,23 @@
     <section class="area" id="area-landmarks">
       <header class="area-head"><h2>Landmarken</h2><div class="muted small">Ohne Flughafen, für den Rahmen auf der Karte</div></header>
       <div class="steps" id="tab-landmarks">
+        <div class="acts lm-top"><button type="button" id="lm-import-scn" class="btn" aria-expanded="false" aria-controls="li-card">Szenerie importieren …</button></div>
+        <div id="li-card" class="card hidden">
+          <div class="card-title">Szenerie importieren<button type="button" id="li-close" class="btn tiny">Schließen</button></div>
+          <p class="muted small">Ordner oder ZIP einer Szenerie für X-Plane, MSFS oder FSX. Die Quelle bleibt unverändert.</p>
+          <label class="small" for="li-path">Ordner oder ZIP</label>
+          <input id="li-path" type="text" spellcheck="false">
+          <div class="row wrap"><button type="button" class="btn tiny browse hidden" data-for="li-path">Ordner wählen …</button>
+            <button type="button" id="li-zip" class="btn tiny">ZIP wählen …</button><input id="li-file" type="file" accept=".zip" class="hidden">
+            <button type="button" id="li-scan" class="btn tiny primary">Szenerie lesen</button></div>
+          <div id="li-found" class="hidden">
+            <div id="li-notes" class="small muted"></div>
+            <div class="row"><b id="li-title" class="grow"></b><button type="button" id="li-all" class="btn tiny">Alle</button><button type="button" id="li-none" class="btn tiny">Keine</button></div>
+            <ul id="li-list" class="list lm-list lm-long"></ul>
+            <p class="muted small">Ein fertiges fremdes Modell wird nicht in Baukörper zerlegt. Du kannst es verschieben, drehen, skalieren, neu texturieren oder durch ein eigenes ersetzen.</p>
+            <button type="button" id="li-take" class="btn wide accent">Übernehmen</button>
+          </div>
+        </div>
         <section class="step" id="step-lm-area">
           <div class="step-row"><button type="button" class="step-no" data-done="lm-area" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="lm-area" aria-expanded="false" aria-controls="body-lm-area"><span class="step-title">Bereich untersuchen</span><span class="step-sub muted small">Rahmen auf der Karte festlegen</span></button></h3></div>
           <div class="step-body" id="body-lm-area">
@@ -393,16 +410,37 @@
             <ul id="lm-made" class="list lm-list"></ul>
             <div class="acts"><button type="button" id="lm-3d" class="btn">3D-Vorschau</button><button type="button" id="lm-change" class="btn primary">Landmarke ändern</button>
               <button type="button" id="lm-photos" class="btn">Aus Fotos bauen</button><button type="button" class="btn" data-go="lm-import">Weiter zum Import</button></div>
+            <div id="lm-foreign" class="card hidden">
+              <div class="card-title">Übernommenes Modell</div>
+              <div class="row wrap"><label>Kurs (°) <input id="lm-f-heading" type="number" min="0" max="360" step="1"></label>
+                <label>Maßstab (%) <input id="lm-f-scale" type="number" min="10" max="1000" step="1"></label></div>
+              <div class="acts"><button type="button" id="lm-f-move" class="btn">Auf der Karte verschieben</button>
+                <button type="button" id="lm-f-texture" class="btn">Textur ändern</button></div>
+            </div>
             <button type="button" id="lm-clear" class="btn wide danger" disabled>Liste leeren</button>
           </div>
         </section>
         <section class="step" id="step-lm-import">
           <div class="step-row"><button type="button" class="step-no" data-done="lm-import" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="lm-import" aria-expanded="false" aria-controls="body-lm-import"><span class="step-title">Speichern und importieren</span><span class="step-sub muted small">Das ganze Landmarkenset auf einmal</span></button></h3></div>
           <div class="step-body" id="body-lm-import">
+            <div id="lm-mode" class="lm-mode" role="radiogroup" aria-label="Wie importieren?">
+              <label class="check"><input type="radio" name="lm-mode" value="single"> <span>einzeln importieren<br><span class="muted small">je Landmarke ein Eintrag</span></span></label>
+              <label class="check"><input type="radio" name="lm-mode" value="group"> <span>als Gruppe importieren<br><span class="muted small">ein Eintrag, ein Marker, zusammen bearbeiten</span></span></label>
+              <label class="check hidden" id="lm-mode-keep"><input type="radio" name="lm-mode" value="keep"> <span>Gruppen beibehalten<br><span class="muted small">wie im Schritt „Ansehen und verbessern“</span></span></label>
+            </div>
+            <input id="lm-gname" type="text" maxlength="80" class="hidden" aria-label="Name der Gruppe" placeholder="Name der Gruppe">
             <div id="lm-set"></div>
+            <button type="button" id="lm-more" class="btn wide" aria-expanded="false" aria-controls="lm-more-box">+ Weitere Objekte aus Ordner oder ZIP</button>
+            <div id="lm-more-box" class="card hidden">
+              <label class="small" for="lm-more-path">Ordner oder ZIP</label>
+              <input id="lm-more-path" type="text" spellcheck="false">
+              <div class="row wrap"><button type="button" class="btn tiny browse hidden" data-for="lm-more-path">Ordner wählen …</button>
+                <button type="button" id="lm-more-zip" class="btn tiny">ZIP wählen …</button><input id="lm-more-file" type="file" accept=".zip" class="hidden">
+                <button type="button" id="lm-more-add" class="btn tiny primary">Hinzufügen</button></div>
+            </div>
             <div class="card"><label class="check"><input id="lm-to-lib" type="checkbox" checked> <span>In die Bibliothek übernehmen <span class="muted">(Kategorie Landmarken)</span></span></label>
               <label class="check"><input id="lm-to-xp" type="checkbox" checked> <span>In X-Plane importieren <span class="muted">(Ordner b_Airportbuilder_Landmarken)</span></span></label></div>
-            <div class="acts"><button type="button" id="lm-commit" class="btn accent">Landmarkenset übernehmen</button></div>
+            <div class="acts"><button type="button" id="lm-set-3d" class="btn">Ansehen in 3D</button><button type="button" id="lm-commit" class="btn accent">Landmarkenset übernehmen</button></div>
           </div>
         </section>
       </div>
@@ -887,6 +925,7 @@
 <script src="/static/photos.js"></script>
 <script src="/static/drafts.js"></script>
 <script src="/static/landmarks.js"></script>
+<script src="/static/lmgroups.js"></script>
 <script src="/static/region.js"></script>
 <script src="/static/claude.js"></script>
 <script type="module" src="/static/viewer.js"></script>

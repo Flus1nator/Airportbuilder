@@ -14,12 +14,15 @@ const LM = {
   cats: [],                                   // Kategorien mit Titel und Farbe kommen vom Server (lmCats)
   want: lmStoredCats(),
   items: [], on: new Set(), can: new Map(), build: new Set(), photos: new Map(), made: [], off: new Set(), sel: null, open: new Set(), built: [],
-  layer: L.layerGroup(), pins: new Map(), picking: false, title: "", change: "", notes: [], scanned: false,
+  layer: L.layerGroup(), pins: new Map(), picking: false, moving: null, title: "", groups: [], apart: new Set(), openGroup: null, mode: null, change: "", notes: [], scanned: false,
 };
 const lmHere = () => inArea("landmarks");
 const lmItem = (id) => LM.made.find((x) => x.id === id) || LM.items.find((x) => x.id === id) || LM.built.flatMap((b) => b.items).find((x) => x.id === id);
 const lmCat = (it) => LM.cats.find((c) => c.id === (it.cat || "sights")) || { id: "sights", title: "Wahrzeichen", color: "#ffd45e" };
 const lmNum = (v) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 });
+// Gruppen: apart = in dieser Sitzung aufgeteilt gezeigt, weil sie für die Vorschau zu lang sind
+const lmGroup = (id) => LM.groups.find((g) => g.id === id);
+const lmGroupOf = (id) => LM.groups.find((g) => !LM.apart.has(g.id) && g.members.includes(id));
 const lmMade = (id) => LM.made.some((x) => x.id === id);
 const lmOrder = () => LM.cats.filter((c) => LM.items.some((x) => lmCat(x) === c));
 const LM_STATE = { importiert: ["rt-new", "in X-Plane"], vorhanden: ["rt-old", "schon vorhanden"], einfach: ["rt-old", "einfache Form"], fehlt: ["ch-back", "fehlt"] };
@@ -186,7 +189,7 @@ $("#lm-can").addEventListener("click", async (e) => {
 $("#lm-build").addEventListener("click", async () => {
   const d = await withBusy("Landmarken werden erzeugt …", () => api("/api/landmarks_make", { ids: [...LM.build], photos: Object.fromEntries(LM.photos) }));
   if (!d) return;
-  LM.made = d.made; LM.off.clear();
+  lmGot(d); LM.off.clear();
   LM.sel = [...LM.build].find(lmMade) || LM.made[0]?.id;
   LM.on.clear(); LM.can.clear(); LM.build.clear();
   logLine(`${d.count} Landmarken erzeugt und gemerkt`);
@@ -197,12 +200,23 @@ $("#lm-build").addEventListener("click", async () => {
 
 // ------------------------------------------------------------------ 4. Ansehen und verbessern
 function drawMade() {
-  if (!lmMade(LM.sel)) LM.sel = LM.made[0]?.id || null;
-  $("#lm-made").innerHTML = LM.made.map((it) => `<li data-id="${esc(it.id)}" class="${it.id === LM.sel ? "active" : ""}"><button type="button" class="lm-text lm-sel" aria-pressed="${it.id === LM.sel}">${esc(it.name)}
-      <div class="muted small">${it.item ? "Eigenes Modell" : "Vorlage"}${it.height ? `, ${lmNum(it.height)} m hoch` : ""}${it.made_note ? `. ${esc(it.made_note)}` : ""}</div></button>
-      ${it.draft ? '<span class="pill noted">gemerkt</span>' : ""}<button type="button" class="btn tiny lm-drop" title="Verwerfen" aria-label="${esc(it.name)} verwerfen">✕</button></li>`).join("")
+  const groups = LM.groups.filter((g) => !LM.apart.has(g.id) && g.members.some(lmMade));
+  if (!lmMade(LM.sel) && !groups.some((g) => g.id === LM.sel)) LM.sel = groups.find((g) => LM.made[0] && g.members.includes(LM.made[0].id))?.id || LM.made[0]?.id || null;
+  const row = (it, sub = "") => `<li data-id="${esc(it.id)}" class="${sub}${it.id === LM.sel ? "active" : ""}"><button type="button" class="lm-text lm-sel" aria-pressed="${it.id === LM.sel}">${esc(it.name)}
+      <div class="muted small">${it.foreign ? esc(it.source || "Übernommen") : it.item ? "Eigenes Modell" : "Vorlage"}${it.height ? `, ${lmNum(it.height)} m hoch` : ""}${it.made_note ? `. ${esc(it.made_note)}` : ""}</div></button>
+      ${it.draft ? '<span class="pill noted">gemerkt</span>' : ""}<button type="button" class="btn tiny lm-drop" title="Verwerfen" aria-label="${esc(it.name)} verwerfen">✕</button></li>`;
+  const groupRow = (g) => {
+    const its = LM.made.filter((x) => g.members.includes(x.id)), open = LM.openGroup === g.id;
+    return `<li data-id="${esc(g.id)}" class="${g.id === LM.sel ? "active" : ""}"><button type="button" class="btn tiny lm-unfold" aria-expanded="${open}" aria-label="${esc(g.name)}: Landmarken zeigen">${open ? "▾" : "▸"}</button>
+      <button type="button" class="lm-text lm-sel" aria-pressed="${g.id === LM.sel}">${esc(g.name)}<div class="muted small">Gruppe, ${g.members.length} Landmarken</div></button>
+      ${its.some((x) => x.draft) ? '<span class="pill noted">gemerkt</span>' : ""}<button type="button" class="btn tiny lm-drop" title="Verwerfen" aria-label="${esc(g.name)} verwerfen">✕</button></li>${open ? its.map((x) => row(x, "lm-sub ")).join("") : ""}`;
+  };
+  $("#lm-made").innerHTML = groups.map(groupRow).join("") + LM.made.filter((x) => !groups.some((g) => g.members.includes(x.id))).map((x) => row(x)).join("")
     || '<li class="muted">Noch nichts erzeugt.</li>';
   for (const id of ["lm-3d", "lm-change", "lm-photos"]) $("#" + id).disabled = !LM.sel;
+  if (lmGroup(LM.sel) || lmItem(LM.sel)?.foreign) $("#lm-photos").disabled = true;
+  $("#lm-change").textContent = lmGroup(LM.sel) ? "Gruppe ändern" : lmItem(LM.sel)?.foreign ? "Durch eigenes Modell ersetzen" : "Landmarke ändern";
+  drawForeign();
   $("#lm-clear").disabled = !LM.made.length;
 }
 $("#lm-clear").addEventListener("click", async () => {
@@ -212,7 +226,7 @@ $("#lm-clear").addEventListener("click", async () => {
     "In Bibliothek und X-Plane ändert sich nichts."].filter(Boolean);
   if (await ask("Liste leeren?", lines.map((t) => `<p>${t}</p>`).join(""), [["", "Abbrechen"], ["go", "Liste leeren", "primary"]]) !== "go") return;
   try {
-    LM.made = (await api("/api/landmarks_drop", { ids: LM.made.map((x) => x.id) })).made;
+    lmGot(await api("/api/landmarks_drop", { ids: LM.made.map((x) => x.id) }));
     LM.off.clear(); await loadLibrary();
     logLine(n === 1 ? "1 Landmarke aus der Liste entfernt." : `${n} Landmarken aus der Liste entfernt.`);
   } catch (x) { alert(x.message); }
@@ -221,25 +235,28 @@ $("#lm-clear").addEventListener("click", async () => {
 $("#lm-made").addEventListener("click", async (e) => {
   const id = e.target.closest("li")?.dataset.id;
   if (!id) return;
-  if (e.target.closest(".lm-drop")) {
-    const it = lmItem(id);
-    if (!confirm(`„${it.name}“ verwerfen?${it.draft ? " Deine Änderungen daran gehen verloren." : ""}`)) return;
-    try { LM.made = (await api("/api/landmarks_drop", { id })).made; await loadLibrary(); } catch (x) { alert(x.message); }
-  } else { LM.sel = id; lmShow(id); }
+  const g = lmGroup(id);
+  if (e.target.closest(".lm-unfold")) LM.openGroup = LM.openGroup === id ? null : id;
+  else if (e.target.closest(".lm-drop")) {
+    const its = g ? LM.made.filter((x) => g.members.includes(x.id)) : [lmItem(id)];
+    if (!confirm(`„${(g || its[0]).name}“${g ? ` mit ${its.length} Landmarken` : ""} verwerfen?${its.some((x) => x.draft) ? " Deine Änderungen daran gehen verloren." : ""}`)) return;
+    try { lmGot(await api("/api/landmarks_drop", { ids: its.map((x) => x.id) })); await loadLibrary(); } catch (x) { alert(x.message); }
+  } else if (g) { LM.sel = id; lmFit(g); } else { LM.sel = id; lmShow(id); }
   lmDraw();
 });
 const lmBack = (from) => (from === "3d" ? "Zurück zur 3D-Vorschau" : "Zurück zu den Landmarken");
 async function lmSaved(id, item, from) {
-  try { LM.made = (await api("/api/landmarks_use", { id, item: item.id })).made; } catch (x) { alert(x.message); }
+  try { lmGot(await api("/api/landmarks_use", { id, item: item.id })); } catch (x) { alert(x.message); }
   LM.sel = id; lmDraw();
   logLine(`„${item.name}“ gemerkt. In Bibliothek und X-Plane kommt es mit dem Landmarkenset.`);
   if (from === "3d") window.AB_landmark3d(id);
 }
 async function lmEdit(id, from) {
+  if (lmGroup(id)) return lmEditGroup(id, from);
   const d = await withBusy("Vorlage wird geöffnet …", () => api("/api/landmarks_recipe", { id }));
   if (!d) return;
   if (d.notes.length) logLine(d.notes.join(". "));
-  window.AB_photo.adopt(d, { back: lmBack(from), draft: true, onBack: () => { if (from === "3d") window.AB_landmark3d(id); }, onSave: (item) => lmSaved(id, item, from) });
+  window.AB_photo.adopt(d, { back: lmBack(from), draft: true, shadow: d.shadow, onBack: () => { if (from === "3d") window.AB_landmark3d(id); }, onSave: (item) => lmSaved(id, item, from) });
 }
 async function lmFromPhotos(id, from) {
   const d = await withBusy("Vorlage wird geöffnet …", () => api("/api/landmarks_recipe", { id }));
@@ -247,7 +264,7 @@ async function lmFromPhotos(id, from) {
   const it = lmItem(id);
   window.AB_auto.start({ landmark: id, data: d, lat: it.lat, lon: it.lon, back: lmBack(from), onBack: () => { if (from === "3d") window.AB_landmark3d(id); }, onSave: (item) => lmSaved(id, item, from) });
 }
-$("#lm-3d").addEventListener("click", () => window.AB_landmark3d(LM.sel));
+$("#lm-3d").addEventListener("click", () => lmView(LM.sel));
 $("#lm-change").addEventListener("click", () => lmEdit(LM.sel));
 $("#lm-photos").addEventListener("click", () => lmFromPhotos(LM.sel));
 
@@ -256,15 +273,16 @@ const lmKeep = () => LM.made.filter((x) => !LM.off.has(x.id));
 function drawSet() {
   $("#lm-set").innerHTML = LM.made.length ? `<ul class="list lm-list">${LM.made.map((it) => `<li data-id="${esc(it.id)}"><label class="check grow"><input type="checkbox" class="lm-keep"${LM.off.has(it.id) ? "" : " checked"}> ${esc(it.name)}</label>
     ${it.draft ? '<span class="pill noted">gemerkt</span>' : ""}</li>`).join("")}</ul>` : '<p class="muted small">Noch nichts erzeugt. Untersuche zuerst einen Bereich und wähle Funde aus.</p>';
-  $("#lm-commit").disabled = !lmKeep().length || !($("#lm-to-lib").checked || $("#lm-to-xp").checked);
+  drawMode();
+  $("#lm-commit").disabled = !lmKeep().length || (lmMode() === "group" && lmKeep().length < 2) || !($("#lm-to-lib").checked || $("#lm-to-xp").checked);
 }
 $("#lm-set").addEventListener("change", (e) => { LM.off[e.target.checked ? "delete" : "add"](e.target.closest("li").dataset.id); lmDraw(); });
 for (const id of ["lm-to-lib", "lm-to-xp"]) $("#" + id).addEventListener("change", drawSet);
 $("#lm-commit").addEventListener("click", async () => {
   const ids = lmKeep().map((x) => x.id), lib = $("#lm-to-lib").checked, xp = $("#lm-to-xp").checked;
-  const d = await withBusy("Landmarkenset wird geschrieben …", () => api("/api/landmarks_commit", { ids, lib, xp, change: LM.change }));
+  const d = await withBusy("Landmarkenset wird geschrieben …", () => api("/api/landmarks_commit", { ids, lib, xp, change: LM.change, ...lmGroupWish() }));
   if (!d) return;
-  LM.made = d.made; LM.built = d.built;
+  LM.mode = null; lmGot(d);
   await loadLibrary(); refreshChanges(); lmDraw();
   if (lib) logLine(`${d.count} Landmarken in der Bibliothek, Kategorie Landmarken`);
   if (d.change && !await lmImport(d.change, ids)) return;
@@ -279,6 +297,13 @@ async function lmImport(change, ids) {
   return true;
 }
 
+// Antwort des Servers übernehmen
+function lmGot(d) {
+  if (d.made) LM.made = d.made;
+  if (d.built) LM.built = d.built;
+  if (d.groups) LM.groups = d.groups;
+}
+
 // ------------------------------------------------------------------ Zeichnen
 function lmDraw() {
   drawFinds(); drawCan(); drawMade(); drawSet(); drawPins(); drawOrthoBar();
@@ -291,13 +316,23 @@ function lmDraw() {
 function drawPins() {
   LM.layer.clearLayers(); LM.pins.clear();
   const all = new Map([...LM.built.flatMap((b) => b.items), ...LM.items, ...LM.made].map((x) => [x.id, x]));
+  for (const g of LM.groups) {                   // eine Gruppe, ein Marker
+    const its = g.members.map((i) => all.get(i)).filter(Boolean);
+    if (its.length < 2 || LM.apart.has(g.id)) continue;
+    const at = [its.reduce((s, x) => s + x.lat, 0) / its.length, its.reduce((s, x) => s + x.lon, 0) / its.length], on = LM.sel === g.id;
+    const pin = L.circleMarker(at, { radius: on ? 12 : 10, weight: 4, color: on ? "#ffffff" : "#4fd08a", fillColor: lmCat(its[0]).color, fillOpacity: .9 });
+    pin.bindTooltip(`${esc(g.name)}, ${its.length} Landmarken`);
+    pin.on("click", (e) => { L.DomEvent.stop(e); if (LM.picking || LM.moving) return; LM.sel = g.id; lmDraw(); lmView(g.id); });
+    pin.addTo(LM.layer); LM.pins.set(g.id, pin);
+    its.forEach((x) => all.delete(x.id));
+  }
   for (const it of all.values()) {
     const made = lmMade(it.id) || LM.built.some((b) => b.items.some((x) => x.id === it.id)), on = LM.on.has(it.id) || LM.build.has(it.id) || (made && LM.sel === it.id);
     const pin = L.circleMarker([it.lat, it.lon], { radius: on ? 9 : 7, weight: on || made ? 3 : 1.5, color: on ? "#ffffff" : made ? "#4fd08a" : "#10151d", fillColor: lmCat(it).color, fillOpacity: .9 });
     pin.bindTooltip(`${esc(it.name)}${it.height ? `, ${lmNum(it.height)} m` : ""}`);
     pin.on("click", (e) => {
       L.DomEvent.stop(e);
-      if (LM.picking) return;
+      if (LM.picking || LM.moving) return;
       if (made) { LM.sel = it.id; lmDraw(); window.AB_landmark3d(it.id); return; }
       LM.on[LM.on.has(it.id) ? "delete" : "add"](it.id); LM.open.add(lmCat(it).id);
       if (!at("lm-pick")) go("lm-pick");
@@ -308,14 +343,14 @@ function drawPins() {
 }
 async function lmLoad() {
   await lmCats();
-  try { const d = await api("/api/landmarks", {}); LM.built = d.built; LM.made = d.made; } catch (_) { LM.built = []; }
+  try { lmGot(await api("/api/landmarks", {})); } catch (_) { LM.built = []; }
   lmDraw();
 }
 let lmWas = false;
 window.addEventListener("ab-nav", () => {
   const on = lmHere();
   if (on && !lmWas) { LM.layer.addTo(map); lmLoad(); }
-  if (!on) { LM.layer.remove(); lmPick(false); }
+  if (!on) { LM.layer.remove(); lmPick(false); lmMove(null); }
   lmWas = on;
   showFrame();
 });
@@ -355,5 +390,6 @@ $("#lm-found-list").addEventListener("click", async (e) => {
     go("lm-pick"); lmDraw();
   } catch (x) { alert(x.message); }
 });
-drawCats(); lmDraw();
+// lmgroups.js zeichnet mit und ist erst danach geladen
+window.addEventListener("DOMContentLoaded", () => { drawCats(); lmDraw(); });
 refreshChanges();
