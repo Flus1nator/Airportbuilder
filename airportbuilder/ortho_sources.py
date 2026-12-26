@@ -48,11 +48,11 @@ class Cancelled(Exception):
 
 
 class Unreachable(RuntimeError):
-    """Der Dienst antwortet nicht. wait: So viele Sekunden will er selbst in Ruhe gelassen werden."""
+    """Der Dienst antwortet nicht. wait: So viele Sekunden will er selbst in Ruhe gelassen werden, busy: 429 oder 503."""
 
-    def __init__(self, text: str, wait: float = 0.0) -> None:
+    def __init__(self, text: str, wait: float = 0.0, busy: bool = False) -> None:
         super().__init__(text)
-        self.wait = wait
+        self.wait, self.busy = wait, busy
 
 
 def retry_after(value: str | None) -> float | None:
@@ -218,14 +218,14 @@ def enlarged(up: bytes, x: int, y: int) -> bytes:
     return _jpeg(im.crop((x % 2 * w, y % 2 * h, x % 2 * w + w, y % 2 * h + h)).resize((256, 256), Image.BICUBIC))
 
 
-def block_url(src: Source, z: int, bx: int, by: int) -> str:
-    """Abfrage eines WMS-Dienstes nach BLOCK x BLOCK Bildkacheln."""
+def block_url(src: Source, z: int, bx: int, by: int, n: int = BLOCK) -> str:
+    """Abfrage eines WMS-Dienstes nach n x n Bildkacheln."""
     size = 2 * MERCATOR / 2 ** z
-    w, n = bx * size - MERCATOR, MERCATOR - by * size
+    w, top = bx * size - MERCATOR, MERCATOR - by * size
     query = urllib.parse.urlencode({
         "SERVICE": "WMS", "VERSION": "1.1.1", "REQUEST": "GetMap", "LAYERS": src.layer, "STYLES": "",
-        "SRS": "EPSG:3857", "BBOX": f"{w:.4f},{n - BLOCK * size:.4f},{w + BLOCK * size:.4f},{n:.4f}",
-        "WIDTH": BLOCK * 256, "HEIGHT": BLOCK * 256, "FORMAT": "image/jpeg"})
+        "SRS": "EPSG:3857", "BBOX": f"{w:.4f},{top - n * size:.4f},{w + n * size:.4f},{top:.4f}",
+        "WIDTH": n * 256, "HEIGHT": n * 256, "FORMAT": "image/jpeg"})
     return f"{src.url}?{query}"
 
 
@@ -281,6 +281,7 @@ class TileStore:
         self.folder = Path(folder)
         self.pool = ThreadPoolExecutor(THREADS, thread_name_prefix="kachel")
         self.loaders = ThreadPoolExecutor(LOADERS, thread_name_prefix="lader")
+        self.raters = ThreadPoolExecutor(8, thread_name_prefix="messen")        # Einstufung der Quellen (ortho_rate)
         self.session = Session()
         self.paces: dict[str, "Pace"] = {}                  # Tempo je Quelle (ortho_fetch), gilt über Aufträge hinweg
         self.failed = 0
@@ -293,6 +294,30 @@ class TileStore:
     def try_again(self) -> None:
         """Der Nutzer startet selbst einen neuen Versuch: auch ausgefallene Dienste sofort wieder fragen."""
         self._down.clear()
+
+    def paused(self, src: Source) -> str:
+        """Meldung, solange ein ausgefallener Dienst nicht gefragt wird; sonst leer."""
+        until, why = self._down.get(src.key, (0.0, ""))
+        return why if time.monotonic() < until else ""
+
+    def probe(self, src: Source, z: int, x: int, y: int, timeout: float) -> bytes | None:
+        """Ein kleines Bild zum Messen: ein Versuch, am Zwischenspeicher vorbei. None, wenn der Dienst dort keines hat."""
+        url = block_url(src, z, x, y, 1) if src.layer else tile_url(src, z, x, y)
+        try:
+            r = self.session.get(url, {"User-Agent": f"Airportbuilder/{__version__}"}, timeout)
+        except OSError as ex:
+            raise Unreachable("nicht erreichbar") from ex
+        if r.status in (429, 503):
+            raise Unreachable("Der Dienst ist überlastet", retry_after(r.headers.get("Retry-After")) or 0.0, busy=True)
+        if r.status in (204, 400, 404) or (r.headers.get("X-VE-Tile-Info") or "") == "no-tile":
+            return None
+        if r.status != 200:
+            raise Unreachable(f"antwortet mit Fehler {r.status}")
+        try:
+            Image.open(io.BytesIO(r.data)).verify()
+        except (OSError, SyntaxError, ValueError) as ex:
+            raise Unreachable("die Antwort ist kein Bild") from ex
+        return r.data
 
     def failures(self, points: list[tuple[float, float]], src: Source | None) -> list[str]:
         """Gerade nicht erreichbare Dienste, deretwegen an diesen Stellen Bilder fehlen."""
@@ -527,14 +552,14 @@ class TileStore:
         return out
 
 
-def capture_date(src: Source, lat: float, lon: float) -> str:
+def capture_date(src: Source, lat: float, lon: float, timeout: float = 20) -> str:
     """Aufnahmemonat laut Dienst, z. B. "2024-05"; leer, wenn er keinen nennt."""
     if not src.info_url:
         return ""
     d = 0.0005
     url = src.info_url.format(bbox=f"{lon - d:.6f},{lat - d:.6f},{lon + d:.6f},{lat + d:.6f}")
     try:
-        with urlopen(urllib.request.Request(url, headers={"User-Agent": f"Airportbuilder/{__version__}"}), timeout=20) as r:
+        with urlopen(urllib.request.Request(url, headers={"User-Agent": f"Airportbuilder/{__version__}"}), timeout=timeout) as r:
             m = re.search(r"FECHA\s*=\s*'([\d-]+)'", r.read(20000).decode("utf-8", "replace"))
     except OSError:
         return ""
