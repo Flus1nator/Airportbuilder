@@ -36,10 +36,10 @@ MAX_PLACED = 3000
 
 # ------------------------------------------------------------------ Quelle öffnen
 
-def _unzip(path: Path, cache: Path) -> Path:
-    """ZIP in den Zwischenspeicher entpacken: nur Szeneriedateien, keine Pfade nach außen."""
+def _unzip(path: Path, cache: Path, everything: bool = False) -> Path:
+    """ZIP in den Zwischenspeicher entpacken: nur Szeneriedateien (everything: alle), keine Pfade nach außen."""
     st = path.stat()
-    out = cache / "szenerie" / hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:16]
+    out = cache / "szenerie" / hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}{'|alles' if everything else ''}".encode()).hexdigest()[:16]
     if (out / ".fertig").is_file():
         return out
     shutil.rmtree(out, ignore_errors=True)
@@ -48,7 +48,7 @@ def _unzip(path: Path, cache: Path) -> Path:
             infos = []
             for i in z.infolist():
                 parts = PurePosixPath(i.filename.replace("\\", "/")).parts
-                if i.is_dir() or not parts or PurePosixPath(parts[-1]).suffix.lower() not in KEEP:
+                if i.is_dir() or not parts or (not everything and PurePosixPath(parts[-1]).suffix.lower() not in KEEP):
                     continue
                 if parts[0].startswith("/") or any(p == ".." or ":" in p for p in parts):
                     raise ValueError("Die ZIP-Datei enthält unzulässige Pfade.")
@@ -71,10 +71,11 @@ def _unzip(path: Path, cache: Path) -> Path:
     return out
 
 
-def open_source(source: str, cache: Path) -> Path:
+def open_source(source: str, cache: Path, everything: bool = False) -> Path:
+    """everything: alle Dateien eines ZIP entpacken, zum Weitergeben des ganzen Pakets (sonst nur, was der Import liest)."""
     p = Path(source.strip().strip('"'))
     if p.is_file() and p.suffix.lower() == ".zip":
-        return _unzip(p, cache)
+        return _unzip(p, cache, everything)
     if p.is_dir():
         return p
     raise ValueError("Pfad nicht gefunden: " + str(p))

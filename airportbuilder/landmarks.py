@@ -35,7 +35,7 @@ DATA = Path(__file__).resolve().parent / "data" / "landmarks.json"
 OSM_API = "https://api.openstreetmap.org/api/0.6/map.json"
 NEAR_M = 90.0                                   # so weit um eine Landmarke wird die Szenerie geprüft
 SKIP_PACKS = ("zortho", "yortho", "z_ortho", "y_ortho")
-MAX_TRIANGLES = 60_000
+MAX_TRIANGLES = 500_000
 
 
 # ------------------------------------------------------------------ Katalog und eigene Einträge
@@ -51,14 +51,16 @@ def state_path() -> Path:
 
 def load_state() -> dict:
     """off: abgewählt, heights: geänderte Höhen, custom: selbst hinzugefügte Landmarken,
-    models: eigenes Modell je Landmarke (Eintrag der Gebäudebibliothek), made: erzeugt, aber noch nicht importiert."""
+    models: eigenes Modell je Landmarke (Eintrag der Gebäudebibliothek), made: erzeugt, aber noch nicht importiert,
+    edits: im Reiter „Tools“ abgeschaltet oder verschoben ({id: {off, lat, lon, heading}}), groups: Gruppen."""
     try:
         data = json.loads(state_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
     return {"off": list(data.get("off") or []), "heights": dict(data.get("heights") or {}),
-            "custom": list(data.get("custom") or []), "models": dict(data.get("models") or {}), "made": dict(data.get("made") or {})}
+            "custom": list(data.get("custom") or []), "models": dict(data.get("models") or {}), "made": dict(data.get("made") or {}),
+            "edits": dict(data.get("edits") or {}), "groups": list(data.get("groups") or [])}
 
 
 def save_state(state: dict) -> None:
@@ -115,8 +117,12 @@ def own_model(ident: str, state: dict | None = None) -> dict | None:
 
 def with_model(e: Entry, state: dict | None = None) -> Entry:
     """Lage und Höhe vom eigenen Modell übernehmen, falls es eines gibt."""
+    if e.get("raw"):                            # aus einem fremden Paket, wie es dort stand
+        return e
     it = own_model(e["id"], state)
     if it is None:
+        if e.get("model") == "own" and e.get("item"):       # übernommenes Modell, es kann an mehreren Stellen stehen
+            return e
         return {k: v for k, v in e.items() if k not in ("item", "zones")}
     s = it["site"]
     return {**e, "item": it["id"], "lat": s["lat"], "lon": s["lon"], "heading": s["heading"], "height": it["height_m"],
@@ -125,7 +131,7 @@ def with_model(e: Entry, state: dict | None = None) -> Entry:
 
 def zones(entry: Entry) -> list[Box]:
     """Bereiche, in denen vorhandene Objekte ausgeblendet werden."""
-    if entry.get("item"):
+    if entry.get("item") or entry.get("raw"):
         return [tuple(z) for z in entry.get("zones") or []]
     z = clear_box(entry)
     return [z] if z else []
@@ -141,10 +147,60 @@ def clear_box(entry: Entry) -> Box | None:
     return s, w, n, e
 
 
-def build_landmarks(items: Iterable[Entry], out_dir: Path, log: Log = print) -> list[DsfItem]:
-    """Modelle nach out_dir/objects/landmarken schreiben; liefert die Platzierungen für die DSF."""
+def edited(e: Entry, edits: dict[str, dict]) -> Entry:
+    """Eintrag mit den Verschiebungen aus dem Reiter „Tools“."""
+    x = edits.get(e["id"]) or {}
+    if "lat" not in x or "lon" not in x:
+        return e
+    lat, lon = float(x["lat"]), float(x["lon"])
+    heading = float(x.get("heading", e.get("heading") or 0))
+    out = {**e, "lat": lat, "lon": lon, "heading": heading}
+    dy, dx = lat - e["lat"], lon - e["lon"]
+    if e.get("zones"):
+        out["zones"] = [[z[0] + dy, z[1] + dx, z[2] + dy, z[3] + dx] for z in e["zones"]]
+    if e.get("raw"):
+        from .pack_edit import shifted
+        turn = heading - float(e.get("heading") or 0)
+        moved = []
+        for r in e["raw"]:
+            it = raw_item(r)
+            ea, no = to_local([(it.lon, it.lat)], (e["lon"], e["lat"]))[0]
+            a = math.radians(turn)
+            at = offset_point((lon, lat), ea * math.cos(a) + no * math.sin(a), no * math.cos(a) - ea * math.sin(a))
+            it = shifted(it, (*at, it.heading + turn))
+            moved.append({**r, "lon": it.lon, "lat": it.lat, "heading": it.heading, "windings": it.windings})
+        out["raw"] = moved
+    return out
+
+
+def raw_item(r: dict) -> DsfItem:
+    return DsfItem(r["kind"], r["path"], float(r["lon"]), float(r["lat"]), float(r.get("heading") or 0), r.get("elevation"),
+                   bool(r.get("agl")), int(r.get("param") or 0), [[tuple(p) for p in w] for w in r.get("windings") or []])
+
+
+def _raw(e: Entry, out_dir: Path) -> list[DsfItem]:
+    """Übernommene Platzierungen: eigene Dateien des fremden Pakets liegen in der Bibliothek, der Rest sind Verweise."""
+    out = []
+    for r in e["raw"]:
+        it = raw_item(r)
+        if iid := userlib.ref_id(it.path):
+            home = f"objects/landmarken/{e['id']}_{iid}"
+            if not (out_dir / home).is_dir():
+                userlib.load_item(iid)                      # verständliche Meldung, wenn der Eintrag gelöscht wurde
+                shutil.copytree(userlib.item_dir(iid), out_dir / home, ignore=shutil.ignore_patterns("item.json", userlib.RECIPE, "foto_*"))
+            it.path = f"{home}/{it.path.rsplit('/', 1)[1]}"
+        out.append(it)
+    return out
+
+
+def build_landmarks(items: Iterable[Entry], out_dir: Path, log: Log = print) -> list[DsfItem | list[DsfItem]]:
+    """Modelle nach out_dir/objects/landmarken schreiben; liefert je Eintrag die Platzierung (oder mehrere) für die DSF."""
     placed = []
     for e in items:
+        if e.get("raw"):
+            placed.append(_raw(e, out_dir))
+            log(f"  {e['name']}: aus einem vorhandenen Paket")
+            continue
         if e.get("item"):
             path = f"objects/landmarken/{e['id']}/{userlib.load_item(e['item'])['obj'].rsplit('/', 1)[1]}"
             shutil.copytree(userlib.item_dir(e["item"]), out_dir / "objects" / "landmarken" / e["id"],
@@ -179,8 +235,11 @@ def pack_ids(pack: Path) -> list[str]:
         return []
 
 
-def build_pack(root: Path, items: list[Entry], out: Path, dsftool: Path | None = None, log: Log = print) -> dict:
-    """Paket vollständig neu schreiben (im Arbeitsordner). Bei Fehlern bleibt die vorige Fassung erhalten."""
+def build_pack(root: Path, items: list[Entry], out: Path, dsftool: Path | None = None, log: Log = print,
+               edits: dict[str, dict] | None = None, groups: list[dict] | None = None) -> dict:
+    """Paket vollständig neu schreiben (im Arbeitsordner). Bei Fehlern bleibt die vorige Fassung erhalten.
+
+    edits: Bearbeitungen aus dem Reiter „Tools“, nur für das gemeinsame Paket in X-Plane. groups: Gruppen für die Kennzeichnung."""
     if not items:
         raise ValueError("Es ist keine Landmarke ausgewählt.")
     tool = find_dsftool(dsftool, root)
@@ -190,18 +249,21 @@ def build_pack(root: Path, items: list[Entry], out: Path, dsftool: Path | None =
     shutil.rmtree(tmp, ignore_errors=True)
     try:
         log(f"{len(items)} Landmarken werden erzeugt …")
-        placed = build_landmarks(items, tmp, log)
+        shown = [edited(e, edits or {}) for e in items if not ((edits or {}).get(e["id"]) or {}).get("off")]
+        tmp.mkdir(parents=True)
+        placed = build_landmarks(shown, tmp, log) if shown else []
         tiles: dict[tuple[int, int], list[tuple[Entry, DsfItem]]] = {}
-        for e, it in zip(items, placed):
-            tiles.setdefault(tile_of(it.lon, it.lat), []).append((e, it))
+        for e, its in zip(shown, placed):
+            for it in its if isinstance(its, list) else [its]:
+                tiles.setdefault(tile_of(it.lon, it.lat), []).append((e, it))
         for tile, group in sorted(tiles.items()):
-            free = [z for e, _ in group for z in zones(e)]
+            free = list(dict.fromkeys(tuple(z) for e, _ in group for z in zones(e)))
             txt = tmp / f"{tile_name(tile)}.txt"
             txt.write_text(dsf_text(tile, [], free, ("obj", "fac"), [it for _, it in group]),
                            encoding="utf-8", newline="\n")
             compile_dsf(tool, txt, tmp / tile_relpath(tile))
             txt.unlink()
-        (tmp / MARKER).write_text(json.dumps({"version": __version__, "landmarks": [e["id"] for e in items]}),
+        (tmp / MARKER).write_text(json.dumps({"version": __version__, "landmarks": [e["id"] for e in items], "groups": groups or []}, ensure_ascii=False),
                                   encoding="utf-8")
         (tmp / "LIESMICH.txt").write_text(
             f"Landmarken, erzeugt mit Airportbuilder {__version__}.\n\n"
@@ -219,7 +281,9 @@ def build_pack(root: Path, items: list[Entry], out: Path, dsftool: Path | None =
 
 def _photo_credits(items: list[Entry]) -> str:
     lines = [c for e in items if e.get("item") for c in userlib.load_item(e["item"]).get("credits") or []]
-    return "Fotos als Vorlage für Farben und Flächen:\n" + "".join(f"- {c}\n" for c in dict.fromkeys(lines)) if lines else ""
+    foreign = list(dict.fromkeys(e["from"] for e in items if e.get("from")))
+    text = "Fotos als Vorlage für Farben und Flächen:\n" + "".join(f"- {c}\n" for c in dict.fromkeys(lines)) if lines else ""
+    return text + ("Übernommen aus vorhandenen Szenerien, es gelten deren Lizenzen:\n" + "".join(f"- {c}\n" for c in foreign) if foreign else "")
 
 
 # ------------------------------------------------------------------ Was steht schon in der Szenerie?

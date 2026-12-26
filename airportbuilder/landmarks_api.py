@@ -117,6 +117,12 @@ def api_mesh(st: AppState, body: dict) -> dict:
         if not d:
             raise ValueError("Das Modell konnte nicht gelesen werden.")
         return {**out, "triangles": len(d["idx"]) // 3, "note": "Eigenes Modell", "mesh": d, "tex": d.get("tex")}
+    if e.get("raw"):
+        path = e["raw"][0]["path"]
+        d = st.meshes.obj_json(path, st.library()) if path.lower().endswith((".obj", ".agp")) else None
+        if not d:
+            raise ValueError(f"„{e['name']}“ hat keine 3D-Vorschau. In X-Plane steht es wie im ursprünglichen Paket.")
+        return {**out, "triangles": len(d["idx"]) // 3, "note": "Aus einem vorhandenen Paket", "mesh": d, "tex": d.get("tex")}
     mesh = landmarks.build_mesh(e)
     return {**out, "triangles": mesh.triangles, "note": e.get("note", ""), "mesh": mesh.json(""), "texture": _png(textures(mesh)[0])}
 
@@ -192,7 +198,7 @@ def api_build(st: AppState, body: dict) -> dict:
                 e = _find(st, i)
                 if e.get("model") == "site" and not e.get("item"):
                     e = _make(st, e, [])
-                elif not e.get("item"):
+                elif not e.get("item") and not e.get("raw"):
                     landmarks.build_mesh(e)
                 items.append({k: v for k, v in e.items() if k not in ("status", "info", "score", "tags")})
             except ValueError as ex:
@@ -313,7 +319,7 @@ def api_make(st: AppState, body: dict) -> dict:
                 e = _find(st, str(i))
                 if e.get("model") == "site" and not e.get("item"):
                     e = _make(st, e, [str(p) for p in chosen.get(str(i)) or []])
-                elif not e.get("item"):
+                elif not e.get("item") and not e.get("raw"):
                     landmarks.build_mesh(e)
                 done.append(e)
                 st.log(f"Erzeugt: {e['name']}")
@@ -383,6 +389,8 @@ def api_drop(st: AppState, body: dict) -> dict:
 
 def _to_library(st: AppState, e: dict) -> None:
     """Landmarke in die eigene Bibliothek: gemerktes Modell freigeben, Vorlagen als fertiges Modell ablegen."""
+    if e.get("raw"):                            # steht seit der Übernahme schon in der Bibliothek
+        return
     if e.get("item"):
         library_api.api_library_keep(st, {"ids": [e["item"]]})
         return

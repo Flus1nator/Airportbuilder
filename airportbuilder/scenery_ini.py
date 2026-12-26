@@ -109,8 +109,8 @@ def register(root: Path, packs: list[Path], place: str) -> bool:
     return True
 
 
-def switch(root: Path, pack: Path, on: bool) -> bool:
-    """Eintrag ein- oder ausschalten; ein fehlender kommt zu den Orthos. Liefert, ob sich etwas geändert hat."""
+def switch(root: Path, pack: Path, on: bool, place: str = "ortho") -> bool:
+    """Eintrag ein- oder ausschalten; ein fehlender kommt an den Platz place (wie bei register). Liefert, ob sich etwas geändert hat."""
     lines = read(root)
     names = {entry(root, pack), f"SCENERY_PACK {pack}/"}
     names |= {f"SCENERY_PACK {str(pack).replace(chr(92), '/')}/"}
@@ -128,9 +128,9 @@ def switch(root: Path, pack: Path, on: bool) -> bool:
             break
     else:
         if on:
-            return register(root, [pack], "ortho")
-        register(root, [pack], "ortho")
-        return switch(root, pack, False)
+            return register(root, [pack], place)
+        register(root, [pack], place)
+        return switch(root, pack, False, place)
     write(root, lines)
     return True
 
@@ -154,6 +154,54 @@ def unregister(root: Path, packs: list[Path]) -> bool:
         return False
     write(root, left)
     return True
+
+
+# ------------------------------------------------------------------ Eine Bearbeitung einsetzen und zurücknehmen
+
+def _keys(lines: list[str]) -> list[tuple[str, int]]:
+    """Kennung je Zeile, unabhängig von ein oder aus. Doppelte und fremde Zeilen werden durchgezählt."""
+    seen: dict[str, int] = {}
+    out = []
+    for x in lines:
+        m = _WORD.match(x.strip())
+        k = "pack|" + os.path.normcase(m[2].replace("\\", "/").rstrip("/")).lower() if m else "zeile|" + x.strip()
+        seen[k] = seen.get(k, 0) + 1
+        out.append((k, seen[k]))
+    return out
+
+
+def _still(a: list, b: list) -> set:
+    """Kennungen, die in beiden Listen in derselben Folge stehen (längste gemeinsame Folge)."""
+    from difflib import SequenceMatcher
+    m = SequenceMatcher(None, a, b, autojunk=False)
+    return {k for i, _, n in m.get_matching_blocks() for k in a[i:i + n]}
+
+
+def patch(now: list[str], old: list[str], new: list[str]) -> list[str]:
+    """Den Unterschied von old nach new auf now anwenden. Zeilen, die inzwischen jemand anderes geändert hat, bleiben.
+
+    Mit vertauschten Listen nimmt das eine Bearbeitung zurück."""
+    if now == old:
+        return list(new)
+    ko, kn, kc = _keys(old), _keys(new), _keys(now)
+    was, will, line = dict(zip(ko, old)), dict(zip(kn, new)), dict(zip(kc, now))
+    calm = _still(ko, kn)
+    order = list(kc)
+    for k in kn:
+        if k in was and k in line and line[k].strip() == was[k].strip() and will[k] != was[k]:
+            line[k] = will[k]                               # ein- oder ausgeschaltet
+    for k in ko:
+        if k not in will and k in line and line[k].strip() == was[k].strip():
+            order.remove(k)                                 # entfernt
+    for i, k in enumerate(kn):
+        if k in calm or (k in was and k not in line):       # nicht verschoben, oder inzwischen von jemand anderem entfernt
+            continue
+        if k in order:
+            order.remove(k)
+        line.setdefault(k, will[k])
+        at = next((order.index(p) + 1 for p in reversed(kn[:i]) if p in order), 0)
+        order.insert(at, k)
+    return [line[k] for k in order]
 
 
 # ------------------------------------------------------------------ Szenerie-Check

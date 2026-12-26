@@ -25,8 +25,8 @@ from .settings import settings_path
 Log = Callable[[str], None]
 MARK = "airportbuilder_paket.json"
 LABELS = {"airport": "Airport", "orthos": "Orthos", "overlays": "Overlays (Straßen, Wälder, Autogen)",
-          "landmarks": "Landmarken", "flightplan": "Flugplan"}
-PLACE = {"airport": "top", "landmarks": "top", "overlays": "overlay", "orthos": "ortho"}
+          "landmarks": "Landmarken", "flightplan": "Flugplan", "packs": "Pakete"}
+PLACE = {"airport": "top", "landmarks": "top", "packs": "top", "overlays": "overlay", "orthos": "ortho"}
 # Zustand einer Gruppe
 OPEN, READY, ACTIVE, SAVED, GONE = "unfertig", "erzeugt", "importiert", "backup", "geloescht"
 STATES = (OPEN, READY, ACTIVE, SAVED, GONE)   # jeder Status, den die Oberfläche beschriften muss
@@ -199,6 +199,68 @@ def set_merge(change: Change, group: str, new: Path, pack: Path, count: str = ""
          "switch_off": str(switch_off) if switch_off else ""}]}
     change.event(f"{LABELS[group]} erzeugt" + (f": {count}" if count else ""))
     change.save()
+
+
+def set_packs(change: Change, ini_before: list[str], ini_after: list[str], merges: list[tuple[Path, Path]],
+              packs: list[Path] = (), count: str = "") -> None:
+    """Arbeit am Bestand („Tools“): Einträge der scenery_packs.ini, geänderte Dateien fremder Pakete (neue Fassung, Paket)
+    und neue, zusammengeführte Pakete. Eingesetzt wird erst beim Import."""
+    from . import pack_edit
+    items: list[dict] = []
+    for p in packs:
+        mark(p, change, "packs")
+        items.append({"kind": "pack", "name": p.name, "where": str(p), "size": folder_size(p)})
+    for new, pack in merges:
+        before = pack_edit.differences(pack, new)
+        if before:
+            items.append({"kind": "merge", "name": pack.name, "where": str(new), "target": str(pack), "size": folder_size(new),
+                          "before": before, "switch_off": ""})
+    if ini_before != ini_after:
+        f = change.folder / "scenery_packs.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        safefile.write_json(f, {"before": ini_before, "after": ini_after}, indent=1)
+        items.append({"kind": "ini", "name": f.name, "where": str(f), "size": f.stat().st_size})
+    if not items:
+        raise ValueError("Es gibt nichts zu ändern.")
+    change["groups"]["packs"] = {"state": READY, "items": items, "size": sum(i["size"] for i in items), "count": count, "note": ""}
+    change.event("Änderung an Paketen vorbereitet" + (f": {count}" if count else ""))
+    change.save()
+
+
+def _ini(it: dict, root: Path, on: bool) -> None:
+    """Eigene Änderungen an der scenery_packs.ini einsetzen oder zurücknehmen. Fremde Zeilen bleiben, wie sie sind."""
+    d = json.loads(Path(it["where"]).read_text(encoding="utf-8"))
+    old, new = (d["before"], d["after"]) if on else (d["after"], d["before"])
+    now = scenery_ini.read(root)
+    lines = scenery_ini.patch(now, old, new)
+    if lines != now:
+        scenery_ini.write(root, lines)
+
+
+def settle_packs(root: Path, log: Log = print) -> None:
+    """Beim Start: ein Eingriff in fremde Pakete, den ein Absturz unterbrach, geht vollständig zurück."""
+    for c in all_changes():
+        g = c["groups"].get("packs")
+        if not g or g["state"] not in (READY, SAVED) or not c.get("root") or Path(c["root"]) != Path(root):
+            continue
+        for it in reversed(g["items"]):
+            if not it.get("begun"):
+                continue
+            try:
+                if it["kind"] == "merge" and it.get("replaced"):
+                    if not _merge_out(it, log):
+                        remove(Path(it["replaced"]), quiet=True)
+                        it.pop("replaced")
+                elif it["kind"] == "ini":
+                    _ini(it, root, False)
+                else:
+                    continue                    # ganze Pakete richtet der nächste Import oder das Rückgängigmachen
+                it.pop("begun", None)
+                it["done"] = False
+                c.save()
+                log(f"Ein unterbrochener Eingriff in „{it['name']}“ wurde zurückgenommen.")
+            except (OSError, ValueError, KeyError) as ex:
+                log(f"„{it['name']}“ ließ sich noch nicht zurücksetzen: {ex}")
 
 
 def set_file(change: Change, group: str, f: Path, target: Path) -> None:
@@ -513,6 +575,10 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
                 continue                                    # nach einem Abbruch schon erledigt
             if it["kind"] == "merge":
                 notes += _merge_in(change, it, log)
+            elif it["kind"] == "ini":
+                it["begun"] = True
+                change.save()
+                _ini(it, root, True)
             elif it["kind"] == "shared":                    # die eigene Fassung bleibt, das gemeinsame Paket wird neu geschrieben
                 _check_ours(it, change)
                 home = landmark_pack.home(settings, root, change) / it["name"]
@@ -683,6 +749,15 @@ def _merge_out(it: dict, log: Log) -> list[str]:
 def _take_out(change: Change, it: dict, g: dict, mode: str, dest: Path | None, root: Path, log: Log, mover: Mover) -> None:
     """Das Eigene eines Eintrags sichern oder löschen."""
     p = Path(it["where"])
+    if it["kind"] == "ini":
+        if (g["state"] == ACTIVE or it.get("begun")) and p.is_file():
+            _ini(it, root, False)
+        if mode == "backup":
+            if p != dest / it["name"]:
+                _go(change, it, dest / it["name"], mover)
+        elif p.exists():
+            remove(p)
+        return
     if it["kind"] == "merge":
         if it.get("replaced"):
             it["kept"] = _merge_out(it, log)
@@ -971,7 +1046,7 @@ def merge(new: Change, old: Change, others: list[Change]) -> Change:
         mine = {_norm(i["target"]): i for i in ng["items"] if i.get("target")}
         rest = [i for i in og["items"] if not (i.get("target") and _norm(i["target"]) in mine)]
         pairs = [(mine[_norm(i["target"])], i) for i in og["items"] if i not in rest]
-        if any(i["kind"] in ("merge", "shared") for pair in pairs for i in pair):
+        if any(i["kind"] in ("merge", "shared", "ini") for pair in pairs for i in pair):
             raise ValueError(f"{LABELS[key]}: Änderungen an gemeinsamen oder fremden Paketen lassen sich nicht zusammenführen." + NEW_HINT)
         if (og["state"] == ACTIVE and ng["state"] != ACTIVE) or (og["state"] == SAVED and ng["state"] not in (ACTIVE, SAVED)):
             raise ValueError(f"{LABELS[key]}: Der neue Stand ist nicht so weit wie der alte. Bitte ihn zuerst importieren." + " Oder „Neuen Eintrag anlegen“ wählen.")
@@ -998,7 +1073,7 @@ def merge(new: Change, old: Change, others: list[Change]) -> Change:
             if g["state"] == ACTIVE and since < m.get("imported", {}).get(k, 0) < _latest(new) \
                     and any(_norm(i["target"]) in carried for i in g["items"] if i.get("target")):
                 raise ValueError(f"„{m['title']}“ baut auf dem alten Eintrag auf." + NEW_HINT)
-    for k in ("icao", "landmarks"):
+    for k in ("icao", "landmarks", "landmark_groups"):
         if not res.get(k) and old.get(k):
             res[k] = old[k]
     res.pop("region", None)
