@@ -48,8 +48,14 @@ def _named(st: "AppState", r: Route) -> Route:
         raise ValueError("Die Route braucht mindestens zwei Punkte.")
     _checked(r.points)
     base = route_export.base_name(r, _airports(st))
-    r.name = route_export.next_name(base, st.root / route_export.FMS_DIR)
+    r.name = route_export.next_name(base, st.root / route_export.FMS_DIR, _planned(st))
     return r
+
+
+def _planned(st: "AppState") -> list[str]:
+    """Namen von Flugplänen, die erzeugt sind und beim Importieren ihren Platz brauchen."""
+    return [Path(i["name"]).stem for c in changes.all_changes() if c.get("root") == str(st.root)
+            for k, g in c["groups"].items() if k == "flightplan" and g["state"] == changes.READY for i in g["items"]]
 
 
 def api_find(st: "AppState", body: dict) -> dict:
@@ -168,16 +174,35 @@ def api_export(st: "AppState", body: dict) -> dict:
     return {"file": f.name, "saved": str(f)}
 
 
+def _put_plan(st: "AppState", c: changes.Change, r: Route, text: str) -> None:
+    f = c.folder / f"{r.name}.fms"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(text, encoding="utf-8", newline="\n")
+    changes.set_file(c, "flightplan", f, st.root / route_export.FMS_DIR / f.name)
+
+
+def add_flightplan(st: "AppState", c: changes.Change, r: Route) -> None:
+    """Die Route zu den Orthos derselben Änderung legen. Beim Import landet sie damit im FMS."""
+    if len(r.points) < 2 or "flightplan" in c["groups"]:    # Umgebung eines Flughafens, oder schon vor einem Abbruch geschrieben
+        return
+    r = _named(st, r)
+    text = route_export.write(r, "fms", r.name, _cycle(st))
+    folder = st.root / route_export.FMS_DIR
+    same = next((f for f in sorted(folder.glob(f"{route_export.PREFIX}*.fms")) if f.read_bytes() == text.encode()), None)
+    if same:
+        st.log(f"Der Flugplan liegt schon als „{same.stem}“ im FMS.")
+        return
+    _put_plan(st, c, r, text)
+    st.log(f"Flugplan {r.name} geschrieben")
+
+
 def api_save_fms(st: "AppState", body: dict) -> dict:
     """Flugplan dort ablegen, wo ihn das FMS im Simulator findet. Steht wie alles andere im Änderungsprotokoll."""
     r = _named(st, Route.from_json(body["route"]))
     text = route_export.write(r, "fms", r.name, _cycle(st))
     c = changes.new(st.settings, st.root, f"Flugplan {r.name}")
     try:
-        f = c.folder / f"{r.name}.fms"
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(text, encoding="utf-8", newline="\n")
-        changes.set_file(c, "flightplan", f, st.root / route_export.FMS_DIR / f.name)
+        _put_plan(st, c, r, text)
         changes.import_groups(c, ["flightplan"], st.settings, st.root, st.log)
     except BaseException:
         if c["groups"].get("flightplan", {}).get("state") != changes.ACTIVE:

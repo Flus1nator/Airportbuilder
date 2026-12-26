@@ -524,10 +524,11 @@ async function followJob() {
 async function importBuilt() {
   const c = CH.list.find((x) => x.id === RT.built);
   if (!c) return;
+  const fms = c.groups.find((g) => g.key === "flightplan" && g.state === "erzeugt");
   if (await importChange(c.id, c.groups.filter((g) => g.state === "erzeugt").map((g) => g.key), c.title)) {
     $("#rt-import").classList.add("hidden");
     RT.built = ""; rgImported();
-    drawBar(`„${c.title}“ ist importiert und erscheint beim nächsten Start von X-Plane.`);
+    drawBar(`„${c.title}“ ist importiert und erscheint beim nächsten Start von X-Plane.${fms ? ` Im FMS heißt der Flugplan ${fms.count.replace(/\.fms$/, "")}.` : ""}`);
   }
 }
 $("#rt-import").addEventListener("click", importBuilt);
@@ -542,7 +543,7 @@ async function build(autoImport, tiles = false) {
   }
   try {
     const ids = tiles ? RT.plan.tiles.map((t) => t.id) : null, marks = tiles ? [...RG.marks] : [];      // die Auswahl darf sich während der Arbeit ändern
-    const job = await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, title: RT.plan.single_tiles ? `Kachel ${RT.plan.tiles.map((t) => t.id).join(", ")}` : `Route ${RT.route?.name || ""}` });
+    const job = await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, route: tiles ? null : withPlan(), title: RT.plan.single_tiles ? `Kachel ${RT.plan.tiles.map((t) => t.id).join(", ")}` : `Route ${RT.route?.name || ""}` });
     S.logNext = 0; RT.jobTiles = ids; RT.jobMarks = marks; RT.built = ""; RT.wantLandmarks = !marks.length && $(tiles ? "#ot-with-lm" : "#rt-landmarks").checked; RT.autoImport = autoImport;
     $("#rt-import").classList.add("hidden");
     showJob(job); followJob();

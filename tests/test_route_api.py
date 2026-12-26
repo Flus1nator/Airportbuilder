@@ -1,12 +1,13 @@
 """Routenplaner über seine Server-Aufrufe: Flugplätze, Reihenfolge, Export, Ablage für das FMS, unvollständige Angaben."""
 import json
 import urllib.error
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
 
-from airportbuilder import changes, route_api
-from airportbuilder.route import parse_route
+from airportbuilder import changes, route_api, route_export
+from airportbuilder.route import Route, parse_route
 
 from .dsf_fixture import make_xplane
 from .e2e.fakenet import Answer, FakeNet
@@ -28,6 +29,7 @@ APT = "I\n1200 Version\n\n" + "".join([
 @pytest.fixture
 def st(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setattr(route_export, "_today", lambda: date(2026, 12, 26))
     root = make_xplane(tmp_path)
     (root / "Global Scenery" / "Global Airports" / "Earth nav data" / "apt.dat").write_text(APT, encoding="utf-8")
     return SimpleNamespace(root=root, cache_dir=tmp_path / "cache", log=lambda m: None, settings={}, pick_folder=None)
@@ -47,7 +49,7 @@ def test_direct_route_between_two_airports(st):
     d = route_api.api_find(st, {"from": " aaaa ", "to": "BBBB", "vfr": True, "cruise_ft": 4500})
     assert [(p["name"], round(p["lat"], 3), round(p["lon"], 3), p["alt_ft"], p["airport"]) for p in d["points"]] == [
         ("AAAA", 50.0, 7.0, 300.0, True), ("BBBB", 50.0, 8.0, 100.0, True)]
-    assert d["name"] == "AAAABBBB01" and d["cruise_ft"] == 4500 and d["vfr"] is True
+    assert d["name"] == "APB_AAAABBBB20261226" and d["cruise_ft"] == 4500 and d["vfr"] is True
 
 
 @pytest.mark.parametrize("asked,flown", [(100, 500), (90000, 60000), (None, 5000)])
@@ -104,10 +106,10 @@ def test_routes_that_cannot_be_ordered(st, points, vfr, why):
 def test_name_continues_after_existing_plans(st):
     folder = st.root / "Output" / "FMS plans"
     folder.mkdir(parents=True)
-    (folder / "aaaabbbb01.fms").write_bytes(b"")
-    assert route_api.api_name(st, {"route": ROUTE}) == {"name": "AAAABBBB02"}
+    (folder / "apb_aaaabbbb20261226.fms").write_bytes(b"")
+    assert route_api.api_name(st, {"route": ROUTE}) == {"name": "APB_AAAABBBB20261226_2"}
     far = {"points": [point(20, 20, "Oase"), GOAL]}
-    assert route_api.api_name(st, {"route": far}) == {"name": "ZZZZBBBB01"}         # kein Platz in der Nähe
+    assert route_api.api_name(st, {"route": far}) == {"name": "APB_ZZZZBBBB20261226"}     # kein Platz in der Nähe
 
 
 @pytest.mark.parametrize("points,why", [([], "mindestens zwei Punkte"), ([START], "mindestens zwei Punkte"), ([point(0, 179), point(0, -179)], "Datumsgrenze")])
@@ -126,18 +128,18 @@ def test_name_without_points_is_an_error_people_understand(st):
 
 def test_export_without_a_window_returns_the_text(st):
     d = route_api.api_export(st, {"route": ROUTE, "format": "gpx"})
-    assert d["file"] == "AAAABBBB01.gpx"
+    assert d["file"] == "APB_AAAABBBB20261226.gpx"
     assert [(p.lat, p.lon) for p in parse_route("x.gpx", d["text"]).points] == [(50, 7), (50.1, 7.5), (50, 8)]
 
 
 def test_export_never_overwrites_a_file(st, tmp_path):
     out = tmp_path / "Export"
     out.mkdir()
-    (out / "AAAABBBB01.kml").write_bytes(b"alt")
+    (out / "APB_AAAABBBB20261226.kml").write_bytes(b"alt")
     asked = []
     st.pick_folder = lambda start: asked.append(start) or str(out)
     files = [route_api.api_export(st, {"route": ROUTE, "format": "kml"})["file"] for _ in range(2)]
-    assert files == ["AAAABBBB01_2.kml", "AAAABBBB01_3.kml"] and (out / "AAAABBBB01.kml").read_bytes() == b"alt"
+    assert files == ["APB_AAAABBBB20261226_2.kml", "APB_AAAABBBB20261226_3.kml"] and (out / "APB_AAAABBBB20261226.kml").read_bytes() == b"alt"
     assert asked[1] == str(out)                             # beim zweiten Mal steht der letzte Ordner schon da
     st.pick_folder = lambda start: None
     assert route_api.api_export(st, {"route": ROUTE, "format": "kml"}) == {"file": "", "text": None}
@@ -146,8 +148,8 @@ def test_export_never_overwrites_a_file(st, tmp_path):
 
 def test_plan_lands_where_the_fms_finds_it(st):
     d = route_api.api_save_fms(st, {"route": ROUTE})
-    f = st.root / "Output" / "FMS plans" / "AAAABBBB01.fms"
-    assert d == {"name": "AAAABBBB01", "file": str(f)}
+    f = st.root / "Output" / "FMS plans" / "APB_AAAABBBB20261226.fms"
+    assert d == {"name": "APB_AAAABBBB20261226", "file": str(f)}
     lines = f.read_bytes().decode().splitlines()
     assert lines[3:6] == ["ADEP AAAA", "ADES BBBB", "NUMENR 3"]
     assert lines[7] == "28 +50.100_+007.500 DRCT 3000.000000 50.100000 7.500000"
@@ -162,6 +164,22 @@ def test_plan_that_cannot_be_written_leaves_nothing_behind(st, monkeypatch):
     with pytest.raises(OSError):
         route_api.api_save_fms(st, {"route": ROUTE})
     assert changes.all_changes() == [] and not list(st.root.rglob("*.fms"))
+
+
+def test_plan_waiting_for_its_import_keeps_its_name(st):
+    c = changes.new(st.settings, st.root, "Route")
+    route_api.add_flightplan(st, c, Route.from_json(ROUTE))
+    assert c["groups"]["flightplan"]["count"] == "APB_AAAABBBB20261226.fms" and not list((st.root / "Output" / "FMS plans").glob("*.fms"))
+    assert route_api.api_save_fms(st, {"route": {**ROUTE, "cruise_ft": 5000}})["name"] == "APB_AAAABBBB20261226_2"
+    changes.import_groups(c, ["flightplan"], st.settings, st.root, st.log)
+    assert (st.root / "Output" / "FMS plans" / "APB_AAAABBBB20261226.fms").is_file()
+
+
+def test_same_plan_is_not_written_twice(st):
+    route_api.api_save_fms(st, {"route": ROUTE})
+    c = changes.new(st.settings, st.root, "Route")
+    route_api.add_flightplan(st, c, Route.from_json(ROUTE))
+    assert "flightplan" not in c["groups"]
 
 
 # ------------------------------------------------------------------ SimBrief

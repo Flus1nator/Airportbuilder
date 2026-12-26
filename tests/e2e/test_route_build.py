@@ -159,6 +159,9 @@ def test_build_and_import_unchecked(ui, app):
     ui.answer("Erzeugen + importieren")
     ui.job_done()
     assert app.packs() and app.changes()[0]["groups"]["orthos"]["state"] == "importiert"
+    file, = (app.root / "Output" / "FMS plans").glob("*.fms")
+    assert file.name.startswith("APB_") and app.changes()[0]["groups"]["flightplan"]["state"] == "importiert"
+    assert f"Im FMS heißt der Flugplan {file.stem}." in ui.text("#rt-note")
     assert all(any(p in x for x in app.ini()) for p in app.packs())
 
 

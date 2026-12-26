@@ -140,7 +140,7 @@ def new(settings: dict, root: Path, title: str) -> Change:
             n += 1
         title = title.strip()[:80] or "Änderung"
         day = f"{now:%Y-%m-%d}"
-        title = base = title if day in title else f"{title}_{day}"
+        title = base = title if day in title or f"{now:%Y%m%d}" in title else f"{title}_{day}"
         used, n = {x["title"] for x in all_changes()}, 2
         while title in used:                    # am selben Tag noch einmal: fortlaufend nummerieren
             title, n = f"{base} ({n})", n + 1
@@ -975,7 +975,7 @@ def merge(new: Change, old: Change, others: list[Change]) -> Change:
             raise ValueError(f"{LABELS[key]}: Änderungen an gemeinsamen oder fremden Paketen lassen sich nicht zusammenführen." + NEW_HINT)
         if (og["state"] == ACTIVE and ng["state"] != ACTIVE) or (og["state"] == SAVED and ng["state"] not in (ACTIVE, SAVED)):
             raise ValueError(f"{LABELS[key]}: Der neue Stand ist nicht so weit wie der alte. Bitte ihn zuerst importieren." + " Oder „Neuen Eintrag anlegen“ wählen.")
-        if rest and (og["state"] != ng["state"] or any(i["kind"] != "pack" for i in rest + ng["items"])):
+        if rest and (og["state"] != ng["state"] or any(i["kind"] not in ("pack", "file") for i in rest + ng["items"])):
             raise ValueError(f"{LABELS[key]}: Alter und neuer Eintrag decken sich nur teilweise und stehen verschieden." + NEW_HINT)
         for it, was in pairs:
             _merge_item(res, old, key, it, was, ng["state"], og["state"], drop)

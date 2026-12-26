@@ -15,6 +15,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # (Was kaputtgeht, Datei in airportbuilder/, alter Text, neuer Text, Test)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("Route kommt beim Importieren nicht ins FMS", "web/route.js", "route: tiles ? null : withPlan(), ", "",
+     "tests/e2e/test_route_build.py::test_build_and_import_unchecked"),
+    ("Flugplan ohne Namensregel", "route_export.py", 'PREFIX = "APB_"', 'PREFIX = ""',
+     "tests/test_route_api.py::test_plan_lands_where_the_fms_finds_it"),
     ("F1 Status „fehlt“ ohne Beschriftung", "web/landmarks.js", ', fehlt: ["ch-back", "fehlt"] }', " }",
      "tests/e2e/test_region_flow.py::test_every_state_has_a_label"),
     ("F2 Fehler der Seite bleiben stumm", "web/app.js", 'window.addEventListener("error", (e) => showUiError(e.error, e.message));', "",

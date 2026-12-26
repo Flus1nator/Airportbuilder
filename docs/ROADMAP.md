@@ -49,15 +49,15 @@ Ziel und Umfang sind noch nicht festgelegt. Reihenfolge offen, nichts davon ist 
 
 ## Noch nie geprüft
 
-Was in keiner Testumgebung geht und deshalb in X-Plane oder am eigenen Rechner geprüft werden muss. Die kurze Fassung für 0.14.0 ist die [Testliste](Testliste-X-Plane.md).
+Was in keiner Testumgebung geht und deshalb in X-Plane oder am eigenen Rechner geprüft werden muss. Die kurze Fassung ist die [Testliste](Testliste-X-Plane.md).
 
 | Seit | Was |
 |---|---|
 | 0.6.0 | Ausgetauschte Gebäude in X-Plane |
 | 0.7.0 | Textur-Editor mit echten X-Plane-Texturen, Ordnerauswahl unter Windows |
 | 0.9.0 | Gebäude aus Fotos in X-Plane, Rechenzeit, andere Gebäude als EDLM |
-| 0.10.0 | Orthos samt Nähten und Landmarken in X-Plane, Landmarken auf Halden |
-| 0.11.0 | Echter SimBrief-Plan, vorhandene Kachel in anderer Detailstufe neu erzeugen |
+| 0.10.0 | Nähte zwischen Ortho-Kacheln, Landmarken auf Halden |
+| 0.11.0 | Vorhandene Kachel in anderer Detailstufe neu erzeugen |
 | 0.12.0 | Ordner-Verknüpfungen unter Windows, Luftbilder für NRW, Schleswig-Holstein, Sachsen-Anhalt, Hamburg und Bremen |
 | 0.13.0 | Schleusen in X-Plane (Höhen der Tortürme geschätzt), Fotosuche, Claude mit echtem Schlüssel |
 | 0.14.0 | Erweiterung in Claude Desktop, Neustart im eigenen Fenster auf einem echten Rechner |

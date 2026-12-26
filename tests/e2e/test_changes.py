@@ -8,6 +8,7 @@ import pytest
 from airportbuilder import changes, settings
 
 ORTHOS, OVERLAYS = "Orthos", "Overlays (Straßen, Wälder, Autogen)"
+PLAN = "Flugplan"
 FMS = "Output/FMS plans"
 
 
@@ -43,21 +44,22 @@ def test_import_backup_and_delete_by_group(ui, app, tmp_path):
     before = app.xplane_tree()
     cid = ui.build_route()
     ui.area("changes")
-    assert ui.states(cid) == {ORTHOS: "erzeugt", OVERLAYS: "erzeugt"} and app.packs() == []
+    assert ui.states(cid) == {ORTHOS: "erzeugt", OVERLAYS: "erzeugt", PLAN: "erzeugt"} and app.packs() == []
     assert ui.text("#ch-badge") == "1"
 
-    ui.choose(cid, overlays=False)                          # nur die Orthos
+    ui.choose(cid, overlays=False, flightplan=False)        # nur die Orthos
     ui.do(cid, "import")
     ui.job_done()
-    assert ui.states(cid) == {ORTHOS: "in X-Plane", OVERLAYS: "erzeugt"}
+    assert ui.states(cid) == {ORTHOS: "in X-Plane", OVERLAYS: "erzeugt", PLAN: "erzeugt"} and plans(app) == []
     orthos = app.packs()
     assert orthos and all(n.startswith("zOrtho4XP_") for n in orthos) and any(orthos[0] in x for x in app.ini())
-    ui.choose(cid, overlays=True, orthos=False)             # und die Overlays nach
+    ui.choose(cid, overlays=True, flightplan=True, orthos=False)      # und den Rest nach
     ui.do(cid, "import")
     ui.job_done()
     overlay = sorted(set(app.packs()) - set(orthos))
-    assert len(overlay) == 1 and ui.states(cid)[OVERLAYS] == "in X-Plane" and ui.text("#ch-badge") == "0"
+    assert len(overlay) == 1 and ui.states(cid)[OVERLAYS] == "in X-Plane" and ui.text("#ch-badge") == "0" and len(plans(app)) == 1
 
+    ui.choose(cid, orthos=False, overlays=True, flightplan=False)
     ui.do(cid, "backup")                                    # Overlays ins Backup, erst abgebrochen
     assert overlay[0] not in ui.dialog() and "Overlays (Straßen" in ui.dialog() and "Orthos," not in ui.dialog()
     ui.answer("Abbrechen")
@@ -70,15 +72,15 @@ def test_import_backup_and_delete_by_group(ui, app, tmp_path):
     ui.job_done()
     assert app.packs() == orthos and overlay[0] in names(backup)
     assert not any(overlay[0] in x for x in app.ini())
-    assert ui.states(cid) == {ORTHOS: "in X-Plane", OVERLAYS: "im Backup"}
+    assert ui.states(cid) == {ORTHOS: "in X-Plane", OVERLAYS: "im Backup", PLAN: "in X-Plane"}
 
-    ui.choose(cid, orthos=False, overlays=True)
+    ui.choose(cid, orthos=False, overlays=True, flightplan=False)
     assert ui.text(f'{ui.card(cid)} [data-do="import"]') == "Wieder importieren"
     ui.do(cid, "import")
     ui.job_done()
     assert sorted(app.packs()) == sorted(orthos + overlay) and overlay[0] not in names(backup)
 
-    ui.choose(cid, orthos=True, overlays=False)             # Orthos endgültig löschen, erst abgebrochen
+    ui.choose(cid, orthos=True, overlays=False, flightplan=False)             # Orthos endgültig löschen, erst abgebrochen
     ui.do(cid, "delete")
     assert "Lieber ins Backup" in ui.dialog_buttons()
     ui.answer("Abbrechen")
@@ -90,18 +92,18 @@ def test_import_backup_and_delete_by_group(ui, app, tmp_path):
     ui.job_done()
     assert sorted(app.packs()) == sorted(orthos + overlay)
 
-    ui.choose(cid, orthos=False, overlays=True)             # „Lieber ins Backup“ aus der Löschfrage
+    ui.choose(cid, orthos=False, overlays=True, flightplan=False)             # „Lieber ins Backup“ aus der Löschfrage
     ui.do(cid, "delete")
     ui.answer("Lieber ins Backup")
     ui.job_done()
     assert app.packs() == orthos and overlay[0] in names(backup)
-    ui.choose(cid, orthos=True, overlays=False)
+    ui.choose(cid, orthos=True, overlays=False, flightplan=False)
     ui.do(cid, "delete")
     ui.click("#ask-buttons .danger")
     ui.job_done()
     assert app.packs() == [] and not set(orthos) & names(backup)
-    assert ui.states(cid) == {ORTHOS: "gelöscht", OVERLAYS: "im Backup"}
-    ui.choose(cid, overlays=True)
+    assert ui.states(cid) == {ORTHOS: "gelöscht", OVERLAYS: "im Backup", PLAN: "in X-Plane"}
+    ui.choose(cid, overlays=True, flightplan=True)
     ui.do(cid, "delete")
     ui.click("#ask-buttons .danger")
     ui.job_done()

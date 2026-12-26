@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from PIL import Image
 
-from . import changes, ortho_build, ortho_tex, ortho_tiles
+from . import changes, ortho_build, ortho_tex, ortho_tiles, route_api
 from .dsf import Tile, find_dsftool, tile_name
 from .geo import distance_m, meters_per_degree
 from .ortho_grid import HIGH_ZL, MAX_ZL, MIN_ZL, TILES, Cell, cell_at, tile_lat, tile_lon, tile_xy
@@ -529,8 +529,8 @@ def _only_tile(pack: Path) -> bool:
     return len(list((pack / "Earth nav data").glob("*/*.dsf"))) == 1
 
 
-def run_job(st: "AppState", job: Job, plan: Plan, overlays: bool, title: str = "") -> None:
-    """Orthos und Overlays in den Arbeitsordner schreiben. In X-Plane ändert sich dabei nichts."""
+def run_job(st: "AppState", job: Job, plan: Plan, overlays: bool, title: str = "", route: Route | None = None) -> None:
+    """Orthos, Overlays und den Flugplan der Route in den Arbeitsordner schreiben. In X-Plane ändert sich dabei nichts."""
     root, tool, o = st.root, _tool(st), st.orthos
     todo = [t for t in plan.tiles.values() if t.state == "neu" and t.cells]
     job.total = sum(len(t.cells) for t in todo)
@@ -572,6 +572,11 @@ def run_job(st: "AppState", job: Job, plan: Plan, overlays: bool, title: str = "
         warnings += make_overlays(st, change, list(plan.tiles), job, {t.tile for t in todo})
     if o.store.failed > failed:
         warnings.append(f"{o.store.failed - failed} Bildkacheln ließen sich nicht laden.")
+    if route is not None:
+        try:
+            route_api.add_flightplan(st, change, route)
+        except (OSError, ValueError) as ex:             # daran sollen fertige Orthos nicht scheitern
+            warnings.append(f"Der Flugplan ließ sich nicht schreiben: {ex}")
     changes.set_group(change, "orthos", folders, f"{job.total} Texturen, {len(folders)} Kachel{'n' if len(folders) != 1 else ''}",
                       note=" ".join(warnings))
     for w in warnings:
@@ -612,6 +617,7 @@ def make_overlays(st: "AppState", change: changes.Change, tiles: list[Tile], job
 
 def api_build(st: "AppState", body: dict) -> dict:
     o = st.orthos
+    route = Route.from_json(body["route"]) if body.get("route") else None       # fehlt bei einzelnen Kacheln
     with o.lock:
         plan = o.plan
         if plan is None or plan.version != body.get("version"):
@@ -630,7 +636,7 @@ def api_build(st: "AppState", body: dict) -> dict:
     def work() -> None:
         from .server import error_text, log_error
         try:
-            run_job(st, job, plan, bool(body.get("overlays")), str(body.get("title") or ""))
+            run_job(st, job, plan, bool(body.get("overlays")), str(body.get("title") or ""), route)
         except ortho_build.Cancelled:
             job.error = "abgebrochen"
             st.log("Abgebrochen. Fertige Texturen bleiben, beim nächsten Start geht es dort weiter.")
