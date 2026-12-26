@@ -58,7 +58,7 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("W8 „Verwerfen“ setzt den Vorschlag ein", "web/claude.js", 'button("Verwerfen", "btn", () => decide(false))', 'button("Verwerfen", "btn", () => decide(true))',
      "tests/e2e/test_claude.py::test_each_way_ends_in_the_same_card"),
     ("3D-Ansicht nimmt ohne Grafikkarte die Rechenzeit weg", "web/frames.js", "Math.max(REST, last.cost * 4)", "REST",
-     "tests/e2e/test_airport_3d.py::test_slow_pictures_leave_time_for_the_program"),
+     "tests/e2e/test_frames.py::test_slow_pictures_leave_time_for_the_program"),
     ("Schlüssel wird doppelt gespeichert", "web/claude.js", "if (!key || key === savingKey)", "if (!key)",
      "tests/e2e/test_claude.py::test_key_is_saved_once_when_test_follows_at_once"),
     ("Mehr als 80 Funde fallen beim Prüfen weg", "web/landmarks.js", "i < ids.length; i += 80", "i < 80; i += 80",

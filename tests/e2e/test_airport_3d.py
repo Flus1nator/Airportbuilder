@@ -168,24 +168,3 @@ def test_one_object_of_the_base_scenery(ui):
     ui.click("#be-base")
     ui.page.wait_for_function("() => document.querySelector('#be-base').textContent === 'Original wieder verwenden'")
     assert ui.page.evaluate("() => Object.values(S.project.base.choices)") == ["alt"]
-
-
-FRAMES = """async ([cost, idle]) => {
-  const { showFrame } = await import("/static/frames.js?probe=" + cost);
-  const real = performance.now.bind(performance);
-  let t = 1e7, n = 0;
-  performance.now = () => t;
-  try {
-    const view = { renderer: { domElement: { width: 9, height: 9 }, render: () => { n++; } } };
-    for (const end = t + idle; t < end;) { const before = n; showFrame(view); t += n > before ? cost : 16; }
-  } finally { performance.now = real; }
-  return n;
-}"""
-
-
-def test_slow_pictures_leave_time_for_the_program(ui):
-    """Ohne Grafikkarte dauert ein Bild lange. In Ruhe gezeichnet nahm es dem Programm fast die ganze Rechenzeit weg."""
-    assert 35 <= ui.page.evaluate(FRAMES, [16, 10_000]) <= 41, "mit Grafikkarte weiter etwa viermal je Sekunde"
-    drawn = ui.page.evaluate(FRAMES, [500, 30_000])
-    assert 10 <= drawn <= 13, f"{drawn} Bilder zu 0,5 s in 30 s: höchstens ein Fünftel der Zeit"
-    assert ui.page.evaluate(FRAMES, [5000, 80_000]) == 10, "spätestens nach 3 Sekunden Pause kommt das nächste Bild"

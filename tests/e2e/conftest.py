@@ -188,7 +188,7 @@ def app(world, net):
             j.stop.set()
     a.stop()
     # Was hier noch läuft, würde in den nächsten Test hineinwirken
-    end = time.monotonic() + 20
+    end = time.monotonic() + max(20, WAIT)
     left = [t for t in threading.enumerate() if t not in before and not re.search(r"_\d+$", t.name)]     # Pools („kachel_0“) warten nur auf Arbeit
     for t in left:
         t.join(max(0, end - time.monotonic()))
