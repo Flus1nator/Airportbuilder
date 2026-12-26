@@ -12,7 +12,7 @@ import urllib.request
 import numpy as np
 from PIL import Image
 
-from airportbuilder import __version__, landmark_scan, nrw, ortho4xp_import, ortho_encode, ortho_sources, osm, photo_search, route_api, tools, update
+from airportbuilder import __version__, landmark_scan, nrw, ortho4xp_import, ortho_ahead, ortho_encode, ortho_sources, osm, photo_search, route_api, tools, update
 from airportbuilder.landmarks import OSM_API
 from airportbuilder.net import Reply, Session
 
@@ -95,6 +95,13 @@ def no_proxy_env(monkeypatch) -> None:
     for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.upper(), raising=False)
+
+
+def settle(state) -> None:
+    """Am Ende eines Tests: Vorarbeiten anhalten und laufende Abrufe abwarten. Sonst fragen sie im nächsten Test das echte Netz."""
+    ortho_ahead.stop(state)
+    for pool in (state.orthos.store.pool, state.orthos.store.loaders, state.orthos.store.raters):
+        pool.shutdown(wait=True, cancel_futures=True)
 
 
 class FakeNet:

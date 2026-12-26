@@ -278,6 +278,10 @@ def two_processes(monkeypatch):
     monkeypatch.setattr(ortho_encode, "Encoders", Watched)
     monkeypatch.setattr(ortho_build, "SIZE", 256)
     yield Watched
+    # Pool und Programm warten beide auf das Ende. Wer den Status nicht bekommt, sieht den Prozess noch einen Augenblick als laufend.
+    end = time.monotonic() + 2
+    while any(p.is_alive() for p in Watched.seen) and time.monotonic() < end:
+        time.sleep(.02)
     assert Watched.seen and not any(p.is_alive() for p in Watched.seen)
 
 

@@ -17,7 +17,7 @@ from airportbuilder.net import reason
 from airportbuilder.project import load_project
 from airportbuilder.server import start_server
 
-from .e2e.fakenet import Answer, FakeNet
+from .e2e.fakenet import Answer, FakeNet, settle
 from .e2e.world import install_tools, make_root, quiet_catalog
 
 HOW = ["timeout", "429", "500", "html", "leer"]
@@ -80,6 +80,7 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(time, "sleep", lambda s: None)      # die Pausen zwischen zwei Versuchen
     a = App(root, net)
     yield a
+    settle(a.state)
     a.srv.shutdown()
     a.srv.server_close()
     assert not net.leaks

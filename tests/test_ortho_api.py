@@ -6,7 +6,7 @@ import pytest
 
 from airportbuilder import changes, changes_api, ortho_api, ortho_build, ortho_sources, route_api, server, settings
 
-from .e2e.fakenet import FakeNet
+from .e2e.fakenet import FakeNet, settle
 from .e2e.world import install_tools, make_root, quiet_catalog
 
 
@@ -34,6 +34,7 @@ def st(tmp_path, monkeypatch, net):
     if s.orthos.job:
         s.orthos.job.stop.set()
     _wait(s)
+    settle(s)
 
 
 def _wait(st):
