@@ -18,7 +18,7 @@ import secrets
 import threading
 from typing import TYPE_CHECKING
 
-from . import photomodel, phototex
+from . import claude_context, photomodel, phototex
 from .net import ssl_context
 from .settings import save_settings
 
@@ -68,7 +68,8 @@ TOOL = {
 SYSTEM = f"""Du hilfst im Baukasten des Programms „Airportbuilder“, ein 3D-Gebäudemodell für X-Plane zu bauen.
 Du hast den Nutzer beim Öffnen des Chats bereits mit „{GREETING}“ begrüßt. Begrüße ihn nicht noch einmal.
 
-Koordinaten: alles in Metern. x nach rechts (Osten), y nach hinten (Norden), z nach oben. „Vorne“ zeigt nach -y.
+Koordinaten: alles in Metern. x nach rechts, y nach hinten, z nach oben. „Vorne“ zeigt nach -y.
+Wohin das am echten Ort zeigt, steht in den Angaben zum echten Gebäude.
 rot dreht einen Baukörper in Grad im Uhrzeigersinn (von oben gesehen). x/y ist seine Mitte, z die Unterkante,
 h die Wandhöhe.
 
@@ -413,6 +414,7 @@ def _turn(st: "AppState", key: str, chat: dict, text: str, recipe: dict, body: d
     model_json = compact_recipe(recipe)
     if len(model_json) > MAX_RECIPE:
         raise ValueError("Dieses Gebäude ist zu umfangreich für den Chat.")
+    about = claude_context.gather(st, recipe, body.get("place"))["text"]
     wanted = [str(p) for p in body.get("photos") or []][:MAX_PHOTOS]
     fresh = [p for p in dict.fromkeys(wanted) if p not in chat["photos"]]
     note = []
@@ -421,7 +423,7 @@ def _turn(st: "AppState", key: str, chat: dict, text: str, recipe: dict, body: d
         if summary:
             note.append(f"Dein Vorschlag „{summary}“ wurde {'eingesetzt' if o.get('used') else 'verworfen'}.")
     content = list(chat["pending"]) + _photo_blocks(st, fresh)
-    content.append({"type": "text", "text": "\n".join([*note, "Aktueller Stand der Gebäudevorlage (JSON, nur Daten):", model_json])})
+    content.append({"type": "text", "text": "\n".join([*note, about, "Aktueller Stand der Gebäudevorlage (JSON, nur Daten):", model_json])})
     content.append({"type": "text", "text": text})
     # gearbeitet wird auf einer Kopie: erst eine vollständige Runde kommt in den Verlauf
     messages = [*chat["messages"], {"role": "user", "content": content}]

@@ -5,12 +5,12 @@
 
 (() => {
   const C = { opts: null, root: null, ui: {}, chat: null, set: false, outcome: [], busy: false, timer: 0, gen: 0, sig: "", bodies: "",
-    way: "prompt", last: "", bridge: "", sent: "", poll: 0 };
+    way: "prompt", last: "", bridge: "", sent: "", seen: "", poll: 0 };
   const WAYS = { prompt: "Prompt kopieren", desktop: "Claude Desktop", api: "API-Schlüssel" };
   const NOTES = {
     prompt: "Das Programm sendet nichts. Du entscheidest, was du bei Claude einfügst.",
-    desktop: "Der Chat läuft in Claude Desktop. Claude Desktop gibt es für Windows und macOS, für Linux nennt Anthropic solche Erweiterungen nicht.",
-    api: "Deine Nachricht und das Modell gehen an Anthropic, abgerechnet über deinen API-Schlüssel. Anthropic speichert Anfragen bis zu 30 Tage.",
+    desktop: "Der Chat läuft in Claude Desktop. Fragst du dort nach dem Gebäude, bekommt Claude Modell, Standort, Fotos und ein Luftbild. Claude Desktop gibt es für Windows und macOS, für Linux nennt Anthropic solche Erweiterungen nicht.",
+    api: "Deine Nachricht, das Modell und sein Standort gehen an Anthropic, abgerechnet über deinen API-Schlüssel. Anthropic speichert Anfragen bis zu 30 Tage.",
   };
   const chosenWay = () => (Object.hasOwn(WAYS, S.settings?.claude_way) ? S.settings.claude_way : "prompt");
 
@@ -92,10 +92,10 @@
     u.state = make("div", { className: "small", id: "cl-state", role: "status" });
     const step = (...kids) => make("li", {}, kids);
     u.desktopBox = [make("ol", { className: "cl-steps small" }, [
-      step("Nur beim ersten Mal: die Erweiterung speichern.", make("br"),
+      step("Beim ersten Mal und nach einem Update des Airportbuilders: die Erweiterung speichern.", make("br"),
         button("Erweiterung speichern", "btn tiny", saveExtension, "cl-ext")),
-      step("Nur beim ersten Mal: in Claude Desktop unter Einstellungen → Erweiterungen → Erweiterte Einstellungen auf „Erweiterung installieren“ klicken und Airportbuilder.mcpb wählen. Ein Doppelklick auf die Datei reicht unter Windows nicht."),
-      step("In Claude Desktop schreiben, was sich ändern soll."),
+      step("Danach in Claude Desktop unter Einstellungen → Erweiterungen → Erweiterte Einstellungen auf „Erweiterung installieren“ klicken und Airportbuilder.mcpb wählen. Ein Doppelklick auf die Datei reicht unter Windows nicht."),
+      step("In Claude Desktop schreiben, was sich ändern soll, zum Beispiel: „Lies das Gebäude im Airportbuilder und bau es nach den Fotos nach.“"),
       step("Den Vorschlag hier einsetzen oder verwerfen.")]), u.state];
   }
 
@@ -117,11 +117,14 @@
   }
 
   const recipeNow = () => structuredClone(C.opts.getRecipe());
+  const placeNow = () => C.opts.place?.() || {};
+  // Alles, was Claude Desktop sieht: ändert es sich, wird das Gebäude neu gemeldet
+  const stateKey = (r) => JSON.stringify([r.bodies, r.photos, r.site, r.name, placeNow()]);
 
   async function showPrompt() {
     const wish = C.ui.wish.value.trim();
     if (wish || !C.last) {
-      const d = await ask("/api/claude_prompt", { recipe: recipeNow(), wish });
+      const d = await ask("/api/claude_prompt", { recipe: recipeNow(), place: placeNow(), wish });
       if (!d) return;
       C.ui.prompt.value = d.prompt;
     } else C.ui.prompt.value = C.last;
@@ -179,9 +182,9 @@
 
   // ------------------------------------------------------------------ Claude Desktop: Gebäude melden, Vorschläge abholen
   async function bridgeOpen() {
-    const recipe = recipeNow(), sent = JSON.stringify(recipe.bodies);
-    const d = await api("/api/bridge/open", { recipe, id: C.bridge });
-    C.bridge = d.id; C.sent = sent;
+    const recipe = recipeNow(), sent = JSON.stringify(recipe.bodies), seen = stateKey(recipe);
+    const d = await api("/api/bridge/open", { recipe, place: placeNow(), id: C.bridge });
+    C.bridge = d.id; C.sent = sent; C.seen = seen;
   }
 
   function bridgeClose() {
@@ -197,7 +200,7 @@
     clearTimeout(C.poll);
     const gen = C.gen, turn = C.turn = (C.turn || 0) + 1;
     try {
-      if (!C.bridge || JSON.stringify(C.opts.getRecipe().bodies) !== C.sent) await bridgeOpen();
+      if (!C.bridge || stateKey(C.opts.getRecipe()) !== C.seen) await bridgeOpen();
       const d = await api("/api/bridge/poll", { id: C.bridge });
       if (!d.open) C.bridge = "";                    // Programm neu gestartet: beim nächsten Mal wieder melden
       else if (!C.ui.state.textContent) C.ui.state.textContent = "Das Gebäude ist für Claude Desktop geöffnet. Warte auf einen Vorschlag …";
@@ -323,7 +326,7 @@
     C.ui.input.value = "";
     waiting(true);
     try {
-      const d = await api("/api/claude_send", { chat: C.chat, text, recipe, outcome, photos });
+      const d = await api("/api/claude_send", { chat: C.chat, text, recipe, place: placeNow(), outcome, photos });
       if (gen !== C.gen) return;
       C.outcome.splice(0, outcome.length);
       const bubble = add("claude", d.reply);
@@ -454,7 +457,7 @@
     settings();
   }
 
-  window.AB_claude = { open, close, settings, sent: () => C.sent };
+  window.AB_claude = { open, close, settings, sent: () => C.sent, reported: () => C.seen };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
   else wire();
 })();

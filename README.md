@@ -143,9 +143,11 @@ verschieben, drehen, in der Höhe ziehen und an ihren Ecken verformen.
   Fotos des Gebäudes in einen Ordner, damit du sie bei Claude anhängen kannst.
 - **Claude Desktop** (Windows und macOS): *Erweiterung speichern*, dann in Claude Desktop unter *Einstellungen*, *Erweiterungen*,
   *Erweiterte Einstellungen* auf *Erweiterung installieren* klicken und `Airportbuilder.mcpb` wählen. Ein Doppelklick reicht nicht.
-  Danach schreibst du dort, was sich ändern soll, und der Vorschlag erscheint im Baukasten.
+  Danach schreibst du dort, was sich ändern soll, und der Vorschlag erscheint im Baukasten. Claude bekommt dabei Modell, Standort,
+  Umriss, Fotos und ein Luftbild und kann sich seinen Vorschlag von allen Seiten ansehen. Nach einem Update des Airportbuilders die
+  Erweiterung noch einmal speichern und installieren.
 - **API-Schlüssel:** Chat direkt im Baukasten mit deinem eigenen Schlüssel von Anthropic. Er bleibt auf deinem Rechner, die Nutzung
-  wird bei Anthropic nach Verbrauch abgerechnet. Nachricht, Modell und dessen Fotos gehen dabei an Anthropic.
+  wird bei Anthropic nach Verbrauch abgerechnet. Nachricht, Modell, Standort und auf Wunsch die Fotos gehen dabei an Anthropic.
 
 1. Gebäude auf der Karte auswählen und *Aus Fotos bauen*, oder in der 3D-Vorschau anklicken und *Aus Fotos bauen*.
    Grundriss, Höhe und Standort kommen dann von der Karte. Ohne Karte geht es in der Ansicht *Bibliothek* mit

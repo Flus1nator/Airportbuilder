@@ -41,6 +41,8 @@ Neue Wünsche während der Arbeit kommen in die folgende Version. In 0.14.0 komm
 Ziel und Umfang sind noch nicht festgelegt. Reihenfolge offen, nichts davon ist zugesagt.
 
 - Funde aus dem Test in X-Plane (siehe unten)
+- Claude Desktop: Vorschläge auf Wunsch automatisch einsetzen, mit Rückgängig (erst Mockup)
+- Himmelsrichtung eines Fotos selbst angeben
 - Brücken an Meldepunkten als Landmarken
 - Weitere Wahrzeichen: Landschaftspark Duisburg-Nord, Schiffshebewerk Henrichenburg, Externsteine
 - Amtliche Gebäudedaten weiterer Bundesländer

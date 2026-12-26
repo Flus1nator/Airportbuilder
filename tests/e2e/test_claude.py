@@ -235,6 +235,22 @@ def test_desktop_sees_changes_and_a_closed_builder(ui):
     assert not ui.state.bridge
 
 
+def test_desktop_gets_place_photos_and_views(ui, photo):
+    ui.set_claude_way("desktop")
+    ui.open_builder()
+    ui.open_claude()
+    ui.wait_for_text("#cl-state", "geöffnet")
+    before = ui.bridge("model", {"images": True})
+    assert "Flughafen: EDXX " in before["text"] and "Ausrichtung: Die Rückseite" in before["text"]
+    assert "Herkunft nicht bekannt" not in before["text"] and "Fotos: keine vorhanden" in before["text"]
+    ui.page.locator("#pb-file").set_input_files(str(photo))          # ein neues Foto kommt ohne weiteres Zutun an
+    ui.page.wait_for_function("() => JSON.parse(window.AB_claude.reported())[1].length === 1")
+    got = ui.bridge("model", {"images": True})
+    assert got["id"] == before["id"] and any(p["caption"].startswith("Foto 1:") for p in got["images"])
+    ui.bridge("propose", {"id": got["id"], "change": PROPOSAL})
+    assert "letzter Vorschlag" in ui.bridge("view", {"id": got["id"]})["images"][0]["caption"]
+
+
 def test_settings_link_leads_back_to_the_builder(ui):
     ui.set_claude_way("prompt")
     ui.open_builder()
