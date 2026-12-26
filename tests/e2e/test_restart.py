@@ -79,7 +79,9 @@ def test_slow_log_requests_do_not_pile_up(app, ui):
     held, slow = [], [True]
     ui.page.route("**/api/log?*", lambda r: held.append(r) if slow else r.continue_())
     app.state.log_lines[:] = ["Zeile eins", "Zeile zwei"]
-    ui.page.evaluate("() => { window.__work = withBusy('Dauert …', () => new Promise((ok) => { window.__done = ok; })); window.__from = performance.now(); }")
+    with ui.page.expect_request("**/api/log?*"):             # erst ab der ersten Abfrage zählen: Auf langsamen Rechnern kommt sie spät
+        ui.page.evaluate("() => { window.__work = withBusy('Dauert …', () => new Promise((ok) => { window.__done = ok; })); }")
+    ui.page.evaluate("() => { window.__from = performance.now(); }")
     ui.page.wait_for_function("() => performance.now() - window.__from > 3000")
     assert len(held) == 1
     slow.clear()
