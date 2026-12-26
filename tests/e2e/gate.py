@@ -22,7 +22,9 @@ PLATFORM_ONLY: dict[str, str] = {}
 GET_ROUTES = {"/api/state", "/api/log", "/api/route/tile", "/api/route/texture", "/api/mesh", "/api/tex", "/api/photo", "/api/tex_full", "/api/preview"}
 TOTAL = 80.0                                    # Mindestabdeckung in Prozent (Zeilen und Zweige)
 TARGETS = {**dict.fromkeys(("ortho_api", "landmark_sites", "landmarks_api", "route_api", "update"), 75.0), "changes": 90.0,
-           **dict.fromkeys(("instance", "claude_prompt", "claude_desktop"), 90.0)}
+           **dict.fromkeys(("instance", "claude_prompt", "claude_desktop"), 90.0),
+           **dict.fromkeys(("ortho_fetch", "ortho_encode", "ortho_ahead", "ortho_rate", "fsx", "landmark_group_api", "landmark_import", "packtools_api"), 75.0),
+           **dict.fromkeys(("workstate", "claude_tasks", "landmark_groups", "pack_edit", "pack_items"), 90.0)}
 
 
 def all_routes() -> set[str]:
