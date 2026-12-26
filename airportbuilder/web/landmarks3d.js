@@ -3,6 +3,7 @@ import * as THREE from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { geometry } from "./viewer.js";
 import { showFrame } from "./frames.js";
+import { applyRange, fitDistance, followShadow, GROUND } from "./view3d.js";
 
 const $ = (s) => document.querySelector(s);
 const W = { id: null, raf: 0, no: 0, keep: [] };
@@ -17,18 +18,20 @@ function init() {
   host.prepend(W.renderer.domElement);
   W.scene = new THREE.Scene();
   W.scene.background = new THREE.Color("#a9bfd4");
-  W.scene.fog = new THREE.Fog("#a9bfd4", 900, 4000);
   W.scene.add(new THREE.HemisphereLight("#dfe9f5", "#6b705c", 1.3));
   W.sun = new THREE.DirectionalLight("#fff4e0", 2.6);
   W.sun.castShadow = true;
   W.sun.shadow.mapSize.set(4096, 4096);
   W.sun.shadow.bias = -0.0005;
-  W.scene.add(W.sun);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshStandardMaterial({ color: "#66745a", roughness: 1 }));
+  W.sun.position.set(-0.9, 1.5, 1.1);
+  Object.assign(W.sun.shadow.camera, { near: 1, far: 500 });
+  W.scene.add(W.sun, W.sun.target);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND, GROUND), new THREE.MeshStandardMaterial({ color: "#66745a", roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.4; ground.receiveShadow = true;
   W.scene.add(ground);
-  W.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 20000);
+  W.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 1);             // Sichtweite und Nebel setzt applyRange
   W.controls = new OrbitControls(W.camera, W.renderer.domElement);
+  applyRange(W.scene, W.camera, W.controls);
   W.controls.enableDamping = true;
   W.controls.maxPolarAngle = Math.PI * 0.495;
   window.addEventListener("resize", resize);
@@ -46,7 +49,12 @@ function resize() {
   W.camera.aspect = h.clientWidth / h.clientHeight;
   W.camera.updateProjectionMatrix();
 }
-function loop() { W.raf = requestAnimationFrame(loop); showFrame(W, W.controls.update()); }
+function loop() {
+  W.raf = requestAnimationFrame(loop);
+  const moved = W.controls.update();
+  followShadow(W.sun, W.camera, W.controls, 40);
+  showFrame(W, moved);
+}
 function close() { $("#lm-viewer").classList.add("hidden"); cancelAnimationFrame(W.raf); W.raf = 0; W.no++; }
 function step(d) {
   const ids = [...document.querySelectorAll("#lm-made li[data-id]")].map((x) => x.dataset.id).filter((x, i, a) => a.indexOf(x) === i);
@@ -95,15 +103,13 @@ async function open(id) {
   model.geometry.computeBoundingBox();
   model.updateMatrixWorld();
   const b = new THREE.Box3().setFromObject(model), c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
-  const s = Math.max(size.x, size.y, size.z, 15), q = s * 1.6;
+  const s = Math.max(size.x, size.y, size.z, 15);
   c.y = b.max.y * 0.48;
-  W.sun.position.set(c.x - q * 0.9, q * 1.5, c.z + q * 1.1);
-  W.sun.target.position.copy(c); W.scene.add(W.sun.target);
-  Object.assign(W.sun.shadow.camera, { left: -q, right: q, top: q, bottom: -q, near: 1, far: q * 5 });
-  W.sun.shadow.camera.updateProjectionMatrix();
   W.controls.target.copy(c);
   const k = size.y < s * 0.3 ? 0.55 : 1;       // flache Anlagen näher heran
-  W.camera.position.set(c.x + s * 1.15 * k, c.y + s * 0.6 * k, c.z + s * 1.35 * k);
+  const off = new THREE.Vector3(1.15, 0.6, 1.35).multiplyScalar(s * k);
+  if (s > 1000) off.setLength(Math.max(off.length(), fitDistance(b, c, off, W.camera)));   // große Anlagen ganz ins Bild
+  W.camera.position.copy(c).add(off);
   status(d.ortho.length ? "Luftbild wird geladen …" : "");
   const my = Math.PI * 6371008.8 / 180, mx = my * Math.cos(d.lat * Math.PI / 180);
   await Promise.all(d.ortho.map(async (o) => {

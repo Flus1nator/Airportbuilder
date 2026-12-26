@@ -5,6 +5,7 @@ import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { geometry } from "./viewer.js";
 import { createKit, footprint, wallGroups, bbox, toWorld, outlineOk, applyOutline } from "./kit3d.js";
 import { showFrame } from "./frames.js";
+import { applyRange, fitDistance, followShadow, GROUND, MAX_DISTANCE } from "./view3d.js";
 
 const MATS = { putz: "Putz", farbe: "Glatte Farbe", trapez: "Trapezblech", well: "Wellblech / Welleternit", ziegel: "Ziegelmauerwerk",
   beton: "Beton", holz: "Holzbretter", glas: "Glas", pappe: "Dachpappe", dachziegel: "Dachziegel" };
@@ -584,21 +585,22 @@ el("fotos").addEventListener("click", () => setSplit(el("mid").dataset.split ===
 
 // ------------------------------------------------------------------ 3D-Ansicht
 function init3D() {
-  G.renderer = new THREE.WebGLRenderer({ antialias: true });
+  G.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
   G.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   G.renderer.toneMapping = THREE.ACESFilmicToneMapping;
   G.renderer.shadowMap.enabled = true;
   el("3d").appendChild(G.renderer.domElement);
   G.scene = new THREE.Scene(); G.scene.background = new THREE.Color("#9fb7cf");
-  G.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 3000);
+  G.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1);              // die Sichtweite setzt applyRange
   G.controls = new OrbitControls(G.camera, G.renderer.domElement);
+  applyRange(G.scene, G.camera, G.controls);
   G.controls.maxPolarAngle = Math.PI * 0.52;
   G.scene.add(new THREE.HemisphereLight("#dfe9f5", "#7d8378", 1.5));
   const sun = new THREE.DirectionalLight("#fff4e0", 2.1);
   sun.position.set(-40, 70, 55); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
   Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 260 });
-  G.scene.add(sun);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: "#77796f", roughness: 1 }));
+  G.scene.add(sun); G.sun = sun;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(GROUND, GROUND), new THREE.MeshStandardMaterial({ color: "#77796f", roughness: 1 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -0.03; floor.receiveShadow = true;
   const lines = new THREE.GridHelper(100, 20, "#5d6058", "#6a6d64"); lines.position.y = -0.01;
   G.model = new THREE.Group();
@@ -622,7 +624,7 @@ function init3D() {
   new ResizeObserver(resize).observe(el("3d"));
   new ResizeObserver(() => { P.view = null; drawPane(); }).observe(canvas.parentElement);
 }
-function loop() { G.raf = requestAnimationFrame(loop); const moved = G.controls.update(); G.kit.update(); showFrame(G, moved); }
+function loop() { G.raf = requestAnimationFrame(loop); const moved = G.controls.update(); G.kit.update(); followShadow(G.sun, G.camera, G.controls); showFrame(G, moved); }
 function resize() {
   if (el("root").classList.contains("hidden") || !G.renderer) return;
   const w = el("3d").clientWidth, h = el("3d").clientHeight;
@@ -642,7 +644,12 @@ function frame(top = false) {
   const [w, d, h] = P.scene.size, [cx, cy] = P.scene.center, v = G.camera.fov * Math.PI / 360, a = Math.min(v, Math.atan(Math.tan(v) * G.camera.aspect));
   const dist = Math.max(8, Math.hypot(w, d, h) / 2 / Math.sin(a)), dir = top ? new THREE.Vector3(0, 1, 0.001) : new THREE.Vector3(0.38, 0.5, 0.78);
   G.controls.target.set(cx, top ? 0 : h * 0.4, -cy);
-  G.camera.position.copy(G.controls.target).addScaledVector(dir.normalize(), top ? dist + h : dist);
+  let away = top ? dist + h : dist;
+  if (away > MAX_DISTANCE) {                    // die Kugel ums Modell passt nicht mehr: genau nach den Ecken rechnen
+    const box = new THREE.Box3(new THREE.Vector3(cx - w / 2, 0, -cy - d / 2), new THREE.Vector3(cx + w / 2, h, -cy + d / 2));
+    away = fitDistance(box, G.controls.target, dir, G.camera);
+  }
+  G.camera.position.copy(G.controls.target).addScaledVector(dir.normalize(), away);
   G.controls.update();
 }
 window.addEventListener("resize", resize);
