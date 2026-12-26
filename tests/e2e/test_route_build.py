@@ -8,7 +8,6 @@ from PIL import Image, ImageChops, ImageStat
 
 from airportbuilder import ortho_build
 
-from .ui_base import WAIT
 from .ui_region import GPX
 
 
@@ -87,7 +86,7 @@ def test_quality_and_preview(ui, app):
     assert ui.page.evaluate("RT.plan") is None and ui.text("#rt-plan") == "Landmarken suchen"
     assert ui.page.locator("#rt-build").is_disabled() and ui.page.locator("#rt-both").is_disabled()
     ui.click("#rt-plan")
-    ui.page.locator("#lm-groups li").first.wait_for(timeout=WAIT * 1000)
+    ui.page.locator("#lm-groups li").first.wait_for()
     ui.idle()
     assert "Leuchtturm" in ui.text("#lm-groups")
 
@@ -125,7 +124,7 @@ def test_cancel_then_build_and_import_in_one_go(ui, app, monkeypatch):
     assert app.state.orthos.job is None and "Geprüft" in ui.text("#rt-note")
     ui.click("#rt-build")
     ui.page.locator("#rt-progress").wait_for()
-    ui.page.locator("#rt-step", has_text="noch etwa 3 Minuten").wait_for(timeout=WAIT * 1000)
+    ui.page.locator("#rt-step", has_text="noch etwa 3 Minuten").wait_for()
     ui.click("#rt-cancel")
     app.net.release()
     ui.job_done()
@@ -171,7 +170,7 @@ def test_view_in_3d(ui, app):
     ui.click("#rt-3d")
     ui.page.locator("#rt-root").wait_for()
     loaded = "() => window.AB_route3d.F.meshes.size > 0 && !window.AB_route3d.busy()"
-    ui.page.wait_for_function(loaded, timeout=WAIT * 3000)
+    ui.page.wait_for_function(loaded)
     ui.idle()
     f = "window.AB_route3d.F"
     assert ui.page.evaluate(f"{f}.meshes.size") == total(ui), "jede geplante Textur liegt im Gelände"
@@ -189,7 +188,7 @@ def test_view_in_3d(ui, app):
 
     ui.click("#rt-play")
     assert ui.text("#rt-play") == "Anhalten"
-    ui.page.wait_for_function(f"() => {f}.dist > 0.3", timeout=WAIT * 3000)
+    ui.page.wait_for_function(f"() => {f}.dist > 0.3")
     ui.click("#rt-play")
     assert ui.text("#rt-play") == "Abfliegen"
     stopped = ui.page.evaluate(f"{f}.dist")
@@ -201,7 +200,7 @@ def test_view_in_3d(ui, app):
     ui.page.keyboard.press("End")                           # ans Ziel: dort wird Gelände nachgeladen
     end = ui.page.evaluate("RT.plan.profile.at(-1)[0]")
     assert ui.page.evaluate(f"{f}.dist") == end and ui.text("#rt-where").startswith(f"{end:.1f}".replace(".", ","))
-    ui.page.wait_for_function(loaded, timeout=WAIT * 3000)
+    ui.page.wait_for_function(loaded)
     ui.idle()
     assert calls
 
@@ -212,7 +211,7 @@ def test_view_in_3d(ui, app):
     assert not ui.page.locator("#rt-root").is_visible()
     ui.click("#rt-3d")
     ui.page.locator("#rt-root").wait_for()
-    ui.page.wait_for_function(loaded, timeout=WAIT * 3000)
+    ui.page.wait_for_function(loaded)
     ui.page.keyboard.press("Escape")
     ui.idle()
     assert not ui.page.locator("#rt-root").is_visible()
@@ -220,7 +219,7 @@ def test_view_in_3d(ui, app):
     quality(ui, 16)                                         # anderer Plan: das alte Gelände wird ersetzt
     ui.route_step("result")
     ui.click("#rt-3d")
-    ui.page.wait_for_function(loaded, timeout=WAIT * 3000)
+    ui.page.wait_for_function(loaded)
     ui.idle()
     assert ui.page.evaluate(f"{f}.meshes.size") == total(ui) and "Detailstufe 16" in ui.text("#rt-where")
     ui.click("#rt-close")
@@ -231,11 +230,11 @@ def test_landmarks_stand_in_the_3d_view(ui, app):
     ui.build_with_landmarks("route")
     ui.route_step("result")
     ui.click("#rt-3d")
-    ui.page.wait_for_function("() => window.AB_route3d.F.marks.size > 0 && !window.AB_route3d.busy()", timeout=WAIT * 3000)
+    ui.page.wait_for_function("() => window.AB_route3d.F.marks.size > 0 && !window.AB_route3d.busy()")
     ui.idle()
     built = [i for c in app.changes() for i in c["landmarks"]]
     assert set(ui.page.evaluate("[...window.AB_route3d.F.marks.keys()]")) == set(built)
     ui.click("#rt-close")
     ui.click("#rt-3d")                                      # beim zweiten Mal werden die alten Modelle ersetzt
-    ui.page.wait_for_function("() => window.AB_route3d.F.marks.size > 0 && !window.AB_route3d.busy()", timeout=WAIT * 3000)
+    ui.page.wait_for_function("() => window.AB_route3d.F.marks.size > 0 && !window.AB_route3d.busy()")
     ui.click("#rt-close")
