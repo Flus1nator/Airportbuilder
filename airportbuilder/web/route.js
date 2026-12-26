@@ -265,6 +265,7 @@ map.on("click", (e) => {
   penDraw();
 });
 function penAirport(icao, lat, lon) {
+  if (RT.draft[RT.draft.length - 1]?.name === icao) return;               // zweiter Klick des Doppelklicks
   const [first] = RT.draft;
   if (RT.draft.length > 2 && first.name === icao) RT.draft.push({ ...first }); else RT.draft.push({ lat, lon, name: icao, alt_ft: null, airport: true });
   if (RT.draft.length > 3 && first.name === icao) finishDraw(); else penDraw();

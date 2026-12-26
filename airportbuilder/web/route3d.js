@@ -209,4 +209,4 @@ function close() {
   cancelAnimationFrame(F.raf);
   $("#rt-root").classList.add("hidden");
 }
-window.AB_route3d = { open, at: (nm) => { F.dist = nm; look(); }, busy: () => !$("#rt-status").classList.contains("hidden"), F };
+window.AB_route3d = { open, busy: () => !$("#rt-status").classList.contains("hidden"), F };

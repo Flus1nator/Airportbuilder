@@ -8,6 +8,7 @@ Der Ordner "tools" (DSFTool) und fremde Dateien im Programmordner bleiben erhalt
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import http.client
 import json
@@ -22,11 +23,12 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Callable
 
 from . import __version__
-from .net import urlopen
+from .net import reason, urlopen
 
 REPO = "Flus1nator/Airportbuilder"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -111,17 +113,28 @@ def download(asset: dict, target: Path, progress: Callable[[int, int], None] = l
     target.mkdir(parents=True, exist_ok=True)
     out = target / Path(asset["name"]).name
     h, done = hashlib.sha256(), 0
-    with _open(url, 60) as r, open(out, "wb") as f:
-        while chunk := r.read(1 << 18):
-            done += len(chunk)
-            if done > MAX_BYTES:
-                raise ValueError("Der Download ist unerwartet groß.")
-            h.update(chunk)
-            f.write(chunk)
-            progress(done, size)
-    if h.hexdigest() != digest[len("sha256:"):].lower():
-        out.unlink()
-        raise ValueError("Der Download ist beschädigt (Prüfsumme stimmt nicht). Bitte noch einmal versuchen.")
+
+    def fetch(step):
+        """Fehler des Netzes auf Deutsch. Fehler der Festplatte gehen unverändert weiter."""
+        try:
+            return step()
+        except (OSError, http.client.HTTPException) as ex:
+            raise ValueError(f"Der Download ist abgebrochen: GitHub {reason(ex)}") from ex
+
+    try:
+        with fetch(lambda: _open(url, 60)) as r, open(out, "wb") as f:
+            while chunk := fetch(lambda: r.read(1 << 18)):
+                done += len(chunk)
+                if done > MAX_BYTES:
+                    raise ValueError("Der Download ist unerwartet groß.")
+                h.update(chunk)
+                f.write(chunk)
+                progress(done, size)
+        if h.hexdigest() != digest[len("sha256:"):].lower():
+            raise ValueError("Der Download ist beschädigt (Prüfsumme stimmt nicht). Bitte noch einmal versuchen.")
+    except BaseException:
+        out.unlink(missing_ok=True)
+        raise
     return out
 
 
@@ -129,12 +142,15 @@ def unpack(archive: Path, target: Path) -> Path:
     """Entpacken und den Programmordner darin liefern."""
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
-    if archive.suffix == ".zip":
-        with zipfile.ZipFile(archive) as z:
-            z.extractall(target)
-    else:
-        with tarfile.open(archive) as t:
-            t.extractall(target, filter="data")
+    try:
+        if archive.suffix == ".zip":
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(target)
+        else:
+            with tarfile.open(archive) as t:
+                t.extractall(target, filter="data")
+    except (zipfile.BadZipFile, tarfile.TarError, gzip.BadGzipFile, zlib.error, EOFError) as ex:
+        raise ValueError("Das heruntergeladene Archiv ist beschädigt. Bitte noch einmal versuchen.") from ex
     new = target / "Airportbuilder"
     if not (new / exe_name()).is_file():
         raise ValueError("Im Download fehlt das Programm.")
@@ -188,8 +204,13 @@ def install(progress: Callable[[int, int], None] = lambda a, b: None, log: Calla
     log(f"Lade Version {info['latest']} …")
     archive = download(info["asset"], work_dir(), progress)
     log("Entpacke …")
-    new = unpack(archive, work_dir() / "neu")
-    archive.unlink()
+    try:
+        new = unpack(archive, work_dir() / "neu")
+    except BaseException:
+        shutil.rmtree(work_dir() / "neu", ignore_errors=True)
+        raise
+    finally:
+        archive.unlink(missing_ok=True)
     _spawn([str(new / exe_name()), "--finish-update", str(app), str(os.getpid())], work_dir())
     log("Airportbuilder startet gleich neu.")
     return {"version": info["latest"]}

@@ -194,7 +194,7 @@ def _from_osm_feature(f) -> ProjectBuilding | None:
 
 def collect_buildings(airport: Airport, cache_dir: Path, margin_m: float = 400.0,
                       only_inside_aerodrome: bool = True, use_nrw: bool = True,
-                      overpass_data: dict | None = None, log: Log = print) -> tuple[list[ProjectBuilding], list[str]]:
+                      overpass_data: dict | None = None, log: Log = print, failed: list[bool] | None = None) -> tuple[list[ProjectBuilding], list[str]]:
     """Sammelt Gebäude aus NRW-LoD2 (falls in NRW) und OSM. OSM liefert Namen/Typen für LoD2-Gebäude."""
     pts = airport.coordinates()
     s, w, n, e = expand_bbox([p[0] for p in pts], [p[1] for p in pts], margin_m)
@@ -208,6 +208,8 @@ def collect_buildings(airport: Airport, cache_dir: Path, margin_m: float = 400.0
         except Exception as ex:  # noqa: BLE001
             log(f"  {ex}" if isinstance(ex, RuntimeError) else f"  Die Gebäude ließen sich nicht laden: OpenStreetMap {reason(ex)}")
             data = {"elements": []}
+            if failed is not None:
+                failed.append(True)
     osm_feats, aerodromes = parse_overpass(data)
 
     lat0, lon0 = airport.reference_point()

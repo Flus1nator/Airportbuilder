@@ -80,7 +80,7 @@ function hint(text) {
   const h = $("#map-hint");
   h.textContent = text || "";
   h.classList.toggle("hidden", !text);
-  $("#map").classList.toggle("modal-mode", !!text);      // Flughafen-Marker fangen dann keine Klicks ab
+  $("#map").classList.toggle("modal-mode", !!text && !window.RT?.drawing);      // Flughafen-Marker fangen dann keine Klicks ab; beim Zeichnen werden sie zu Wegpunkten
 }
 
 // ------------------------------------------------------------------ Karte
@@ -1222,7 +1222,7 @@ function renderSceneries(r) {
   $("#scn-status").textContent = n ? `${n} Verbesserung${n === 1 ? "" : "en"} gefunden (Stand ${r.checked}).`
     : `Keine Szenerie gefunden, die besser wäre (Stand ${r.checked}).`;
   const errs = Object.entries(r.errors || {});
-  if (errs.length) $("#scn-status").textContent += ` Nicht erreichbar: ${errs.map((e) => e[0]).join(", ")}.`;
+  if (errs.length) $("#scn-status").textContent += ` ${errs.map((e) => e[1]).join(" ")}`;     // als Text: nichts zu maskieren
   $("#scn-badge").textContent = n; $("#scn-badge").classList.toggle("hidden", !n);
   const inst = r.installed.length ? r.installed.map((i) => i.name).join(", ") : "keine eigenen Pakete";
   $("#scn-installed").textContent = `Installiert: ${r.baseline} · Custom Scenery: ${inst}`;
@@ -1504,8 +1504,11 @@ $("#update-install").addEventListener("click", () => {
   }, `Version ${u.latest} laden und installieren? Airportbuilder startet danach neu.`);
 });
 
+// Manches, was der Start braucht, steht in später geladenen Skripten. Antwortet der Server schneller, wird gewartet
+const scriptsReady = new Promise((ok) => document.addEventListener("DOMContentLoaded", ok, { once: true }));
 (async function init() {
   const st = await api("/api/state");
+  await scriptsReady;
   S.subtypes = st.subtypes; S.libraryDefault = st.library_default;
   $$(".browse").forEach((x) => x.classList.toggle("hidden", !st.can_pick_folder));
   S.categories = st.categories; S.heights = st.default_heights; S.settings = st.settings; S.orthoSources = st.ortho_sources;
