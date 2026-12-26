@@ -176,11 +176,13 @@ Grundlage: 0.14.0 brauchte vom Start des Teams bis zur Veröffentlichung 12,5 St
 | **Freigabe 1** | Mockup | | wartet auf Robin | OK liegt vor. A läuft währenddessen weiter |
 | B Rahmen und Reiter | 8, danach 9 bis 15 | Gestaltung: 8, 11. Oberfläche: 9, 10, 14. Leitung: 12, 15. Format: 13 | 7 bis 9 h | jeder Wunsch W5 bis W33 außer W6 und W21 hat einen grünen Test |
 | C Claude | 16, danach 17 und 18 | Leitung: 16. Claude-Spezialist: 17, 18 | 4 bis 5 h | Aufträge laufen auf allen drei Wegen im Test |
-| D Prüfung | 19 | Testentwurf, Testläufer, Gegenprüfer | 3 bis 4 h | Sperre ohne Fund, jeder absichtliche Fehler entdeckt |
+| D Prüfung | 19 | Testentwurf, Testläufer, Gegenprüfer | 4 bis 6 h | Sperre ohne Fund, jeder absichtliche Fehler entdeckt |
 | **Freigabe 2** | Screenshots und Probepaket | | wartet auf Robin | OK liegt vor |
 | E Veröffentlichung | 20 | Leitung | 1 h | Release mit beiden Paketen |
 
-Zusammen rund 19 bis 25 Stunden Arbeit. Nach jeder Etappe gibt es einen Push und einen vollen Lauf auf GitHub (etwa 30 Minuten), dazwischen nur die betroffenen Tests.
+**Ablauf nach Robins Vorgabe (26.12., 13:35 UTC), geht allen Aufgaben vor:** minimales Mockup zur Freigabe, dann alle Änderungen am Stück. Bis dahin kein Push und kein Testlauf, auch nicht von Teilen. Die Schritte „Rot bestätigen“ und „grün“ in den Aufgaben entfallen. Jede Aufgabe schreibt ihre Tests mit, sie laufen zum ersten Mal in Aufgabe 19. Während der Arbeit sind nur Syntaxprüfungen erlaubt. Durchsichten durch andere Helfer bleiben, weil sie keine Tests brauchen. Gegen Verlust liegt der Stand als Git-Bündel in den Projektdateien.
+
+Folge: Fehler zeigen sich erst am Schluss gesammelt. Etappe D wächst deshalb auf 4 bis 6 Stunden, die übrigen werden kürzer. Zusammen rund 16 bis 22 Stunden (Schätzung).
 
 **Wenn es zu lang wird**, verschiebe ich nach Rückfrage in dieser Reihenfolge: FSX (7), Einstufung der Quellen nach Farbe (W31), Orthos und Route mit Claude (Teil von 18). An Sicherung, Rücknahme und Tests wird nicht gekürzt.
 
