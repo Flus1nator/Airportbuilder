@@ -186,6 +186,8 @@ def test_view_in_3d(ui, app):
     ui.page.mouse.up()
     assert differ(first, picture(ui))
 
+    calls = []                                              # ab dem Abflug: Auf langsamen Rechnern lädt schon der Flug das Gelände nach
+    ui.page.on("request", lambda r: calls.append(r.url) if "/api/route/view" in r.url else None)
     ui.click("#rt-play")
     assert ui.text("#rt-play") == "Anhalten"
     ui.page.wait_for_function(f"() => {f}.dist > 0.3")
@@ -194,8 +196,6 @@ def test_view_in_3d(ui, app):
     stopped = ui.page.evaluate(f"{f}.dist")
     assert int(ui.page.locator("#rt-pos").input_value()) > 0 and stopped > 0.3
 
-    calls = []
-    ui.page.on("request", lambda r: calls.append(r.url) if "/api/route/view" in r.url else None)
     ui.page.locator("#rt-pos").focus()
     ui.page.keyboard.press("End")                           # ans Ziel: dort wird Gelände nachgeladen
     end = ui.page.evaluate("RT.plan.profile.at(-1)[0]")
