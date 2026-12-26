@@ -71,8 +71,8 @@ Mit `--mapping eigene.json` (Kommandozeile) lassen sich Facades je Kategorie fes
 
 ## Szenerien aus anderen Simulatoren (Import)
 
-Unter *Flughafen*, Schritt 2 *Gebäude*, Ansicht **Szenerie importieren** lässt sich ein MSFS-2020/2024-Szeneriepaket übernehmen: den Paketordner aus `Community`
-oder eine ZIP-Datei angeben und auf *Importieren* klicken.
+Unter *Flughafen*, Schritt 2 *Gebäude*, Ansicht **Szenerie importieren** lässt sich ein Szeneriepaket aus MSFS 2020/2024 oder FSX übernehmen: den Paketordner aus `Community`
+(bei FSX den Ordner mit `scenery` und `texture`) oder eine ZIP-Datei angeben und auf *Importieren* klicken. Modelle aus FS2004 und FS2002 gehen nicht.
 
 - Eigene 3D-Modelle des Pakets (glTF in den BGL-Dateien) werden zu X-Plane-Objekten (OBJ8). Positionen,
   Ausrichtung und Maßstab kommen aus den Platzierungen.
@@ -127,8 +127,8 @@ Zäune, Linien, Wälder, Bodenflächen und Gelände werden nicht übernommen. F�
 ## Gebäude aus Fotos
 
 Das Programm erzeugt aus Fotos selbst ein 3D-Gebäude mit Texturen. Das läuft auf deinem Rechner, die Fotos werden dabei
-nicht hochgeladen. *Fotos im Web suchen* findet freie Bilder bei Wikimedia Commons und Openverse, übertragen werden nur
-Suchbegriff und Standort. Nach jedem Erzeugen erscheint die 3D-Vorschau mit einer Liste, was besser werden soll (Höhe,
+nicht hochgeladen. *Fotos im Web suchen* findet freie Bilder bei Wikimedia Commons, Openverse und Panoramax, mit eigenem
+kostenlosem Schlüssel auch bei Mapillary und Geograph (*Einstellungen*, *Fotoquellen*). Übertragen werden nur Suchbegriff und Standort. Nach jedem Erzeugen erscheint die 3D-Vorschau mit einer Liste, was besser werden soll (Höhe,
 Dachform, Fenster und Tore, Farben, Details, Umriss). *Erneut generieren* macht daraus den nächsten Vorschlag, frühere bleiben
 anklickbar.
 
@@ -148,6 +148,15 @@ verschieben, drehen, in der Höhe ziehen und an ihren Ecken verformen.
   Erweiterung noch einmal speichern und installieren.
 - **API-Schlüssel:** Chat direkt im Baukasten mit deinem eigenen Schlüssel von Anthropic. Er bleibt auf deinem Rechner, die Nutzung
   wird bei Anthropic nach Verbrauch abgerechnet. Nachricht, Modell, Standort und auf Wunsch die Fotos gehen dabei an Anthropic.
+
+**Mit Claude:** Der Knopf oben in *Flughafen*, *Orthos*, *Landmarken* und *Route* gibt Claude einen ganzen Auftrag, zum Beispiel
+„Erstelle alle Schleusen am Wesel-Datteln-Kanal als Landmarken“. Er nutzt denselben Weg wie der Baukasten. Die Ergebnisse
+erscheinen einzeln als Liste mit 3D-Ansicht, *Übernehmen* setzt die angekreuzten ein, *Rückgängig* nimmt sie zurück. Erzeugt und
+importiert wird danach wie gewohnt.
+
+- *Flughafen:* Claude bekommt Pisten, Rollwege, Vorfelder, alle Gebäude mit Umriss und Höhe, Luftbilder und vorhandene Fotos und baut die Gebäude als Modelle. Was auf Piste oder Rollweg stünde, wird abgelehnt.
+- *Landmarken:* Jede Lage wird mit der Karte verglichen. Steht dort kein Bauwerk, heißt es *Lage nicht bestätigt* und der Eintrag ist nicht angekreuzt.
+- *Orthos* und *Route:* Claude schlägt Kacheln, Detailstufe und Quelle oder eine Strecke vor. Gestartet wird nichts.
 
 1. Gebäude auf der Karte auswählen und *Aus Fotos bauen*, oder in der 3D-Vorschau anklicken und *Aus Fotos bauen*.
    Grundriss, Höhe und Standort kommen dann von der Karte. Ohne Karte geht es in der Ansicht *Bibliothek* mit
@@ -188,7 +197,7 @@ die Originalfotos nicht.
 - **Kachel wählen:** Im Reiter *Orthos* lässt sich jede Kachel auf der Karte anklicken, auch ohne vorhandene Orthos. *Prüfen* nennt Bildquelle und Datenmenge.
 - **Vorhandene Kacheln:** grün = aktiv, orange = inaktiv oder im Backup, durchgezogen = vom Airportbuilder, gestrichelt = schon vorher da. Im Reiter *Orthos* lassen sie sich nach dem Anklicken schalten, in einer anderen Detailstufe neu erzeugen (unten *Prüfen*, *Erzeugen*, *Importieren*) und auf Landmarken prüfen.
 - **Backup:** Beim Aktivieren aus dem Backup fragt das Programm, ob es die Orthos nur verknüpfen (sie bleiben auf der Backup-Platte) oder verschieben soll. Beim Deaktivieren einer verknüpften Kachel verschwinden nur Verknüpfung und Eintrag.
-- **Bildquellen:** amtliche Luftbilder für Deutschland (alle Bundesländer), Spanien, Österreich, die Schweiz, die Niederlande, Frankreich, Flandern und Tschechien. In den Einstellungen lassen sie sich einzeln abschalten, eine lässt sich bevorzugen. An Landesgrenzen ergänzen sie sich.
+- **Bildquellen:** amtliche Luftbilder für Deutschland (alle Bundesländer), Spanien, Österreich, die Schweiz, die Niederlande, Frankreich, Flandern und Tschechien. In den Einstellungen lassen sie sich einzeln abschalten, eine lässt sich mit dem Stern bevorzugen. An Landesgrenzen ergänzen sie sich. In Schritt 2 ist die Quelle für die gewählten Kacheln wählbar: grün = fein, aktuell und schnell, orange = gröber, älter oder langsamer, rot = lückenhaft oder sehr langsam.
 - **Weitere Anbieter:** Der Airportbuilder liefert nur freie Dienste mit. Andere lädt er beim ersten Start im Hintergrund aus dem Projekt [Ortho4XP](https://github.com/oscarpilote/Ortho4XP) auf GitHub und übernimmt später Änderungen dort (höchstens eine Abfrage am Tag, abschaltbar zusammen mit der Suche nach neuen Versionen). Unter *Einstellungen*, *Bildquellen für neue Orthos*, *Anbieter laden* geht es auch aus dem eigenen Ortho4XP-Ordner oder aus einer eigenen Datei, dann ersetzt GitHub sie nicht. Ohne Pfad lädt der Knopf von GitHub. Die Anbieter liegen in `Bildanbieter.json` neben den Einstellungen (Aufbau in `airportbuilder/provider_file.py`). Sie sind aus, bis man sie einschaltet, und füllen dann nur Lücken. Als bevorzugte Quelle liefern sie die ganze Kachel. Die Bedingungen des Anbieters gelten: Google, Bing und Esri untersagen das Speichern der Bilder und können den Abruf sperren. Nicht übernommen werden Anbieter, die fremde Schlüssel oder eine vorgetäuschte Herkunft brauchen.
 - **Navigationsdaten:** aus deiner X-Plane-Installation (`Custom Data` vor `Resources/default data`). Nur für den Simulator, nicht für echte Flüge.
 - **Detailstufe:** bei *Flugprofil optimiert* nach Höhe über Grund, 18 an Start und Ziel, 14 ab etwa FL100.
@@ -214,11 +223,11 @@ Darüber stehen Vorschläge, zum Beispiel Kacheln einschalten, fehlende Orthos e
 
 Der Reiter *Landmarken* arbeitet ohne Flughafen. Untersucht wird, was im Rahmen auf der Karte liegt.
 
-1. *Bereich untersuchen:* Karte so verschieben und zoomen, dass das Gebiet im Rahmen liegt, und wählen, wonach gesucht wird: Schleusen, Wahrzeichen, Stadien, Industrie und Kraftwerke, Häfen. Quellen sind der eigene Katalog, OpenStreetMap und Wikidata. Zugleich wird geprüft, was die eingeschalteten Pakete dort schon enthalten. Mit *Bauwerk auf der Karte wählen* nimmst du ein einzelnes Gebäude dazu.
+1. *Bereich untersuchen:* Karte so verschieben und zoomen, dass das Gebiet im Rahmen liegt, und wählen, unter *Gruppen filtern* wählen, wonach gesucht wird: Schleusen, Wahrzeichen, Sehenswürdigkeiten, Kirchen, Stadien, Industrie und Kraftwerke, Häfen, Heliports. *Szenerie importieren* nimmt statt dessen Objekte aus einem Paket für X-Plane, MSFS oder FSX auf. Quellen sind der eigene Katalog, OpenStreetMap und Wikidata. Zugleich wird geprüft, was die eingeschalteten Pakete dort schon enthalten. Mit *Bauwerk auf der Karte wählen* nimmst du ein einzelnes Gebäude dazu.
 2. *Funde auswählen:* nach Gruppen sortiert ankreuzen und *Auswahl prüfen*.
-3. *Prüfen, was sich bauen lässt:* zeigt je Fund die Bauteile, die in der Karte stehen, und freie Fotos aus der Nähe. Ausgewählte Fotos geben die Wandfarben vor. Dann *Ausgewählte erzeugen*.
+3. *Prüfen, was sich bauen lässt:* zeigt je Fund die Bauteile, die in der Karte stehen, freie Fotos aus der Nähe und fertige Szenerien im Netz. Ausgewählte Fotos geben die Wandfarben vor. Dann *Ausgewählte erzeugen lokal* oder *Ausgewählte erzeugen Claude*.
 4. *Ansehen und verbessern:* 3D-Vorschau, *Landmarke ändern* im Baukasten oder *Aus Fotos bauen*.
-5. *Speichern und importieren:* das ganze Set zusammen in die Bibliothek (Kategorie *Landmarken*) und in X-Plane übernehmen. DSFTool ist nötig.
+5. *Speichern und importieren:* das ganze Set zusammen in die Bibliothek (Kategorie *Landmarken*) und in X-Plane übernehmen, einzeln oder als Gruppe mit einem Eintrag und einem Marker. Eine Gruppe über 4 km Länge wird für die 3D-Vorschau aufgeteilt. DSFTool ist nötig.
 
 - In X-Plane stehen alle Landmarken in einem Ordner (`b_Airportbuilder_Landmarken`). Neue kommen dort dazu, schon importierte werden aktualisiert.
 - Schleusen, Stadien, Industrieanlagen und Häfen entstehen aus den Umrissen und Höhen in OpenStreetMap. Fehlende Höhen, zum Beispiel von Tortürmen, sind geschätzt. Wie genau ein Modell wird, hängt von den Kartendaten ab. Wasser liegt auf Geländehöhe, denn das Gelände selbst wird nicht verändert.
@@ -230,7 +239,14 @@ Jede Erzeugung bekommt unter *Änderungen* (oben rechts) einen Eintrag, zum Beis
 
 **Archiv:** Markierte Änderungen lassen sich archivieren. Sie stehen dann unten nach Region, Typ oder Airport gruppiert und lassen sich von dort weiter rückgängig machen. Gibt es zum selben Ziel schon einen Archiveintrag, fragt das Programm, ob er überschrieben werden soll. Beim Überschreiben wird die ältere Fassung samt ihrem Backup gelöscht.
 
-Der *Szenerie-Check*, ebenfalls unter *Änderungen*, prüft die `scenery_packs.ini` auf falsche Reihenfolge, doppelte, fehlende und neue Pakete und schlägt Korrekturen vor. Die vorige Fassung bleibt als `.bak` erhalten.
+## Tools
+
+1. *Szenerie-Check:* prüft die `scenery_packs.ini` auf falsche Reihenfolge, doppelte, fehlende und neue Pakete und schlägt Korrekturen vor. Die vorige Fassung bleibt als `.bak` erhalten.
+2. *Pakete ein- und ausschalten:* Haken und Reihenfolge der `scenery_packs.ini`. Weiter oben gewinnt.
+3. *Pakete zusammenführen:* ein Landmarken-Paket (Ordner oder ZIP) in das eigene Set übernehmen oder mehrere zu einem neuen Paket verbinden. Die Quellen werden ausgeschaltet, nie gelöscht. Enthält eine Quelle auch Wälder, Bodenflächen oder Straßen, bleibt sie an und nur ihre übernommenen Objekte gehen aus. Flughäfen, Bibliotheken und Gelände bleiben eigene Pakete.
+4. *Deepdive:* ein Paket nach Region, Gruppe und Landmarke ansehen, einzelne Objekte ausschalten, verschieben und prüfen, eigene Gruppen aufteilen oder eine neuere Fassung einspielen. Ausgeschaltetes und Verschobenes bleibt dabei erhalten.
+
+Jeder Schritt steht unter *Änderungen* und lässt sich zurücknehmen. Fremde Dateien sind danach wieder Byte für Byte wie vorher.
 
 ## Texturen bearbeiten
 
