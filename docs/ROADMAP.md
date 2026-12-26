@@ -1,8 +1,8 @@
 # Roadmap
 
-Stand: 26.12.2026, veröffentlicht ist 0.13.0, 0.14.0 ist fertig geprüft und wartet auf die Freigabe.
+Stand: 26.12.2026, veröffentlicht ist 0.14.0.
 
-## Nächste Version: 0.14.0 „Zuverlässig bedienbar“
+## Zuletzt veröffentlicht: 0.14.0 „Zuverlässig bedienbar“
 
 **Ziel:** Jede vorhandene Funktion lässt sich ohne Abbruch benutzen, und keine Version erscheint mehr, ohne dass ein Test die ganze Oberfläche bedient hat.
 
@@ -32,13 +32,13 @@ Der Umsetzungsplan liegt unter `docs/superpowers/plans/` (`2026-12-25-airportbui
 - [x] Jeder Wunsch und jeder gemeldete Fehler hat einen Test.
 - [x] Kein bekannter Fehler, der eine Funktion abbricht oder Daten verliert.
 - [x] Update von 0.13.0 auf 0.14.0 mit dem fertigen Programm geprüft.
-- [ ] Screenshots gezeigt, Freigabe erhalten.
+- [x] Screenshots gezeigt, Freigabe erhalten.
 
 Neue Wünsche während der Arbeit kommen in die folgende Version. In 0.14.0 kommen nur noch Fehler dazu, die die Nutzung einschränken.
 
-## Danach
+## Nächste Version
 
-Reihenfolge offen, nichts davon ist zugesagt.
+Ziel und Umfang sind noch nicht festgelegt. Reihenfolge offen, nichts davon ist zugesagt.
 
 - Funde aus dem Test in X-Plane (siehe unten)
 - Brücken an Meldepunkten als Landmarken
