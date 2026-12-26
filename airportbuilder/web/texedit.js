@@ -207,7 +207,7 @@ function teDraw() {
     teCtx.imageSmoothingQuality = "high";
     teCtx.drawImage(t.canvas, v.x, v.y, t.w * v.s, t.h * v.s);
     if ($("#te-uv").checked) drawUv(t, v);
-    drawSelection(v);
+    teDrawSelection(v);
   }
   const has = !!(t && TE.sel), changed = !!TE.info?.textures.some((x) => x.box);
   for (const id of ["te-remove", "te-fill", "te-image"]) $("#" + id).disabled = !has;
@@ -226,7 +226,7 @@ function drawUv(t, v) {
   teCtx.fillStyle = "rgba(79,157,255,.10)"; teCtx.fill();
   teCtx.strokeStyle = "rgba(79,157,255,.8)"; teCtx.lineWidth = 0.7; teCtx.stroke();
 }
-function drawSelection(v) {
+function teDrawSelection(v) {
   const path = TE.sel || TE.drag?.pts;
   if (path && path.length > 1) {
     teCtx.beginPath();

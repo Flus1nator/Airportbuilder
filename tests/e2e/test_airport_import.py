@@ -42,6 +42,8 @@ def test_take_over_an_xplane_pack(ui, tmp_path):
     assert ui.page.locator("#xi-go").is_disabled() and ui.text("#xi-count").startswith("0 Modelle")
     ui.click("#xi-all")
     assert ui.text("#xi-count") == "2 Modelle, 3 Stellen"
+    ui.page.locator("#xi-list input").first.click()
+    assert ui.text("#xi-count").startswith("1 Modell,")
     ui.click("#xi-cancel")
     assert ui.page.locator("#xi-card").is_hidden() and ui.app.library() == []
 
@@ -143,8 +145,9 @@ def test_map_library_objects_of_msfs(ui, tmp_path):
     ui.check(f'{row} [data-act="vary"]', False)
     ui.idle()
     assert mapping()["vary"] is False
-    ui.pick(f'{row} [data-act="hdg"]', "180")
-    ui.idle()
+    for turn in ("90", "180"):          # jede Stufe speichert und zeichnet die Liste neu
+        ui.pick(f'{row} [data-act="hdg"]', turn)
+        ui.idle()
     assert mapping()["heading_offset"] == 180
     ui.click(f'{row} [data-act="show"]')
     assert "selected" in ui.page.locator(row).get_attribute("class")

@@ -96,7 +96,8 @@ def test_from_photos_into_the_library_and_onto_the_map(ui, tmp_path):
         assert ui.page.locator("#ab-props .chip").count() == 3
 
     ui.change("#ab-name", "Werfthalle")
-    ui.pick("#ab-category", "hangar")
+    assert ui.page.locator("#ab-category").input_value() != "terminal"
+    ui.pick("#ab-category", "terminal")
     before = len(ui.all_live())
     ui.click("#ab-place")
     ui.page.wait_for_function("() => !!S.ghost")
@@ -104,7 +105,7 @@ def test_from_photos_into_the_library_and_onto_the_map(ui, tmp_path):
     ui.click_map(50.8690, 7.1500)
     assert len(ui.all_live()) == before + 1
     item = next(i for i in userlib.items() if i["name"] == "Werfthalle")
-    assert item["category"] == "hangar" and (userlib.item_dir(item["id"]) / "modell.obj").is_file()
+    assert item["category"] == "terminal" and (userlib.item_dir(item["id"]) / "modell.obj").is_file()
     ui.state.auto = None
 
 
@@ -232,7 +233,7 @@ def test_another_suggestion_for_a_photo(ui, tmp_path):
     ui.change('#ab-size [data-k="h"]', "5")
     ui.files("#ab-add", photo(tmp_path), photo(tmp_path, "b.png", (-24, -25, 1.7, .75, .06, 0, .9)))
     ui.click("#ab-run")
-    ui.computed(120)
+    ui.computed()
     nxt = ui.page.locator("#ab-photos [data-next]")
     assert nxt.count(), ui.text("#ab-note")
     ident = nxt.first.evaluate("(b) => b.closest('.ab-photo').dataset.id")
@@ -246,4 +247,25 @@ def test_another_suggestion_for_a_photo(ui, tmp_path):
     use.click()
     ui.computed()
     assert use.is_checked() is not was
+    ui.state.auto = None
+
+
+def test_change_the_suggestion_for_a_building_by_hand(ui, tmp_path):
+    """„Selbst ändern“ von einem Gebäude der Karte aus: Auch das im Baukasten Gespeicherte wird nur gemerkt."""
+    ui.open_airport("EDXX")
+    ui.buildings_view()
+    ui.building("Terminal 1")
+    ui.click("#be-photo")
+    ui.auto_ready()
+    ui.files("#ab-add", photo(tmp_path))
+    ui.click("#ab-run")
+    ui.computed()
+    ui.change("#ab-name", "Terminal von Hand")
+    ui.click("#ab-edit")
+    ui.builder_ready()
+    ui.click("#pb-save")
+    ui.job_done()
+    assert ui.page.locator("#pb-root").is_hidden() and ui.page.locator("#be-draft").count() == 1
+    assert "gemerkt" in ui.text("#b-list")
+    assert [i["name"] for i in userlib.items() if i.get("draft")] == ["Terminal von Hand"]
     ui.state.auto = None

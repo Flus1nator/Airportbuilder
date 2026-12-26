@@ -260,6 +260,14 @@ def test_photo_cuts_on_a_wall(ui, tmp_path):
     ui.idle()
     assert canvas.screenshot() != view
 
+    wider = ui.page.locator("#pb-ratio button").filter(has_text="Breite auf")
+    size = ui.body(0)
+    wider.first.click()
+    ui.idle()
+    assert ui.body(0) != size and ui.body(0)["h"] == size["h"]
+    ui.click("#pb-undo")
+    ui.idle()
+    assert ui.body(0) == size
     heights = ui.body(0)["h"]
     fix = ui.page.locator("#pb-ratio button").filter(has_text="Höhe auf")
     if fix.count():

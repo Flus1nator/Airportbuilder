@@ -1,5 +1,5 @@
 """Bedienung von Baukasten und „Gebäude aus Fotos“."""
-from .ui_base import BaseUi
+from .ui_base import WAIT, BaseUi
 
 
 class BuilderUi(BaseUi):
@@ -9,10 +9,11 @@ class BuilderUi(BaseUi):
         chooser.value.set_files([str(p) for p in paths])
         self.idle()
 
-    def computed(self, seconds: float = 60) -> None:
+    def computed(self) -> None:
         """Wartet, bis „Gebäude aus Fotos“ fertig gerechnet hat."""
         self.idle()                                         # erst jetzt steht „running“
-        self.page.wait_for_function("() => !window.AB_auto.state.running", timeout=seconds * 1000)
+        self.job_done(9 * WAIT)                             # Rechnen dauert weit länger als ein Klick
+        self.page.wait_for_function("() => !window.AB_auto.state.running")
         self.idle()
 
     def auto_ready(self) -> None:

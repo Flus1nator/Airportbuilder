@@ -91,6 +91,66 @@ def test_fill_remove_undo_and_close(ui, tmp_path):
     assert ui.page.locator("#texedit").is_hidden() and ui.dialog() and pixels() == before_files
 
 
+def shown(ui) -> str:
+    """Das Bild im Editor, so wie es Robin sieht (Textur, Netz, Auswahl)."""
+    return ui.page.evaluate("() => new Promise((ok) => requestAnimationFrame(() => ok(document.querySelector('#te-canvas canvas').toDataURL())))")
+
+
+@pytest.mark.timeout(120)
+def test_selection_is_outlined_and_the_wheel_zooms(ui, tmp_path):
+    editor(ui, tmp_path)
+    ui.click('#texedit [data-tool="rect"]')
+    plain = shown(ui)
+    select(ui)
+    assert shown(ui) != plain, "Die Auswahl ist im Editor nicht zu sehen."
+    scale = ui.page.evaluate("() => TE.view.s")
+    ui.page.mouse.move(*at(ui, .5, .5))
+    ui.page.mouse.wheel(0, -300)
+    ui.page.wait_for_function("(s) => TE.view.s > s", arg=scale)
+    x, y = at(ui, .5, .5)                                   # die Stelle unter dem Zeiger bleibt stehen
+    ui.page.mouse.wheel(0, 300)
+    ui.page.wait_for_function("(s) => Math.abs(TE.view.s - s) < 1e-6", arg=scale)
+    assert abs(at(ui, .5, .5)[0] - x) < 2 and abs(at(ui, .5, .5)[1] - y) < 2
+
+
+@pytest.mark.timeout(120)
+def test_removing_a_small_spot_fills_it_from_its_surroundings(ui, tmp_path):
+    editor(ui, tmp_path)
+    ui.click('#texedit [data-tool="rect"]')
+    ui.drag(at(ui, .45, .45), at(ui, .55, .55))
+    ui.page.locator("#te-color").fill("#00ff00")
+    ui.click("#te-fill")
+    assert colour(ui) == [0, 255, 0]
+    ui.drag(at(ui, .40, .40), at(ui, .60, .60))
+    ui.click("#te-remove")
+    ui.page.wait_for_function("() => TE.lastRemove === true")
+    ui.idle()
+    assert colour(ui) != [0, 255, 0]
+
+
+@pytest.mark.timeout(240)
+def test_texture_opens_at_the_spot_clicked_in_3d(ui, tmp_path):
+    ui.open_airport("EDXX")
+    ui.store_hall(tmp_path, "Musterhalle")
+    ui.library_view()
+    ui.click('#lib-list li:has(.name:text-is("Musterhalle")) [data-act="place"]')
+    ui.page.wait_for_function("() => !!S.ghost")
+    ui.click_map(50.8690, 7.1500)
+    ident = ui.page.evaluate("() => S.project.buildings.at(-1).id")
+    ui.page.evaluate("(i) => open3D(i)", ident)
+    ui.wait3d()
+    box = ui.page.locator("#v-canvas canvas").bounding_box()
+    ui.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    ui.page.locator("#v-info-texture").wait_for()
+    ui.click("#v-info-texture")
+    ui.job_done()
+    ui.page.wait_for_function("() => !!TE.mark")
+    mark = ui.page.evaluate("() => ({ x: TE.view.x + TE.mark[0] * TE.view.s, y: TE.view.y + TE.mark[1] * TE.view.s,"
+                            " w: document.querySelector('#te-canvas canvas').clientWidth,"
+                            " h: document.querySelector('#te-canvas canvas').clientHeight })")
+    assert abs(mark["x"] - mark["w"] / 2) < 2 and abs(mark["y"] - mark["h"] / 2) < 2, "Die Stelle steht nicht in der Mitte."
+
+
 @pytest.mark.timeout(120)
 def test_stamp_and_save_as_a_new_model(ui, tmp_path):
     editor(ui, tmp_path)

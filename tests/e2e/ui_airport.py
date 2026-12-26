@@ -9,7 +9,7 @@ class AirportUi(BaseUi):
         self.page.locator("#icao").fill(icao)
         self.page.locator("#icao").press("Enter")
         self.idle()
-        self.page.wait_for_function("(i) => S.project?.icao === i", arg=icao, timeout=20000)
+        self.page.wait_for_function("(i) => S.project?.icao === i", arg=icao)
 
     # -------------------------------------------------------------- Gebäude
 
