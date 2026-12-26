@@ -74,8 +74,9 @@ def test_ids_used_in_js_exist():
     for src in JS.values():
         known |= set(re.findall(r'\bid=\\?"([\w-]+)"', src))       # in Vorlagen erzeugt
         known |= set(re.findall(r'\.id = "([\w-]+)"', src))
-    missing = {(name, i) for name, src in JS.items()
-               for i in re.findall(r"""\$\$?\(\s*["'`]#([\w-]+)(?=["'`\s.:\[>])""", src) if i not in known}
+    missing = {(name, i) for name, src in JS.items()       # ein Bindestrich am Ende: Der Rest der Kennung kommt erst zur Laufzeit dazu
+               for i in re.findall(r"""\$\$?\(\s*["'`]#([\w-]+)(?=["'`\s.:\[>])""", src)
+               if i not in known and not (i.endswith("-") and any(k.startswith(i) for k in known))}
     assert missing == set()
 
 

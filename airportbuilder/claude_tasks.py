@@ -461,7 +461,7 @@ def read_answer(text: str, tail: str = "") -> tuple[list[dict], int | None, str,
     if tail:
         joined = ("" if tail == "[" else tail) + code
         found, stop = _objects(joined, 0)
-        if found:
+        if found and "objekte" not in found[0]:            # sonst beginnt die zweite Antwort eine neue Liste
             return found, total, _tail(joined, stop), stop is None
     out, stop, seen = [], None, False
     for m in _LIST.finditer(code):
@@ -570,7 +570,7 @@ class _Garbled(Exception):
 
 
 def tools(kind: Kind) -> list[dict]:
-    def one(name: str, text: str, **props) -> dict:
+    def one(name: str, text: str, /, **props) -> dict:
         return {"name": name, "description": text, "strict": True, "input_schema": obj(props)}
     text, number = {"type": "string"}, {"type": "integer"}
     return [

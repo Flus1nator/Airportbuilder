@@ -440,6 +440,6 @@ def test_airport_restore_is_refused_while_tools_changed_the_pack(st, tmp_path):
     p = three(st.cs)
     assert changes.edited_by(p) is None
     c = packs_active(st, tools_change(st, p, {A}, tmp_path))
-    assert changes.edited_by(p) == "Deepdive"
+    assert changes.edited_by(p) == c["title"] and c["title"].startswith("Deepdive")
     changes.undo_groups(c, ["packs"], "delete", st.settings, st.root, QUIET)
     assert changes.edited_by(p) is None

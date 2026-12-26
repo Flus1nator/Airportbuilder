@@ -251,7 +251,7 @@ def test_history_only_grows(st, monkeypatch):
     settled(st, ident)
     sent = [q["messages"] for q in fake.requests]
     assert len(sent) == 4 and all(b[:len(a)] == a for a, b in zip(sent, sent[1:]))
-    assert "Gesucht: Kanal" in json.dumps(sent[2], default=str) and "Noch höher" in json.dumps(sent[3], default=str)
+    assert "Gesucht: Kanal" in json.dumps(sent[2], default=str) and "Noch höher" in json.dumps(sent[3], default=str, ensure_ascii=False)
 
 
 def test_stop_ends_the_request(st, monkeypatch):

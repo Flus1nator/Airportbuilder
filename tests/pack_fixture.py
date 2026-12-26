@@ -43,10 +43,11 @@ def three(base: Path, name: str = "Region_West") -> Path:
 def tools(monkeypatch) -> Path:
     """DSFTool-Ersatz in allen Modulen, die schreiben."""
     fake_dsftool(monkeypatch)
-    from airportbuilder import custompack
+    from airportbuilder import custompack, packtools_api
     for module in (landmarks, pack_edit):
         monkeypatch.setattr(module, "compile_dsf", builder.compile_dsf)
-    monkeypatch.setattr(landmarks, "find_dsftool", builder.find_dsftool)
+    for module in (landmarks, packtools_api):
+        monkeypatch.setattr(module, "find_dsftool", builder.find_dsftool)
     monkeypatch.setattr(pack_edit, "decompile_dsf", custompack.decompile_dsf)
     return Path("DSFTool")
 

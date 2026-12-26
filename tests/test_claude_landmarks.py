@@ -43,7 +43,7 @@ def st(tmp_path, monkeypatch):
 
 def lock(n, lat, lon, **kw):
     return {"name": f"Schleuse {n}", "cat": "lock", "lat": lat, "lon": lon, "osm": f"way/{200 + n}", "height": 0,
-            "group": "Schleusen am Wesel-Datteln-Kanal", "bodies": None, **kw}
+            "group": "Schleusen am Wesel-Datteln-Kanal", "bodies": None} | kw
 
 
 def deliver(st, *objs):
@@ -121,5 +121,5 @@ def test_chosen_finds_bring_outline_height_photos_and_template(st, monkeypatch):
 
 @pytest.mark.parametrize("bad", [{"cat": "burg"}, {"lat": 120}, {"lon": "7"}, {"height": -1}, {"bodies": []}])
 def test_impossible_values_are_rejected(st, bad):
-    _, task = deliver(st, lock(1, *LOCKS[0], **bad))
+    _, task = deliver(st, lock(1, *LOCKS[0]) | bad)
     assert task["objects"] == [] and task["rejected"]

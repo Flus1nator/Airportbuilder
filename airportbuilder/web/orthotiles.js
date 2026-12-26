@@ -308,13 +308,12 @@ function tileLandmarks(change, ids) {
 }
 
 // ------------------------------------------------------------------ Zwischenstand des Reiters „Orthos“
-// #ot-source: Bildquelle in Schritt 2, falls vorhanden
-const otKey = () => (OT.sel.size ? JSON.stringify([[...OT.sel].sort(), $("#ot-zl").value, $("#ot-area").value, $("#ot-source")?.value || ""]) : "");
+const otKey = () => (OT.sel.size ? JSON.stringify([[...OT.sel].sort(), $("#ot-zl").value, $("#ot-area").value, otSource()]) : "");
 registerArea("orthos", {
   ready: () => OT.sel.size > 0,
   key: otKey,
   phase: () => (!OT.sel.size ? "leer" : OT.made?.key === otKey() ? changePhase(OT.made.id) : "offen"),
-  dump: () => ({ tiles: [...OT.sel], zl: $("#ot-zl").value, area: $("#ot-area").value, source: $("#ot-source")?.value || "",
+  dump: () => ({ tiles: [...OT.sel], zl: $("#ot-zl").value, area: $("#ot-area").value, source: otSource(),
     lm: $("#ot-with-lm").checked, change: OT.made?.key === otKey() ? OT.made.id : "", step: NAV.step.orthos }),
   load(d) {
     OT.sel = new Set(d?.tiles); OT.info.clear(); OT.look.clear(); OT.made = null; OT.hint = "";
@@ -323,7 +322,8 @@ registerArea("orthos", {
     Object.assign(RG, { data: null, built: false }); RG.marks.clear(); RG.pins.clear(); RG.layer.clearLayers();
     rgDraw(); $("#rg-notes").innerHTML = ""; $("#rg-sum").innerHTML = "";
     for (const id of ["#ot-zl", "#ot-area"]) $(id).value = ($(id).querySelector("option[selected]") || $(id).options[0]).value;
-    if (d) { $("#ot-zl").value = d.zl; $("#ot-area").value = d.area; if ($("#ot-source") && d.source) $("#ot-source").value = d.source; }
+    if (d) { $("#ot-zl").value = d.zl; $("#ot-area").value = d.area; }
+    OT.pick = d ? d.source : null;
     $("#ot-with-lm").checked = d ? d.lm : $("#ot-with-lm").defaultChecked;
     resetSteps("orthos"); NAV.step.orthos = d?.step || "tiles";
     drawScope(); if (OT.loaded) tileSummary(); drawTiles(); navDraw();

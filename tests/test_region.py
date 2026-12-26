@@ -86,7 +86,7 @@ def scanned(xp, monkeypatch):  # noqa: F811
     monkeypatch.setattr(landmarks_api, "api_scan", scan)
     monkeypatch.setattr(landmarks_api.landmarks, "with_model", lambda e: e)
     monkeypatch.setattr(landmarks_api.landmarks, "build_mesh", lambda e: None)
-    monkeypatch.setattr(landmarks_api.landmarks, "build_pack", lambda root, items, out, tool, log: _pack(out, items))
+    monkeypatch.setattr(landmarks_api.landmarks, "build_pack", lambda root, items, out, *_: _pack(out, items))
     region.api_region(st, {"bbox": [39.0, 2.0, 40.0, 3.0]})
     return st
 

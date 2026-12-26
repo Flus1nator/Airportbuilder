@@ -52,6 +52,8 @@ USE = {
     "osm": ("/api/landmarks_osm", {"lat": 39.5, "lon": 2.5}), "luftbilder": ("/api/tiles/plan", {"tiles": [{"tile": "+39+003", "zl": 14, "all": True}]}),
     "update": ("/api/update_check", {}), "anbieter": ("/api/providers", {}), "simbrief": ("/api/route/simbrief", {"user": "Uebung"}),
     "commons": ("/api/photo_search", {"query": "Tower"}), "openverse": ("/api/photo_search", {"query": "Tower"}),
+    **{s: ("/api/photo_search", {"query": "Tower", "lat": 51.5, "lon": 7.5}) for s in ("panoramax", "mapillary")},
+    "geograph": ("/api/photo_search", {"query": "Tower", "lat": 51.5, "lon": -0.1}),        # nur in Großbritannien
     "fotos": ("/api/photo_fetch", {"ids": []}), "gateway": ("/api/scenery_search", {"icao": "EDXX"}),
     "simmarket": ("/api/scenery_search", {"icao": "EDXX"}),
     "lod2": ("/api/open", {"icao": "EDXX", "reload_buildings": True}), "werkzeuge": ("/api/tools_download", {})}
@@ -67,7 +69,7 @@ def app(tmp_path, monkeypatch):
     install_tools(monkeypatch, tmp_path / "programm" / "tools")
     quiet_catalog(monkeypatch)
     root = make_root(tmp_path, net.marks)
-    settings.save_settings({"xplane_root": str(root)})
+    settings.save_settings({"xplane_root": str(root), "mapillary_key": "MLY|" + "0" * 30, "geograph_key": "uebung0000"})
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as z:
         for t in tools.TOOLS:
@@ -85,7 +87,8 @@ def app(tmp_path, monkeypatch):
 
 # Was der Nutzer danach lesen kann: Dienst und was mit ihm ist
 NAMES = {"overpass": "OpenStreetMap", "wikidata": "Wikidata", "osm": "OpenStreetMap", "luftbilder": "PNOA", "update": "GitHub", "anbieter": "GitHub",
-         "simbrief": "SimBrief", "commons": "Wikimedia Commons", "openverse": "Openverse", "fotos": "Bildserver", "gateway": "X-Plane Scenery Gateway",
+         "simbrief": "SimBrief", "commons": "Wikimedia Commons", "openverse": "Openverse",
+         "panoramax": "Panoramax", "mapillary": "Mapillary", "geograph": "Geograph", "fotos": "Bildserver", "gateway": "X-Plane Scenery Gateway",
          "simmarket": "simMarket", "lod2": "NRW-LoD2", "werkzeuge": "Werkzeuge"}
 WHY = re.compile(r"antwortet (gerade )?(nicht|mit Fehler \d+)|nicht erreichbar|überlastet|unverständliche Antwort|HTTP-Status \d+|gerade keine weiteren|"
                  r"beschädigt oder wurde verändert|kein brauchbares Bild")
@@ -135,7 +138,9 @@ def good(service: str, answer: dict, app: App) -> None:
     elif service == "luftbilder":
         assert [t["state"] for t in answer["tiles"]] == ["neu"] and not answer["tiles"][0]["hint"]
     elif service in ("commons", "openverse"):
-        assert {p["source"] for p in answer["photos"]} == {"commons", "openverse"}
+        assert {"commons", "openverse"} <= {p["source"] for p in answer["photos"]}
+    elif service in ("panoramax", "mapillary", "geograph"):
+        assert service in {p["source"] for p in answer["photos"]}
     elif service == "fotos":
         assert [p["name"] for p in answer["photos"]] == ["Halle 1"]
     elif service == "werkzeuge":

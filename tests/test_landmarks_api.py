@@ -19,7 +19,7 @@ def made(monkeypatch, tmp_path):
 
 
 def test_drop_with_unknown_and_duplicate_ids(made):
-    st = types.SimpleNamespace(scan={})
+    st = types.SimpleNamespace(scan={}, root=None)
     assert [x["id"] for x in landmarks_api.api_list(st, {})["made"]] == made
     d = landmarks_api.api_drop(st, {"ids": [made[0], made[0], "gibt-es-nicht"]})
     assert [x["id"] for x in d["made"]] == made[1:]
@@ -93,7 +93,7 @@ def test_without_outlines_nothing_is_lost(monkeypatch, tmp_path):
 
 
 def test_list_delivers_the_categories(made):
-    cats = landmarks_api.api_list(types.SimpleNamespace(scan={}), {})["cats"]
+    cats = landmarks_api.api_list(types.SimpleNamespace(scan={}, root=None), {})["cats"]
     assert [c["id"] for c in cats] == ["lock", "sights", "stadium", "industry", "harbour", "attraction", "church", "heliport"]
     assert {c["title"] for c in cats} >= {"Sehenswürdigkeiten", "Kirchen", "Heliports"} and all(c["color"].startswith("#") for c in cats)
 

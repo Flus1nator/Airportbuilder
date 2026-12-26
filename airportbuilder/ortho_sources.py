@@ -439,7 +439,9 @@ class TileStore:
         area = (math.floor(lat * 10), math.floor(lon * 10))
         last = self._last.get(area)
         lead = src.parts[0].extern                          # Quellen aus der Anbieterdatei füllen nur Lücken, außer sie sind bevorzugt
-        parts = sorted((p for p in src.parts if p.covers(s, w, n, e)), key=lambda p: (p.extern != lead, p.key != last, -_inside(p, lat, lon)))
+        # Schon Geladenes zuerst: Sonst wechselte nach einer gefüllten Lücke der ganze Rest zur anderen Quelle
+        parts = sorted((p for p in src.parts if p.covers(s, w, n, e)),
+                       key=lambda p: (p.extern != lead, not self.path(p, z, x, y).is_file(), p.key != last, -_inside(p, lat, lon)))
         owner = max(parts, key=lambda p: (p.extern == lead, _inside(p, lat, lon)), default=None)
         out, gaps, error = None, None, None
         for p in parts:
