@@ -112,22 +112,25 @@ class Mesh:
     def tri(self, mat: Mat, pts: Sequence[P3], nrm: Sequence[P3] | None = None,
             uv: Sequence[Pt] | None = None, out: P3 | None = None) -> None:
         """out: grobe Richtung der Außenseite, wenn keine Normalen angegeben sind."""
-        a, b, c = (np.asarray(p, float) for p in pts)
-        face = np.cross(b - a, c - a)
-        if np.linalg.norm(face) < 1e-9:
+        # einzelne Zahlen statt numpy: bei drei Werten rund zehnmal schneller, und ein Bauwerk hat Zehntausende Dreiecke
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = pts = [tuple(map(float, p)) for p in pts]
+        ux, uy, uz, vx, vy, vz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
+        x, y, z = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        n = math.sqrt(x * x + y * y + z * z)
+        if n < 1e-9:
             return
-        face = _unit(face)
         if nrm is None:
-            if out is not None and np.dot(face, out) < 0:
-                face = -face
+            face = (x / n, y / n, z / n)
+            if out is not None and face[0] * out[0] + face[1] * out[1] + face[2] * out[2] < 0:
+                face = (-face[0], -face[1], -face[2])
             nrm = (face, face, face)
         uv = uv or ((0, 0),) * 3
         order = (0, 1, 2)
-        if np.dot(np.cross(b - a, c - a), np.sum(np.asarray(nrm, float), axis=0)) > 0:
+        if sum(x * m[0] + y * m[1] + z * m[2] for m in nrm) > 0:
             order = (0, 2, 1)           # X-Plane: Vorderseite im Uhrzeigersinn
         part = self.parts.setdefault(mat, _Part())
         for i in order:
-            part.pos.append(tuple(float(v) for v in pts[i]))
+            part.pos.append(pts[i])
             part.nrm.append(tuple(float(v) for v in nrm[i]))
             part.uv.append(tuple(float(v) for v in uv[i]))
 

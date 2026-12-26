@@ -48,7 +48,7 @@ def test_page_reloads_itself_when_the_new_program_answers(app, ui, spawned):
     assert quits(app)
     app.restart()                                   # spielt den neuen Prozess: gleiche Adresse, neue Kennung
     ui.page.wait_for_function("window.alt === undefined && window.__ab && window.__ab.pending === 0")
-    assert ui.page.locator("#btn-restart").is_visible()
+    ui.page.locator("#btn-restart").wait_for()
 
 
 @pytest.mark.parametrize("button,title,go", [("#btn-restart", "Neu starten?", "Trotzdem neu starten"),     # F3
