@@ -1,6 +1,7 @@
 """Pakete zusammenführen, einzelne Einträge schalten und übernehmen, dazu die Änderungsart „Pakete“."""
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -298,12 +299,12 @@ def test_crash_between_two_files_is_undone_at_the_next_start(st, tmp_path, monke
             raise PowerCut
         real(src, f)
 
-    monkeypatch.setattr(changes, "_put", put_once)
-    monkeypatch.setattr(changes, "_merge_out", lambda *a: (_ for _ in ()).throw(PowerCut()))        # auch das Aufräumen fällt aus
-    with pytest.raises(PowerCut):
-        changes.import_groups(c, ["packs"], st.settings, st.root, QUIET)
+    with monkeypatch.context() as m:
+        m.setattr(changes, "_put", put_once)
+        m.setattr(changes, "_merge_out", lambda *a: (_ for _ in ()).throw(PowerCut()))              # auch das Aufräumen fällt aus
+        with pytest.raises(PowerCut):
+            changes.import_groups(c, ["packs"], st.settings, st.root, QUIET)
     assert tree(p) != before
-    monkeypatch.undo()
     changes.settle_packs(st.root, QUIET)
     assert tree(p) == before
     assert not changes.partial(changes.load(c["id"]))
@@ -328,3 +329,117 @@ def test_state_file_names_every_item(st, tmp_path):
     rewrite(p, new, {A, B}, {}, st.tool)
     d = json.loads((new / pack_items.BACKUP / "state.json").read_text())
     assert set(d[REL]["off"]) == {A, B} and dsf_bytes(new / pack_items.BACKUP / REL) == dsf_bytes(p / REL)
+
+
+# ------------------------------------------------------------------ Funde der Gegenprüfung
+
+def packs_active(st, c):
+    changes.import_groups(c, ["packs"], st.settings, st.root, QUIET)
+    return c
+
+
+def test_missing_side_copy_stops_the_import(st, tmp_path):
+    p = three(st.cs)
+    before = tree(p)
+    c = tools_change(st, p, {A}, tmp_path)
+    shutil.rmtree(c["groups"]["packs"]["items"][0]["where"])
+    with pytest.raises(ValueError, match="fehlen oder sind beschädigt"):
+        packs_active(st, c)
+    assert tree(p) == before
+
+
+def test_damaged_side_copy_stops_the_import(st, tmp_path):
+    p = three(st.cs)
+    before = tree(p)
+    c = tools_change(st, p, {A}, tmp_path)
+    f = next(Path(c["groups"]["packs"]["items"][0]["where"]).rglob("*.dsf"))
+    f.write_bytes(f.read_bytes()[:20])
+    with pytest.raises(ValueError, match="fehlen oder sind beschädigt"):
+        packs_active(st, c)
+    assert tree(p) == before
+
+
+def test_edit_of_a_new_pack_blocks_removing_that_pack(st, tmp_path):
+    first = changes.new(st.settings, st.root, "Zusammen")
+    out = first.folder / "pakete" / "NRW zusammen"
+    out.parent.mkdir(parents=True)
+    merge([three(tmp_path, "Nord")], out, st.tool, QUIET)
+    changes.set_packs(first, [], [], [], [out])
+    packs_active(st, first)
+    second = packs_active(st, tools_change(st, st.cs / "NRW zusammen", {A}, tmp_path))
+    with pytest.raises(ValueError, match="Deepdive"):
+        changes.undo_groups(first, ["packs"], "delete", st.settings, st.root, QUIET)
+    changes.undo_groups(second, ["packs"], "delete", st.settings, st.root, QUIET)
+    changes.undo_groups(first, ["packs"], "delete", st.settings, st.root, QUIET)
+    assert not (st.cs / "NRW zusammen").exists()
+
+
+def test_undo_after_the_pack_was_removed_creates_nothing(st, tmp_path):
+    p = three(st.cs)
+    c = packs_active(st, tools_change(st, p, {A}, tmp_path))
+    shutil.rmtree(p)
+    changes.undo_groups(c, ["packs"], "delete", st.settings, st.root, QUIET)
+    assert not p.exists()
+
+
+def test_undo_keeps_state_together_with_an_updated_dsf(st, tmp_path):
+    p = three(st.cs)
+    c = packs_active(st, tools_change(st, p, {A}, tmp_path))
+    (p / REL).write_bytes((p / REL).read_bytes() + b"neu")                      # der Hersteller hat etwas eingespielt
+    now = tree(p)
+    changes.undo_groups(c, ["packs"], "delete", st.settings, st.root, QUIET)
+    assert tree(p) == now
+
+
+def test_later_switch_of_the_same_line_blocks_undo(st):
+    scenery_ini.ini_path(st.root).write_text("\n".join(INI) + "\n")
+    off = [line("Alpha", False) if x == line("Alpha") else x for x in INI]
+    other = [line("Beta", False) if x == line("Beta") else x for x in INI]
+
+    def switch(title, old, new):
+        c = changes.new(st.settings, st.root, title)
+        changes.set_packs(c, old, new, [])
+        return packs_active(st, c)
+
+    first, side = switch("Alpha aus", INI, off), switch("Beta aus", INI, other)
+    changes.undo_groups(side, ["packs"], "delete", st.settings, st.root, QUIET)
+    second = switch("Alpha wieder an", off, INI)
+    with pytest.raises(ValueError, match="Alpha wieder an"):
+        changes.undo_groups(first, ["packs"], "delete", st.settings, st.root, QUIET)
+    changes.undo_groups(second, ["packs"], "delete", st.settings, st.root, QUIET)
+    changes.undo_groups(first, ["packs"], "delete", st.settings, st.root, QUIET)
+    assert scenery_ini.read(st.root) == INI
+
+
+def test_tile_added_by_the_airport_tab_is_refused(st, tmp_path):
+    p = three(tmp_path)
+    custompack._save_state(p, {REL: custompack._sha(p / REL)})                   # im Stand, aber ohne Sicherung
+    with pytest.raises(ValueError, match="Flughafen"):
+        rewrite(p, tmp_path / "neu", {A}, {}, st.tool)
+
+
+def test_dsf_in_a_subfolder_is_not_offered(st, tmp_path):
+    p = three(tmp_path)
+    side = p / "Earth nav data" / "winter" / "+50+000" / "+50+007.dsf"
+    side.parent.mkdir(parents=True)
+    shutil.copy2(p / REL, side)
+    info = pack_items.read(p, st)
+    assert len(info.items) == 3 and any("nicht lädt" in n for n in info.notes)
+
+
+def test_unreadable_state_is_not_taken_for_untouched(st, tmp_path):
+    p = three(tmp_path)
+    d = p / pack_items.BACKUP
+    d.mkdir()
+    (d / "state.json").write_text("{kaputt", encoding="utf-8")
+    with pytest.raises(ValueError, match="nicht lesbar"):
+        rewrite(p, tmp_path / "neu", {A}, {}, st.tool)
+
+
+def test_airport_restore_is_refused_while_tools_changed_the_pack(st, tmp_path):
+    p = three(st.cs)
+    assert changes.edited_by(p) is None
+    c = packs_active(st, tools_change(st, p, {A}, tmp_path))
+    assert changes.edited_by(p) == "Deepdive"
+    changes.undo_groups(c, ["packs"], "delete", st.settings, st.root, QUIET)
+    assert changes.edited_by(p) is None

@@ -177,6 +177,13 @@ def _still(a: list, b: list) -> set:
     return {k for i, _, n in m.get_matching_blocks() for k in a[i:i + n]}
 
 
+def touched(old: list[str], new: list[str]) -> list[str]:
+    """Kennungen der Zeilen, die eine Bearbeitung schaltet, ergänzt, entfernt oder verschiebt."""
+    ko, kn = _keys(old), _keys(new)
+    was, will, calm = dict(zip(ko, old)), dict(zip(kn, new)), _still(ko, kn)
+    return sorted({f"{k[0]}#{k[1]}" for k in {*ko, *kn} if k not in calm or was[k] != will[k]})
+
+
 def patch(now: list[str], old: list[str], new: list[str]) -> list[str]:
     """Den Unterschied von old nach new auf now anwenden. Zeilen, die inzwischen jemand anderes geändert hat, bleiben.
 

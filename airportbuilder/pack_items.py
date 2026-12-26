@@ -48,6 +48,7 @@ class PackInfo:
     items: list[PackItem] = field(default_factory=list)
     groups: dict[str, str] = field(default_factory=dict)        # {Kennung: Name}
     notes: list[str] = field(default_factory=list)
+    parsed: dict[str, list[DsfItem]] = field(default_factory=dict, repr=False)      # {DSF: Einträge des Originals}
 
 
 # ------------------------------------------------------------------ Dateien des Pakets
@@ -60,9 +61,20 @@ def nav(pack: Path) -> Path | None:
 
 
 def dsf_files(pack: Path) -> dict[str, Path]:
-    """{„+51+007.dsf“ als Pfad im Paket: Datei}, ohne Sicherungen."""
+    """{„+51+007.dsf“ als Pfad im Paket: Datei}. Nur was X-Plane lädt: <10-Grad-Ordner>/<Kachel>.dsf."""
     d = nav(pack)
-    return {f.relative_to(pack).as_posix(): f for f in sorted(d.rglob("*")) if f.suffix.lower() == ".dsf" and f.is_file()} if d else {}
+    out = {}
+    for f in sorted(d.glob("*/*")) if d else ():
+        m = _TILE.fullmatch(f.name)
+        if m and f.parent.name == tile_folder((int(m[1]), int(m[2]))) and f.is_file():
+            out[f.relative_to(pack).as_posix()] = f
+    return out
+
+
+def unused_dsf(pack: Path) -> int:
+    """DSF an Stellen, an denen X-Plane sie nicht liest, etwa Winterfassungen in Unterordnern."""
+    d = nav(pack)
+    return sum(1 for f in d.rglob("*") if f.suffix.lower() == ".dsf" and f.is_file()) - len(dsf_files(pack)) if d else 0
 
 
 def sha(data: bytes) -> str:
@@ -74,14 +86,21 @@ def load_state(pack: Path) -> dict[str, dict]:
     "off": {key: im Paket entfernt?}, "moved": {key: [Länge, Breite, Kurs]}}}"""
     try:
         d = json.loads((Path(pack) / BACKUP / "state.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError) as ex:         # nicht als „unverändert“ deuten, sonst gilt unsere Fassung als Original
+        raise ValueError(f"Die Sicherungsdaten in „{Path(pack).name}/{BACKUP}“ sind gerade nicht lesbar. Bitte X-Plane beenden und noch einmal versuchen.") from ex
     return d if isinstance(d, dict) else {}
 
 
 def swapped(pack: Path, rel: str, current: str) -> bool:
     """Hat der Reiter „Flughafen“ in dieser DSF Gebäude ausgetauscht (custompack), und ist das die aktuelle Fassung?"""
     return custompack._state(pack).get(rel) == current and (Path(pack) / custompack.BACKUP / rel).is_file()
+
+
+def added_by_airport(pack: Path, rel: str, current: str) -> bool:
+    """Kachel, die es im Paket nicht gab und die der Reiter „Flughafen“ angelegt hat: Es gibt kein Original dazu."""
+    return custompack._state(pack).get(rel) == current and not (Path(pack) / custompack.BACKUP / rel).is_file()
 
 
 def original(pack: Path, rel: str) -> tuple[bytes, dict]:
@@ -175,7 +194,7 @@ def writable(pack: Path) -> None:
     pack = Path(pack)
     if links.is_link(pack) or any(links.is_link(d) for d in (nav(pack), pack / BACKUP) if d and d.exists()):
         raise ValueError(f"„{pack.name}“ ist nur eine Verknüpfung und wird nicht verändert. Bitte den Ordner dahinter öffnen.")
-    if pack.name.lower() != landmarks.PACK.lower() and LOCKED.match(pack.name):
+    if pack.name.lower() == landmarks.PACK.lower() or LOCKED.match(pack.name):
         raise ValueError(locked(pack))
     if kind(pack) == "mesh":
         raise ValueError(locked(pack))
@@ -233,6 +252,10 @@ def read(source: str | Path, st: "AppState") -> PackInfo:
         except (OSError, DsfError) as ex:
             info.notes.append(f"{f.name} ist nicht lesbar: {ex}")
             continue
+        if not dsf.overlay:
+            info.notes.append(f"{f.name} enthält Gelände und wird nicht gezeigt.")
+            continue
+        info.parsed[rel] = dsf.items
         for n, it in enumerate(dsf.items):
             if not it.path.lower().endswith((".obj", ".agp", ".fac")):
                 other += 1
@@ -242,6 +265,8 @@ def read(source: str | Path, st: "AppState") -> PackInfo:
             lon, lat, heading = (state.get("moved") or {}).get(key) or (it.lon, it.lat, it.heading)
             info.items.append(PackItem(key, name, it.path, lat, lon, heading, tile_of(it.lon, it.lat), ident,
                                        member.get(ident, ""), key not in (state.get("off") or {})))
+    if stray := unused_dsf(pack):
+        info.notes.append(f"{stray} DSF-Dateien liegen an Stellen, die X-Plane nicht lädt, und werden nicht gezeigt.")
     if other:
         info.notes.append(f"{other} Wälder, Linien und Bodenflächen werden nicht einzeln gezeigt. Sie bleiben im Paket.")
     return info
@@ -270,7 +295,9 @@ def placement(info: PackInfo, key: str) -> DsfItem:
     rel = next((r for r in dsf_files(info.folder) if r.rsplit("/", 1)[-1] == name), None)
     if rel is None or not n.isdigit():
         raise ValueError("Den Eintrag gibt es in diesem Paket nicht (mehr).")
-    items = parse(original(info.folder, rel)[0], name).items
+    if rel not in info.parsed:
+        info.parsed[rel] = parse(original(info.folder, rel)[0], name).items
+    items = info.parsed[rel]
     if int(n) >= len(items):
         raise ValueError("Den Eintrag gibt es in diesem Paket nicht (mehr).")
     return items[int(n)]

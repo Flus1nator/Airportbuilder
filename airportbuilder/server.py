@@ -59,6 +59,8 @@ class AppState:
     def __init__(self) -> None:
         self.token = instance.token()        # bleibt über Neustarts gleich
         self.boot = secrets.token_hex(8)     # je Start neu, sichtbar in /api/ping
+        self._settled: set[str] = set()     # X-Plane-Ordner, deren unterbrochene Eingriffe schon geprüft sind
+        self._settle_lock = threading.RLock()
         self.browser_mode = False            # Oberfläche läuft im Standardbrowser (kein eigenes Fenster)
         self.pick_folder = None              # Ordnerauswahl des eigenen Fensters (app.py)
         self.quit_event = threading.Event()  # "Beenden" im Browser-Modus
@@ -103,7 +105,19 @@ class AppState:
         r = self.settings.get("xplane_root")
         if not r or not is_xplane_root(r):
             raise ValueError("Bitte zuerst den X-Plane-12-Ordner in den Einstellungen wählen.")
+        self._settle(str(r))
         return Path(r)
+
+    def _settle(self, root: str) -> None:
+        """Vor dem ersten Zugriff auf eine X-Plane-Installation: einen durch Absturz unterbrochenen Eingriff zurücknehmen."""
+        with self._settle_lock:
+            if root in self._settled:
+                return
+            self._settled.add(root)
+            try:
+                changes.settle_packs(Path(root), self.log)
+            except Exception as ex:  # noqa: BLE001 - darf den Start nicht verhindern
+                self.log(f"Unterbrochene Eingriffe ließen sich nicht prüfen: {ex}")
 
     def library(self) -> FacadeLibrary:
         if self._lib is None or self._lib_root != str(self.root):
@@ -455,6 +469,8 @@ def api_base_choice(st: AppState, body: dict) -> dict:
 def api_base_restore(st: AppState, body: dict) -> dict:
     """Von uns geändertes Custom-Scenery-Paket in den Originalzustand zurückversetzen."""
     folder = pack_folder(st.root, body["icao"], body["pack"])
+    if title := changes.edited_by(folder):
+        raise ValueError(f"An „{folder.name}“ hat auch der Reiter „Tools“ etwas geändert („{title}“). Bitte diese Änderung zuerst unter „Änderungen“ rückgängig machen.")
     done = custompack.restore(folder)
     if done:
         st.log(f"„{folder.name}“ ist wieder im Originalzustand.")

@@ -188,6 +188,11 @@ def set_group(change: Change, group: str, packs: list[Path], count: str = "", st
     change.save()
 
 
+def _want(new: Path, before: dict[str, str]) -> dict[str, str]:
+    """Prüfsummen der vorbereiteten Dateien, "" = soll im Paket wegfallen. Fehlt später eine, fällt das vor dem Import auf."""
+    return {rel: _sha(new / rel) if (new / rel).is_file() else "" for rel in before}
+
+
 def set_merge(change: Change, group: str, new: Path, pack: Path, count: str = "", switch_off: Path | None = None) -> None:
     """Geänderte Dateien für ein vorhandenes Paket eines anderen Herstellers aufnehmen."""
     before = custompack.differences(pack, new)
@@ -196,7 +201,7 @@ def set_merge(change: Change, group: str, new: Path, pack: Path, count: str = ""
     size = folder_size(new)
     change["groups"][group] = {"state": READY, "size": size, "count": count, "note": f"Ändert das Paket „{pack.name}“.", "items": [
         {"kind": "merge", "name": pack.name, "where": str(new), "target": str(pack), "size": size, "before": before,
-         "switch_off": str(switch_off) if switch_off else ""}]}
+         "want": _want(new, before), "switch_off": str(switch_off) if switch_off else ""}]}
     change.event(f"{LABELS[group]} erzeugt" + (f": {count}" if count else ""))
     change.save()
 
@@ -214,12 +219,12 @@ def set_packs(change: Change, ini_before: list[str], ini_after: list[str], merge
         before = pack_edit.differences(pack, new)
         if before:
             items.append({"kind": "merge", "name": pack.name, "where": str(new), "target": str(pack), "size": folder_size(new),
-                          "before": before, "switch_off": ""})
+                          "before": before, "want": _want(new, before), "switch_off": ""})
     if ini_before != ini_after:
         f = change.folder / "scenery_packs.json"
         f.parent.mkdir(parents=True, exist_ok=True)
-        safefile.write_json(f, {"before": ini_before, "after": ini_after}, indent=1)
-        items.append({"kind": "ini", "name": f.name, "where": str(f), "size": f.stat().st_size})
+        f.write_text(json.dumps({"before": ini_before, "after": ini_after}, indent=1), encoding="utf-8")   # auch Pfade, die kein UTF-8 sind
+        items.append({"kind": "ini", "name": f.name, "where": str(f), "size": f.stat().st_size, "lines": scenery_ini.touched(ini_before, ini_after)})
     if not items:
         raise ValueError("Es gibt nichts zu ändern.")
     change["groups"]["packs"] = {"state": READY, "items": items, "size": sum(i["size"] for i in items), "count": count, "note": ""}
@@ -552,6 +557,21 @@ def _later(change: Change, targets: set[str]) -> str | None:
     return None
 
 
+def _later_lines(change: Change, lines: set[str]) -> str | None:
+    """Titel einer später importierten Änderung an denselben Zeilen der scenery_packs.ini."""
+    mine = change.get("imported", {}).get("packs", 0)
+    return next((c["title"] for c in all_changes() if c["id"] != change["id"] and c.get("root") == change.get("root")
+                 and c["groups"].get("packs", {}).get("state") == ACTIVE and c.get("imported", {}).get("packs", 0) > mine
+                 and any(lines & set(i.get("lines") or []) for i in c["groups"]["packs"]["items"])), None)
+
+
+def edited_by(pack: Path) -> str | None:
+    """Titel einer importierten Bearbeitung aus dem Reiter „Tools“, die in diesem Paket steckt."""
+    me = os.path.normcase(str(pack))
+    return next((c["title"] for c in all_changes() if c["groups"].get("packs", {}).get("state") == ACTIVE
+                 and any(i["kind"] == "merge" and os.path.normcase(i.get("target") or "") == me for i in c["groups"]["packs"]["items"])), None)
+
+
 def import_groups(change: Change, groups: list[str], settings: dict, root: Path, log: Log = print,
                   mover: Mover | None = None) -> list[str]:
     """Erzeugte (oder gesicherte) Gruppen nach X-Plane bringen und eintragen."""
@@ -677,6 +697,8 @@ def _merge_in(change: Change, it: dict, log: Log) -> list[str]:
         raise ValueError(f"Das Paket „{pack.name}“ gibt es nicht mehr.")
     if it.get("replaced"):                                  # ein früherer Versuch brach ab: erst zurück auf Anfang
         _merge_out(it, log)
+    if not src.is_dir() or any((_sha(src / rel) if (src / rel).is_file() else "") != want for rel, want in it.get("want", {}).items()):
+        raise ValueError(f"Die vorbereiteten Dateien für „{pack.name}“ fehlen oder sind beschädigt ({src}). Das Paket bleibt unverändert.")
     for rel, want in it["before"].items():
         f = pack / rel
         if (f.is_file() and _sha(f)) != (want or False):
@@ -716,13 +738,21 @@ def _merge_in(change: Change, it: dict, log: Log) -> list[str]:
 
 def _merge_out(it: dict, log: Log) -> list[str]:
     """Paket zurücksetzen, auch wenn nur ein Teil eingesetzt war. Liefert Dateien, die seither jemand geändert hat."""
+    from . import pack_items
     pack, keep, after, kept = Path(it["target"]), Path(it["replaced"]), it.get("after") or {}, []
-    for rel, was in it["before"].items():
+    if not pack.is_dir():
+        log(f"Das Paket „{pack.name}“ gibt es nicht mehr. Die ursprünglichen Dateien bleiben in der Sicherung.")
+        it.pop("switched", None)
+        return [rel for rel, was in it["before"].items() if was]
+    aside = pack_items.BACKUP + "/"                         # Sicherung und Stand des Reiters „Tools“ gehören zu den DSF: zuletzt
+    for rel, was in sorted(it["before"].items(), key=lambda x: x[0].startswith(aside)):
         f = pack / rel
         _beside(f, NEW).unlink(missing_ok=True)
         now = _sha(f) if f.is_file() else ""
         if now == was:
             continue
+        if rel.startswith(aside) and any(k.lower().endswith(".dsf") for k in kept):
+            continue                                        # sonst gälte unsere gebliebene Fassung als Original
         if now and now != after.get(rel):
             log(f"{pack.name}: {rel} wurde seither geändert und bleibt, wie es ist.")
             kept.append(rel)
@@ -845,9 +875,12 @@ def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, ro
     if "orthos" in names and change["groups"]["orthos"]["state"] == ACTIVE and over and over["state"] == ACTIVE and "overlays" not in names:
         raise ValueError("Ohne die Orthos stünden Straßen und Wälder doppelt. Bitte die Overlays mit auswählen.")
     targets = {os.path.normcase(i["target"]) for g in names if change["groups"][g]["state"] == ACTIVE
-               for i in change["groups"][g]["items"] if i.get("target") and (i.get("replaced") or i["kind"] == "merge" or i.get("replace"))}
+               for i in change["groups"][g]["items"] if i.get("target") and (i.get("replaced") or i["kind"] == "merge" or i.get("replace") or g == "packs")}
     if targets and (title := _later(change, targets)):
         raise ValueError(f"„{title}“ baut darauf auf. Bitte zuerst diese spätere Änderung rückgängig machen.")
+    lines = {x for g in names if change["groups"][g]["state"] == ACTIVE for i in change["groups"][g]["items"] for x in i.get("lines") or []}
+    if lines and (title := _later_lines(change, lines)):
+        raise ValueError(f"„{title}“ hat danach dieselben Einträge der scenery_packs.ini geändert. Bitte zuerst diese spätere Änderung rückgängig machen.")
 
     _settle(change, root)
     _check_free([Path(i["where"]) for g in names if change["groups"][g]["state"] == ACTIVE for i in change["groups"][g]["items"] if i["kind"] == "pack"])

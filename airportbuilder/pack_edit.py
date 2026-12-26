@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
-from . import custompack, landmarks, links, pack_items
+from . import custompack, landmarks, pack_items
 from .dsf import Tile, compile_dsf, decompile_dsf, item_lines, tile_name, tile_of, tile_relpath
 from .dsfread import DsfItem
 from .geo import offset_point, to_local
@@ -37,11 +37,11 @@ class MergeReport:
 
 # ------------------------------------------------------------------ Zusammenführen
 
-def _names(packs: list[Path]) -> dict[Path, str]:
+def _names(packs: list[Path], titles: dict[Path, str] | None = None) -> dict[Path, str]:
     """Eindeutige Ordnernamen, auch wenn zwei Quellen gleich heißen (Windows unterscheidet keine Großschreibung)."""
     out, used = {}, set()
     for p in packs:
-        base = re.sub(r"[^\w .()+-]", "_", p.name).strip(" .") or "Paket"
+        base = re.sub(r"[^\w .()+-]", "_", (titles or {}).get(p) or p.name).strip(" .") or "Paket"
         name, n = base, 1
         while name.lower() in used:
             n += 1
@@ -84,8 +84,8 @@ class _Joined:
         return "\n".join([*out, "", *self.body]) + "\n"
 
 
-def merge(packs: list[Path], out: Path, tool: Path, log: Log = print) -> MergeReport:
-    """Mehrere Overlay-Pakete zu einem. Jede Quelle liegt vollständig unter quellen/<Name>, so bleibt jeder Texturpfad gültig."""
+def merge(packs: list[Path], out: Path, tool: Path, log: Log = print, titles: dict[Path, str] | None = None) -> MergeReport:
+    """titles: Namen der Quellen, wenn der Ordner anders heißt (entpacktes ZIP). Mehrere Overlay-Pakete zu einem. Jede Quelle liegt vollständig unter quellen/<Name>, so bleibt jeder Texturpfad gültig."""
     packs = [Path(p) for p in packs]
     if len({str(p.resolve()) for p in packs}) != len(packs):
         raise ValueError("Dasselbe Paket steht zweimal in der Auswahl.")
@@ -94,10 +94,11 @@ def merge(packs: list[Path], out: Path, tool: Path, log: Log = print) -> MergeRe
     for p in packs:
         if why := pack_items.locked(p):
             raise ValueError(why)
-    report, names = MergeReport(), _names(packs)
+    titles = {Path(p): t for p, t in (titles or {}).items()}
+    report, names = MergeReport(), _names(packs, titles)
     known = {e["id"]: e for e in landmarks.entries()}
     tiles: dict[Tile, _Joined] = {}
-    seen: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    seen: dict[tuple, list[tuple[float, float]]] = defaultdict(list)
     tmp = out.with_name(out.name + ".neu")
     shutil.rmtree(tmp, ignore_errors=True)
     try:
@@ -109,7 +110,7 @@ def merge(packs: list[Path], out: Path, tool: Path, log: Log = print) -> MergeRe
                 shutil.copytree(pack, tmp / home, ignore=lambda d, files, top=pack, nav=nav: [
                     f for f in files if Path(d) == top and (f in _SKIP or f == nav.name or f in ("airportbuilder_paket.json", landmarks.MARKER))])
                 roads, digests = 0, {}
-                before = {path: list(at) for path, at in seen.items()}     # doppelt heißt: steht schon aus einer anderen Quelle da
+                before = {cell: list(at) for cell, at in seen.items()}     # doppelt heißt: steht schon aus einer anderen Quelle da
                 for m, (rel, f) in enumerate(pack_items.dsf_files(pack).items()):
                     data = pack_items.unpacked(f.read_bytes(), f.name)
                     tile = _tile(f)
@@ -130,6 +131,8 @@ def merge(packs: list[Path], out: Path, tool: Path, log: Log = print) -> MergeRe
         tmp.rename(out)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    if len(packs) > 1 and any(j.exclude for j in tiles.values()):
+        report.notes.append("Ausschlusszonen gelten weiter für Pakete weiter unten in der Liste, aber nicht mehr zwischen den zusammengeführten Paketen.")
     if report.doubled:
         report.notes.append(f"{len(report.doubled)} doppelte Landmarken stehen nur einmal im neuen Paket.")
     log(f"Fertig: {report.items} Objekte aus {len(packs)} Paketen")
@@ -190,9 +193,12 @@ def _join(to: _Joined, text: str, pack: Path, home: str, digests: dict[str, str]
 
 
 def _double(digest: str, lon: float, lat: float, before: dict, seen: dict) -> bool:
-    if any(math.hypot(*to_local([(lon, lat)], at)[0]) < SAME_M for at in before.get(digest, ())):
+    step = 5e-5                                         # Raster von gut 5 m, damit große Pakete nicht jedes Paar vergleichen
+    wide = step / max(.02, math.cos(math.radians(math.floor(lat) + .5)))
+    y, x = math.floor(lat / step), math.floor(lon / wide)
+    if any(math.hypot(*to_local([(lon, lat)], at)[0]) < SAME_M for dy in (-1, 0, 1) for dx in (-1, 0, 1) for at in before.get((digest, y + dy, x + dx), ())):
         return True
-    seen[digest].append((lon, lat))
+    seen[digest, y, x].append((lon, lat))
     return False
 
 
@@ -312,7 +318,12 @@ def rewrite(pack: Path, out: Path, off: set[str], moved: Moved, tool: Path) -> l
                 (out / pack_items.BACKUP / rel).unlink(missing_ok=True)
             if (gone, places) == was:
                 continue
-            items = pack_items.parse(data, f.name).items
+            if pack_items.added_by_airport(pack, rel, pack_items.sha(f.read_bytes())):
+                raise ValueError(f"Die Kachel {f.stem} hat der Reiter „Flughafen“ in diesem Paket angelegt. Bitte ihre Gebäude dort ändern.")
+            dsf = pack_items.parse(data, f.name)
+            if not dsf.overlay:
+                raise ValueError(f"{f.name} enthält Gelände und bleibt unverändert.")
+            items = dsf.items
             tile = _tile(f)
             for k in {*gone, *places}:
                 if int(k.rpartition(":")[2]) >= len(items):
@@ -407,7 +418,3 @@ def differences(pack: Path, new: Path) -> dict[str, str]:
         if a != b:
             out[rel] = a
     return out
-
-
-def same_place(a: Path, b: Path) -> bool:
-    return links.same(a, b)
