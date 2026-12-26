@@ -47,7 +47,7 @@ Reihenfolge offen, nichts davon ist zugesagt.
 
 ## Noch nie geprüft
 
-Was in keiner Testumgebung geht und deshalb in X-Plane oder am eigenen Rechner geprüft werden muss. Die kurze Testliste für 0.14.0 entsteht daraus in Aufgabe 9.
+Was in keiner Testumgebung geht und deshalb in X-Plane oder am eigenen Rechner geprüft werden muss. Die kurze Fassung für 0.14.0 ist die [Testliste](Testliste-X-Plane.md).
 
 | Seit | Was |
 |---|---|
@@ -58,3 +58,13 @@ Was in keiner Testumgebung geht und deshalb in X-Plane oder am eigenen Rechner g
 | 0.11.0 | Echter SimBrief-Plan, vorhandene Kachel in anderer Detailstufe neu erzeugen |
 | 0.12.0 | Ordner-Verknüpfungen unter Windows, Luftbilder für NRW, Schleswig-Holstein, Sachsen-Anhalt, Hamburg und Bremen |
 | 0.13.0 | Schleusen in X-Plane (Höhen der Tortürme geschätzt), Fotosuche, Claude mit echtem Schlüssel |
+| 0.14.0 | Erweiterung in Claude Desktop, Neustart im eigenen Fenster auf einem echten Rechner |
+
+## Bekannte Kleinigkeiten
+
+Keine davon bricht eine Funktion ab oder verliert Daten.
+
+- Gab es vorher keine `scenery_packs.ini`, bleibt nach der Rücknahme eine leere liegen.
+- Ein- und Ausschalten von Kacheln, die nicht vom Airportbuilder stammen, steht nicht unter „Änderungen“.
+- Stürzt der Rechner beim Einschalten einer verknüpften Kachel ab, fehlt danach die Verknüpfung. Die Kachel selbst bleibt im Backup.
+- Beim Beenden fragt das Programm nicht nach, wenn gerade ein MSFS-Import oder ein Werkzeug-Download läuft.

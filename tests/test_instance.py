@@ -383,6 +383,20 @@ def test_ended_but_not_collected_process_counts_as_gone():
         p.wait()
 
 
+def test_refusal_arrives_even_with_a_body(own_port, start):
+    """Bleibt der Inhalt der Anfrage ungelesen, bricht Windows die Verbindung ab, bevor die Seite die Antwort liest."""
+    srv = start(0)[0]
+    for path, code in (("/api/busy?t=falsch", b"403"), (f"/api/gibtesnicht?t={instance.token()}", b"404")):
+        with socket.create_connection(srv.server_address, timeout=10) as s:
+            s.sendall(f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n".encode())
+            s.settimeout(.3)
+            with pytest.raises(TimeoutError):
+                s.recv(100)                         # erst den Inhalt lesen, dann ablehnen
+            s.settimeout(10)
+            s.sendall(b"{}")
+            assert code in s.recv(100)
+
+
 def test_starts_without_write_access_to_the_settings_folder(monkeypatch):
     """Dann gilt der Schlüssel nur für diesen Start, und der Doppelklick-Schutz entfällt."""
     file = instance.session_path().parent

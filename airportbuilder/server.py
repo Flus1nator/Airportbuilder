@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import math
@@ -784,6 +785,16 @@ def make_handler(st: AppState):
             tok = self.headers.get("X-Token") or (query.get("t") or [""])[0]
             return secrets.compare_digest(tok, st.token)
 
+        def _refuse(self, code: int, text: bytes) -> None:
+            """Erst den Inhalt der Anfrage abholen: Sonst bricht Windows die Verbindung ab, bevor die Antwort ankommt."""
+            length = self.headers.get("Content-Length") or ""
+            left = min(int(length), 1 << 20) if length.isdecimal() else 0
+            self.connection.settimeout(5)               # wer nur ankündigt und nichts schickt, wartet hier nicht ewig
+            with contextlib.suppress(OSError):
+                while left > 0 and (part := self.rfile.read1(min(left, 1 << 16))):
+                    left -= len(part)
+            self._send(code, text, "text/plain")
+
         def _local(self) -> bool:
             """Der Schlüssel gilt dauerhaft. Eine fremde Seite, deren Name auf 127.0.0.1 zeigt, kommt trotzdem nicht herein."""
             return re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d+)?", self.headers.get("Host") or "", re.I) is not None
@@ -869,10 +880,10 @@ def make_handler(st: AppState):
         def do_POST(self) -> None:  # noqa: N802
             url = urllib.parse.urlparse(self.path)
             if not self._local() or not self._authorized(urllib.parse.parse_qs(url.query)):
-                return self._send(403, b"Forbidden", "text/plain")
+                return self._refuse(403, b"Forbidden")
             fn = POST_ROUTES.get(url.path)
             if fn is None:
-                return self._send(404, b"not found", "text/plain")
+                return self._refuse(404, b"not found")
             try:
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n) or b"{}")
