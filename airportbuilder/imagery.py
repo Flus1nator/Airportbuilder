@@ -14,6 +14,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .safefile import keep
+
 ORTHO_NAME = re.compile(r"^(\d+)_(\d+)_([A-Za-z0-9]+?)(\d{2})\.dds$", re.IGNORECASE)
 
 
@@ -139,6 +141,5 @@ def texture_preview(asset: Path, cache_dir: Path, size: int = 512) -> bytes | No
         im.thumbnail((size, size))
         buf = io.BytesIO()
         im.save(buf, "PNG")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(buf.getvalue())
+    keep(out, buf.getvalue())
     return buf.getvalue()

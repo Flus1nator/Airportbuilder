@@ -19,6 +19,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 from .photomodel import SOLID, Face
+from .safefile import keep
 
 MATERIALS = {"putz": "Putz", "farbe": "Glatte Farbe", "trapez": "Trapezblech", "well": "Wellblech / Welleternit",
              "ziegel": "Ziegelmauerwerk", "beton": "Beton", "holz": "Holzbretter", "glas": "Glas",
@@ -67,18 +68,14 @@ class PhotoStore:
         pid = hashlib.sha256(jpg).hexdigest()[:16]
         p = self.path(pid)
         if not p.is_file():
-            p.parent.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_suffix(".neu")
-            tmp.write_bytes(jpg)
-            tmp.replace(p)
+            keep(p, jpg)
         return {"id": pid, "w": size[0], "h": size[1]}
 
     def adopt(self, src: Path, pid: str) -> None:
         """Foto aus einem Bibliothekseintrag bereitstellen."""
         p = self.path(pid)
         if not p.is_file() and src.is_file():
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_bytes(src.read_bytes())
+            keep(p, src.read_bytes())
 
     def open(self, pid: str) -> Image.Image:
         p = self.path(pid)
@@ -538,10 +535,9 @@ def preview_png(f: Face, photos: PhotoStore, folder: Path, max_px: int = 1024) -
     p = folder / f"{render_key(f, size)}.png"
     if not p.is_file():
         la = render(f, size, photos)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".neu")
-        la.rgb.save(tmp, "PNG", compress_level=1)
-        tmp.replace(p)
+        buf = io.BytesIO()
+        la.rgb.save(buf, "PNG", compress_level=1)
+        keep(p, buf.getvalue())
     return p
 
 

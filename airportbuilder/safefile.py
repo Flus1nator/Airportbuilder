@@ -1,4 +1,4 @@
-"""JSON-Dateien so speichern, dass nie eine halbe liegen bleibt, und beschädigte beiseitelegen."""
+"""Dateien so speichern, dass nie eine halbe liegen bleibt, und beschädigte JSON-Dateien beiseitelegen."""
 
 from __future__ import annotations
 
@@ -9,6 +9,19 @@ from itertools import count
 from pathlib import Path
 
 _lock = threading.RLock()      # der Server schreibt aus mehreren Threads in dieselbe .neu-Datei
+
+
+def keep(path: Path, data: bytes) -> None:
+    """Datei im Zwischenspeicher ablegen, deren Name ihren Inhalt festlegt. Mehrere Threads dürfen dieselbe zugleich schreiben."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.neu")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except OSError as ex:
+        tmp.unlink(missing_ok=True)
+        if not (isinstance(ex, PermissionError) and path.is_file()):    # Windows: ein anderer Thread war schneller und liest sie gerade
+            raise
 
 
 def write_json(path: Path, data, indent: int | None = None, private: bool = False) -> None:

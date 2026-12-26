@@ -67,8 +67,7 @@ def test_group_box_and_show_on_map(ui):
     ui.check('#lm-groups [data-group="sights"]', False)
     assert ui.page.locator("#lm-check").is_disabled()
     ui.click('#lm-groups .lm-go:has-text("Leuchtturm Ost")')
-    lat, lon = ui.page.evaluate("() => [map.getCenter().lat, map.getCenter().lng]")
-    assert abs(lat - 39.50) < .001 and abs(lon - 2.53) < .001 and ui.page.evaluate("() => map.getZoom()") >= 16
+    ui.page.wait_for_function("() => Math.abs(map.getCenter().lat - 39.50) < .001 && Math.abs(map.getCenter().lng - 2.53) < .001 && map.getZoom() >= 16")
     ui.click("#lm-groups summary span.grow")                            # zuklappen bleibt beim Neuzeichnen
     ui.check('#lm-groups [data-group="sights"]')
     assert not ui.page.locator("#lm-groups li").first.is_visible()

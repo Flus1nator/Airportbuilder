@@ -22,6 +22,7 @@ from .geo import centroid, offset_point, point_in_ring, to_local
 from .landmesh import Mesh, color, write
 from .net import reason, urlopen
 from .osm import USER_AGENT, join_rings
+from .safefile import keep
 from .settings import settings_path
 
 Log = Callable[[str], None]
@@ -432,8 +433,7 @@ def fetch_osm(lat: float, lon: float, radius: float = 130.0, cache: Path | None 
     except ValueError as ex:
         raise ValueError(f"OpenStreetMap {reason(ex)} Bitte später noch einmal versuchen.") from ex
     if f:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_bytes(raw)
+        keep(f, raw)
     return data
 
 

@@ -17,6 +17,7 @@ from .imports import imports_base
 from .library import FacadeLibrary
 from .models import assets_of
 from .mesh3d import Facade, Mesh, facade_meshes, parse_facade, parse_obj8
+from .safefile import keep
 
 COLORS = {"hangar": "#8fa7c4", "terminal": "#b9a6d6", "office": "#a8c6c8", "commercial": "#b8c9a8",
           "industrial": "#c9b98f", "residential": "#d6aaa0", "small": "#a7acb5", "tower": "#d6a6c8",
@@ -73,8 +74,7 @@ class TextureStore:
                 im.thumbnail((max_px, max_px))
             buf = io.BytesIO()
             im.save(buf, "PNG", compress_level=3)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(buf.getvalue())
+        keep(out, buf.getvalue())
         return buf.getvalue()
 
 

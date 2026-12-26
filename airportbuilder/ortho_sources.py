@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import io
 import math
-import os
 import re
 import threading
 import time
@@ -26,6 +25,7 @@ from PIL import Image, ImageFilter
 from . import __version__
 from .net import urlopen
 from .ortho_grid import tile_lat, tile_lon, tile_xy
+from .safefile import keep
 
 THREADS = 12                    # gleichzeitige Abrufe, damit die Dienste nicht überlastet werden
 BLOCK = 8                       # WMS-Dienste liefern so viele Kacheln je Richtung in einem Abruf
@@ -308,10 +308,7 @@ class TileStore:
 
     @staticmethod
     def _keep(p: Path, data: bytes | None) -> None:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(f".{threading.get_ident()}")
-        tmp.write_bytes(data or b"")
-        os.replace(tmp, p)
+        keep(p, data or b"")
 
     def _from_wms(self, src: Source, z: int, x: int, y: int) -> bytes | None:
         """Kachel aus einem WMS-Dienst: gleich ein Block von 8 x 8 Kacheln in einem Abruf, das schont den Dienst."""

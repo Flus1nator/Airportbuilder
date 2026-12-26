@@ -2,6 +2,8 @@
 
 import json
 import os
+import threading
+from pathlib import Path
 
 import pytest
 
@@ -89,3 +91,34 @@ def test_broken_change_record_is_set_aside(tmp_path):
     assert change.path.with_name("c1.json.defekt").read_bytes() == b'{"id": "c'
     with pytest.raises(ValueError, match="nicht"):
         changes.load("c1")
+
+
+def test_two_threads_store_the_same_file(tmp_path, monkeypatch):
+    """Zwei Berechnungen im Baukasten legten dieselbe Textur zugleich ab, unter Windows scheiterte eine."""
+    p, both, real, used = tmp_path / "neu" / "a.png", threading.Barrier(2, timeout=10), Path.write_bytes, []
+
+    def write_together(self, data):
+        used.append(self.name)
+        both.wait()                                 # beide schreiben, bevor einer umbenennt
+        return real(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", write_together)
+    threads = [threading.Thread(target=safefile.keep, args=(p, b"bild")) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(set(used)) == 2 and p.read_bytes() == b"bild"
+    assert [f.name for f in p.parent.iterdir()] == ["a.png"]
+
+
+def test_file_that_is_being_read_counts_as_stored(tmp_path, monkeypatch):
+    def refused(*a):
+        raise PermissionError(13, "Zugriff verweigert")
+
+    monkeypatch.setattr(os, "replace", refused)     # so antwortet Windows, wenn jemand die Datei gerade liest
+    with pytest.raises(PermissionError):
+        safefile.keep(tmp_path / "fehlt.png", b"bild")
+    (tmp_path / "a.png").write_bytes(b"bild")
+    safefile.keep(tmp_path / "a.png", b"bild")
+    assert [f.name for f in tmp_path.iterdir()] == ["a.png"]

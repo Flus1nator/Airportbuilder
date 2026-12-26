@@ -67,6 +67,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "tests/e2e/test_airport_buildings.py"),
     ("Neues Foto fehlt in der Auswahl", "web/fotobau.js", "renderFace(); renderPhotos(); buttons(); drawPane();", "renderPhotos(); buttons(); drawPane();",
      "tests/e2e/test_builder.py::test_photo_cuts_on_a_wall"),
+    ("Zwei Threads schreiben dieselbe Zwischendatei", "safefile.py", 'f"{path.name}.{threading.get_ident()}.neu"', 'f"{path.name}.neu"',
+     "tests/test_safefile.py::test_two_threads_store_the_same_file"),
     ("Seite startet, bevor alle Skripte da sind", "web/app.js", "  await scriptsReady;\n", "", "tests/e2e/test_messages.py::test_start_waits_for_all_scripts"),
     ("Flughafen ohne Antwort von OpenStreetMap wird leer gespeichert", "server.py", "            if not failed:  ", "            if True:  ",
      "tests/test_outages.py::test_failed_openstreetmap_is_not_saved"),
