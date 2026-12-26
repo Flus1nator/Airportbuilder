@@ -272,6 +272,28 @@ def test_api_way_sends_photos_only_when_asked(ui, photo, monkeypatch):
     assert [part["type"] for part in sent[0]] == ["image", "text", "text"]
 
 
+def test_key_is_saved_once_when_test_follows_at_once(ui):
+    """Verlassen des Felds und „Testen“ speicherten beide. Die spätere Antwort überschrieb das Ergebnis der Prüfung."""
+    ui.set_claude_way("api")
+    held, sent = [], []
+
+    def hold(route):
+        if "key" in route.request.post_data:
+            sent.append(route.request.post_data)
+            if len(sent) == 1:
+                return held.append(route)
+        route.continue_()
+
+    ui.page.route("**/api/claude_key*", hold)
+    ui.fill("#set-claude", KEY)
+    ui.page.locator("#set-claude").dispatch_event("change")
+    ui.click("#set-claude-test")
+    held.pop().continue_()
+    ui.wait_for_text("#set-claude-status", "Der Schlüssel funktioniert.")
+    ui.idle()
+    assert len(sent) == 1 and ui.text("#set-claude-status") == "Der Schlüssel funktioniert."
+
+
 def test_api_key_is_saved_tested_and_removed(ui, monkeypatch):
     opened = []
     monkeypatch.setattr("webbrowser.open", opened.append)

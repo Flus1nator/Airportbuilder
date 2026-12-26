@@ -378,7 +378,7 @@
 
   // ------------------------------------------------------------------ Einstellungen
   const el = (id) => document.getElementById(id);
-  let saving = Promise.resolve();
+  let saving = Promise.resolve(), savingKey = "";
 
   // app.js füllt die Einstellungen manchmal, bevor wire() gelaufen ist: den Hinweis erst bei Bedarf anlegen
   function extensionHint() {
@@ -424,12 +424,13 @@
 
   function save() {
     const key = el("set-claude").value.trim();
-    if (!key) return saving;
+    if (!key || key === savingKey) return saving;      // Feld verlassen und „Testen“ sind ein Klick, gespeichert wird einmal
+    savingKey = key;
     saving = api("/api/claude_key", { key }).then((d) => {
       el("set-claude").value = "";
       status(d, "Schlüssel gespeichert.");
       return true;
-    }, (e) => { status(null, e.message, true); return false; });
+    }, (e) => { status(null, e.message, true); return false; }).finally(() => { if (savingKey === key) savingKey = ""; });
     return saving;
   }
 

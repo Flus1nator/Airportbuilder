@@ -57,6 +57,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("„Tor nach links“ bleibt mittig", "claude_api.py", "    x0 = left if left >= 0 else (", "    x0 = (", "tests/test_claude_api.py::test_gate_can_stand_at_the_left_corner"),
     ("W8 „Verwerfen“ setzt den Vorschlag ein", "web/claude.js", 'button("Verwerfen", "btn", () => decide(false))', 'button("Verwerfen", "btn", () => decide(true))',
      "tests/e2e/test_claude.py::test_each_way_ends_in_the_same_card"),
+    ("Schlüssel wird doppelt gespeichert", "web/claude.js", "if (!key || key === savingKey)", "if (!key)",
+     "tests/e2e/test_claude.py::test_key_is_saved_once_when_test_follows_at_once"),
     ("Mehr als 80 Funde fallen beim Prüfen weg", "web/landmarks.js", "i < ids.length; i += 80", "i < 80; i += 80",
      "tests/e2e/test_landmarks_find.py::test_every_ticked_find_is_checked_even_more_than_eighty"),
     ("Vorschau der Landmarke verdeckt den nächsten Bereich", "web/landmarks3d.js", 'if (!inArea("landmarks")) close();', "",
