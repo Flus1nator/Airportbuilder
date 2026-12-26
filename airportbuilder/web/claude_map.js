@@ -30,7 +30,7 @@
     ref: () => ({ bbox: frameBox().bbox.map((v) => Number(v.toFixed(2))), finds: LM.items.length }),
     look: (o) => map.setView([o.lat, o.lon], Math.max(map.getZoom(), 16)),
     async take(result) {
-      result.ids.forEach((id) => LM.off.delete(id));
+      result.ids.forEach((id) => { LM.off.delete(id); LM.taken.add(id); });
       LM.sel = result.ids[0];
       await lmDone(result);
       if (inArea("landmarks")) { go("lm-view"); lmDraw(); }

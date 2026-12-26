@@ -6,6 +6,8 @@ import pytest
 
 from airportbuilder import claude_api, claude_tasks, settings
 
+from .test_workstate import save, says
+
 GREETING = "Niemand hat die Absicht eine Mauer zu errichten \U0001F609 ."
 KEY = "sk-test-" + "x" * 30 + "WXYZ"
 MIDDLE = {"name": "Mitte am See", "lat": 50.93, "lon": 7.55}
@@ -201,6 +203,20 @@ def test_landmarks_are_built_and_the_invented_one_is_not_ticked(app, ui, empty_s
     assert [e["name"] for e in ui.page.evaluate("() => LM.made")] == ["Echter Turm"]
     ui.task_undo()
     assert ui.page.evaluate("() => LM.made") == []
+
+
+def test_landmarks_from_claude_can_be_saved_without_a_search(app, ui, empty_spots):
+    ui.area("landmarks")
+    ui.task_open("landmarks")
+    ui.task_start("Ein Leuchtturm")
+    ui.task_read(answer({"cat": "sights", "osm": "", "height": 0, "group": "", "bodies": [BODY], "name": "Neuer Turm", "lat": 39.9, "lon": 2.9}))
+    ui.page.get_by_role("checkbox", name="Neuer Turm übernehmen").check()
+    ui.task_take()
+    ui.page.wait_for_function("() => LM.made.length === 1")
+    says(ui, "landmarks", "nicht gespeichert")
+    ui.page.keyboard.press("Escape")
+    save(ui, "landmarks")
+    says(ui, "landmarks", "erzeugt, noch nicht importiert")
 
 
 def test_chosen_finds_go_to_claude(app, ui):

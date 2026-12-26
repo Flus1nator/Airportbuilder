@@ -8,6 +8,7 @@ from PIL import Image
 from airportbuilder import landmarks
 
 from ..pack_fixture import overlay, tower
+from .test_workstate import save, says
 
 PLACES = [(7.2, 50.2), (7.21, 50.2)]
 
@@ -50,6 +51,19 @@ def test_kind_is_named_and_each_object_can_be_chosen(app, ui, tmp_path):
     ui.click("#li-take")
     ui.idle()
     assert ui.made() == 2 and app.xplane_tree() == before
+
+
+def test_imported_objects_can_be_saved_and_opened_again(ui, tmp_path):
+    take(ui, tmp_path)
+    says(ui, "landmarks", "nicht gespeichert")
+    save(ui, "landmarks")
+    says(ui, "landmarks", "erzeugt, noch nicht importiert")
+    ui.reload()
+    ui.area("landmarks")
+    assert ui.page.locator('[data-banner="landmarks"]').is_hidden()
+    ui.click('[data-restore="landmarks"]')
+    ui.idle()
+    says(ui, "landmarks", "erzeugt, noch nicht importiert")
 
 
 def test_move_turn_scale(ui, tmp_path):

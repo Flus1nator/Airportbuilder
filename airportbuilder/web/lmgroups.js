@@ -175,6 +175,7 @@ $("#li-take").addEventListener("click", async () => {
   const d = await withBusy("Modelle und Texturen werden übernommen …", () => api("/api/landmarks_import_take", { source: LI.source, keys: [...LI.on] }));
   if (!d) return;
   lmGot(d); await loadLibrary();
+  d.added.forEach((id) => LM.taken.add(id));
   LM.sel = d.added[0];
   liOpen(false);
   logLine(`${d.added.length} ${d.added.length === 1 ? "Objekt" : "Objekte"} übernommen. In X-Plane kommen sie mit dem Landmarkenset.`);
