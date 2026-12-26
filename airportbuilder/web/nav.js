@@ -1,4 +1,4 @@
-/* Menü: vier Bereiche mit nummerierten Schritten, dazu Änderungen und Einstellungen.
+/* Menü: vier Bereiche mit nummerierten Schritten, dazu Tools, Änderungen und Einstellungen.
    Je Bereich ist höchstens ein Schritt offen. Der Titel klappt auf und zu, die Nummer hakt von Hand ab. */
 "use strict";
 
@@ -7,7 +7,7 @@ const NAV = { area: "airport", view: "buildings", mark: new Map(), auto: new Map
 const NAV_STEPS = { airport: ["airport", "buildings", "layout", "lighting", "surroundings", "ap-import"], orthos: ["tiles", "scope", "make"],
   landmarks: ["lm-area", "lm-pick", "lm-check", "lm-view", "lm-import"], route: ["route-plan", "route-quality", "route-result"] };
 const NAV_VIEWS = ["buildings", "library", "import"];       // Unteransichten des Schritts „Gebäude“
-const NAV_AREAS = ["airport", "orthos", "landmarks", "route", "changes", "settings"];
+const NAV_AREAS = ["airport", "orthos", "landmarks", "route", "tools", "changes", "settings"];
 
 const navStep = (name) => (NAV_VIEWS.includes(name) ? "buildings" : name);
 const areaOf = (name) => Object.keys(NAV_STEPS).find((a) => NAV_STEPS[a].includes(navStep(name)));
@@ -26,10 +26,6 @@ function go(name) {
   navDraw();
 }
 function goArea(area) { NAV.area = area; navDraw(); }
-// Wie go und goArea, schließt aber vorher den Flughafen, wenn der neue Bereich ohne ihn arbeitet. false = abgebrochen
-async function navLeave(area) {
-  return !["orthos", "landmarks", "route"].includes(area) || closeAirport();
-}
 
 function navDraw() {
   document.querySelectorAll("[data-area]").forEach((b) => {
@@ -64,11 +60,11 @@ function resetSteps(area) {
   for (const s of NAV_STEPS[area]) { NAV.mark.delete(s); NAV.auto.delete(s); drawDone(s); }
 }
 
-document.addEventListener("click", async (e) => {
+document.addEventListener("click", (e) => {
   const b = e.target.closest?.("[data-go], [data-area], [data-done]");
   if (!b) return;
   if (b.dataset.done) { NAV.mark.set(b.dataset.done, !stepDone(b.dataset.done)); return drawDone(b.dataset.done); }
-  if (b.dataset.area) { if (await navLeave(b.dataset.area)) goArea(b.dataset.area); return; }
+  if (b.dataset.area) return goArea(b.dataset.area);
   const head = b.classList.contains("step-head"), area = areaOf(b.dataset.go);
   if (head && NAV.step[area] === navStep(b.dataset.go)) { NAV.step[area] = null; return navDraw(); }      // noch ein Klick klappt wieder zu
   // „Gebäude“ öffnet die zuletzt gewählte Unteransicht wieder

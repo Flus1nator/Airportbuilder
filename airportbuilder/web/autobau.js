@@ -231,7 +231,7 @@ async function draw() {
     G.placed = true;
   }
   resize();
-  if (!G.raf) loop();
+  if (!G.raf && isOpen()) loop();
   el("status").textContent = `${num(w)} × ${num(d)} m, ${num(h)} m hoch. Linke Maustaste drehen, rechte verschieben, Mausrad zoomen.`;
 }
 
@@ -269,7 +269,29 @@ async function place() {
     if (from3d) await window.AB3D.reload(S.project, d.building.id); else selectBuilding(d.building.id, true);
   } catch (e) { alert(e.message); }
 }
+// Ansicht zeigen und ihrem Reiter zuordnen. area: der Reiter, aus dem sie aufgerufen wurde
+function shown(area) {
+  const root = el("root");
+  root.style.top = document.querySelector(".topbar").offsetHeight + "px"; root.style.bottom = document.querySelector(".logbar").offsetHeight + "px";
+  root.classList.remove("hidden");
+  wake();
+  registerOverlay(area, { root, suspend: park, resume, drop: hide });
+}
+function wake() {
+  gpuWake(G.renderer, () => {
+    if (!isOpen() || !G.renderer) return;
+    resize(); G.drawn = null;
+    if (!G.raf) loop();
+  });
+}
+// Beim Reiterwechsel geparkt (overlay.js): Eine laufende Berechnung geht weiter, nur das Zeichnen ruht
+function park() { cancelAnimationFrame(G.raf); G.raf = 0; gpuPark(G.renderer); }
+function resume() {
+  wake();
+  if (A.result) draw();                    // während des Parkens fertig geworden
+}
 function hide() {
+  dropOverlay(el("root"));
   el("root").classList.add("hidden");
   cancelAnimationFrame(G.raf); G.raf = 0; A.no++; clearTimeout(A.timer);
   if (A.running) api("/api/auto_cancel", {}).catch(() => {});
@@ -314,7 +336,7 @@ el("manual").addEventListener("click", async () => {
 
 // Weitergabe an den Baukasten: Zurück und Übernehmen führen dorthin, wo die Fotos aufgerufen wurden
 function handOver() {
-  const o = A.origin, back = { back: "Zurück zu den Fotos", onBack: () => { el("root").classList.remove("hidden"); if (!G.raf && G.renderer) loop(); render(); if (A.result) draw(); } };
+  const o = A.origin, area = NAV.area, back = { back: "Zurück zu den Fotos", onBack: () => { shown(area); render(); if (A.result) draw(); } };
   if (o.onSave) return { ...back, draft: true, onSave: o.onSave };
   if (S.project && (o.building || o.target)) return { ...back, draft: true, onSave: (item, recipe) => window.AB_drafts.saved(o.target || { building: o.building }, item, recipe, o.from3d) };
   return { ...back, draft: false };
@@ -323,6 +345,9 @@ function handOver() {
 window.AB_auto = {
   /** origin: {} | {building: id} | {target: Auswahl der 3D-Vorschau, from3d: true} */
   async start(origin) {
+    if (!overlayReplace(el("root"), A.running || (A.result && !A.saved), "Unter „Aus Fotos bauen“ liegt noch ein Gebäude, das nicht übernommen ist. Verwerfen?")) return;
+    if (overlayParked(el("root"))) hide();
+    const area = NAV.area;
     let d;
     if (origin.data) d = origin.data;
     else try { d = await api("/api/photo_start", origin.building || origin.target ? { project: S.project, ...origin } : {}); } catch (e) { alert(e.message); return; }
@@ -334,9 +359,7 @@ window.AB_auto = {
     el("close").textContent = `← ${origin.back || "Zurück"}`;
     el("category").innerHTML = Object.entries(S.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
     el("category").value = d.recipe.category || "generic";
-    const root = el("root");
-    root.style.top = document.querySelector(".topbar").offsetHeight + "px"; root.style.bottom = document.querySelector(".logbar").offsetHeight + "px";
-    root.classList.remove("hidden");
+    shown(area);
     note(""); renderSize(); render();
   },
   state: A, scene: G,

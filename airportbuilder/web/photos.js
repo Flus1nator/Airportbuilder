@@ -42,7 +42,7 @@ window.AB_pics = (() => {
     } catch (e) { x.hint.textContent = e.message; }
     x.go.disabled = false;
   }
-  function finish(result) { root.classList.add("hidden"); const f = done; done = null; f?.(result); }
+  function finish(result) { dropOverlay(root); root.classList.add("hidden"); const f = done; done = null; f?.(result); }
   x.form.addEventListener("submit", (e) => { e.preventDefault(); search(); });
   x.back.addEventListener("click", () => finish(null));
   x.ok.addEventListener("click", () => finish({ ids: [...on], photos }));
@@ -51,10 +51,12 @@ window.AB_pics = (() => {
   return {
     /** o: {title, back, query, lat, lon, photos, on, max}. Ergebnis {ids, photos} oder null bei „Zurück“ */
     pick(opts) {
+      if (done) finish(null);                   // eine geparkte Auswahl gilt als abgebrochen
       o = { max: 8, ...opts }; photos = o.photos || []; on = new Set(o.on || []);
       x.title.textContent = `Fotos: ${o.title || ""}`; x.back.textContent = `← ${o.back || "Zurück"}`; x.q.value = o.query || ""; x.hint.textContent = HINT;
       root.style.top = document.querySelector(".topbar").offsetHeight + "px"; root.style.bottom = document.querySelector(".logbar").offsetHeight + "px";
       root.classList.remove("hidden"); draw(); x.q.focus();
+      registerOverlay(NAV.area, { root, drop: () => finish(null) });
       if (!photos.length && x.q.value) search();
       return new Promise((ok) => { done = ok; });
     },

@@ -121,11 +121,19 @@ function loop() {
 }
 
 function close() {
+  dropOverlay($("#viewer"));
   $("#viewer").classList.add("hidden");
   cancelAnimationFrame(V.raf); V.raf = 0;
 }
-
-window.addEventListener("ab-nav", () => { if (V.area && V.area !== NAV.area) close(); });      // sonst verdeckt sie den nächsten Bereich
+// Beim Reiterwechsel geparkt (overlay.js): nicht zeichnen und keinen Grafikspeicher halten
+function park() { cancelAnimationFrame(V.raf); V.raf = 0; gpuPark(V.renderer); }
+function wake() {
+  gpuWake(V.renderer, () => {
+    if ($("#viewer").classList.contains("hidden")) return;
+    resize(); V.drawn = null;
+    if (!V.raf) loop();
+  });
+}
 
 // ------------------------------------------------------------------ Daten
 function url(path, params) {
@@ -490,10 +498,10 @@ window.AB3D = {
     $("#viewer").style.top = (top ? top.offsetHeight : 46) + "px";
     $("#viewer").style.bottom = (foot ? foot.offsetHeight : 30) + "px";
     $("#viewer").classList.remove("hidden");
-    V.ctx = ctx; V.area = NAV.area;
+    V.ctx = ctx;
     select(null);
-    resize();
-    if (!V.raf) loop();
+    resize(); wake();
+    registerOverlay("airport", { root: $("#viewer"), suspend: park, resume: wake, drop: close });
     load(ctx);
   },
   close,

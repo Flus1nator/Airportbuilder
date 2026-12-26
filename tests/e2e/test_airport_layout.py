@@ -70,7 +70,7 @@ def test_lighting_of_a_runway_and_save_from_the_step(ui):
     save(ui, '#body-lighting [data-proxy="btn-save"]')
     got = edits()["runways"]["0"]
     assert (got["edge_lights"], got["centre_lights"], got["end1_tdz"], got["end1_approach_lights"]) == (0, 0, 1, int(values[2]))
-    assert ui.page.locator("#btn-save").is_hidden()
+    assert not ui.page.evaluate("() => S.dirty")
 
 
 def test_single_lights(ui):
@@ -141,7 +141,8 @@ def test_step_numbers_and_surroundings(ui):
     assert ui.text("#step-surroundings .step-sub") == "Mit Overlays für die Kachel"
     ui.click("#btn-airport-ortho")
     ui.idle()
-    assert ui.page.locator("#area-route").is_visible() and ui.text("#sub-airport") == "Noch kein Flughafen geöffnet"
+    assert ui.page.locator("#area-route").is_visible() and ui.page.evaluate("() => S.project.icao") == "LEXX"     # bleibt offen
+    assert not ui.page.evaluate("() => map.hasLayer(buildingGroup)")
     assert ui.text("#rt-title") != "Flugroute" and "Umkreis" in ui.text("#rt-info")
     assert "LEXX" in ui.page.evaluate("() => JSON.stringify(RT.route)")
 

@@ -36,7 +36,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import changes, changes_api, claude_api, instance, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api
+from . import changes, changes_api, claude_api, instance, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api, workstate
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -56,7 +56,7 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 
 class AppState:
     def __init__(self) -> None:
-        self.token = instance.token()        # bleibt über Neustarts gleich
+        self.token = instance.token()        # bleibt über Programmstarts gleich
         self.boot = secrets.token_hex(8)     # je Start neu, sichtbar in /api/ping
         self.browser_mode = False            # Oberfläche läuft im Standardbrowser (kein eigenes Fenster)
         self.pick_folder = None              # Ordnerauswahl des eigenen Fensters (app.py)
@@ -83,7 +83,6 @@ class AppState:
         self.landmark_choices: dict[str, dict] = {}   # zuletzt gefundene OSM-Gebäude (landmarks_api)
         self.unsaved = False                 # die Seite meldet Ungespeichertes: Fenster nicht ohne Rückfrage schließen
         self.moved = False                   # läuft auf einem Ausweichport
-        self.elsewhere = False               # läuft auf einem anderen Port als beim letzten Mal
         self.task = None                     # laufender Import oder Rückbau (changes_api.Task)
         self.auto = None                     # laufende Erzeugung aus Fotos (auto_api.Job)
         if broken_file:
@@ -643,7 +642,7 @@ def api_update_check(st: AppState, body: dict) -> dict:
     return update.check()
 
 
-# ------------------------------------------------------------------ Neu starten, Beenden, Update
+# ------------------------------------------------------------------ Beenden, Update
 
 def busy_reason(st: AppState) -> str | None:
     """Was ein Beenden gerade abbrechen würde, sonst None."""
@@ -677,7 +676,7 @@ def _leave(st: AppState) -> None:
 
 
 def api_busy(st: AppState, body: dict) -> dict:
-    """Für die Rückfrage vor Neustart, Beenden und Update. keeps: Fertiges bleibt beim Abbruch erhalten."""
+    """Für die Rückfrage vor „Bearbeitung beenden“, Beenden und Update. keeps: Fertiges bleibt beim Abbruch erhalten."""
     job = st.orthos.job
     return {"busy": busy_reason(st), "keeps": job is not None and not job.finished}
 
@@ -685,18 +684,6 @@ def api_busy(st: AppState, body: dict) -> dict:
 def api_unsaved(st: AppState, body: dict) -> dict:
     st.unsaved = bool(body.get("dirty"))
     return {}
-
-
-def api_restart(st: AppState, body: dict) -> dict:
-    from . import update
-    if refused := _refusal(st, body):
-        return refused
-    try:
-        update._spawn(instance.restart_command(), instance.restart_folder())
-    except OSError as ex:
-        raise ValueError(f"Neustart nicht möglich: {ex}. Bitte den Airportbuilder beenden und neu öffnen.") from ex
-    _leave(st)
-    return {"restart": True}
 
 
 def api_update_install(st: AppState, body: dict) -> dict:
@@ -758,10 +745,11 @@ POST_ROUTES = {
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
-    "/api/restart": api_restart, "/api/busy": api_busy, "/api/unsaved": api_unsaved,
+    "/api/busy": api_busy, "/api/unsaved": api_unsaved,
     "/api/tools_check": api_tools_check, "/api/tools_download": api_tools_download,
     "/api/providers": api_providers,
     "/api/update_check": api_update_check, "/api/update_install": api_update_install, "/api/open_url": api_open_url,
+    **workstate.ROUTES,
 }
 
 

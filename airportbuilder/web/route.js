@@ -277,7 +277,6 @@ $("#rt-draw").addEventListener("click", () => { if (RT.drawing) finishDraw(); el
 $("#btn-airport-ortho").addEventListener("click", async () => {
   if (!S.project) return;
   const icao = S.project.icao;
-  if (!await closeAirport()) return;
   go("route-plan");
   try { setRoute(await api("/api/route/airport", { icao })); } catch (err) { alert(err.message); }
 });
@@ -503,18 +502,24 @@ function showJob(j) {
 }
 async function followJob() {
   clearTimeout(RT.timer);
+  const gen = RT.gen;                          // „Bearbeitung beenden“ während der Abfrage: Die Antwort gilt nicht mehr
   let j;
-  try { j = await api("/api/route/status", {}); } catch (_) { RT.timer = setTimeout(followJob, 3000); return; }
+  try { j = await api("/api/route/status", {}); } catch (_) { if (gen === RT.gen) RT.timer = setTimeout(followJob, 3000); return; }
+  if (gen !== RT.gen) return;
   showJob(j);
   await pollLog();
+  if (gen !== RT.gen) return;
   if (!j.finished) { RT.timer = setTimeout(followJob, 1200); return; }
   const r = j.result;
+  // Für das Statusbanner: welche Änderung zu welcher Auswahl gehört
+  if (r) (RT.jobTiles ? OT : RT).made = { id: r.change, key: RT.madeKey };
   RT.built = r?.change || "";
   $("#rt-import").classList.toggle("hidden", !r || RT.jobTiles);
   drawBar(j.error === "abgebrochen" ? "Abgebrochen. Fertige Texturen bleiben erhalten, beim nächsten Start geht es dort weiter."
     : j.error ? `Fehler: ${j.error}`
     : r ? [`Erzeugt als „${r.title}“. In X-Plane ist noch nichts geändert.`, ...r.warnings].join(" ") : undefined);
   await refreshChanges(); loadTiles();
+  if (gen !== RT.gen) return;
   if (r && RT.jobTiles && RT.jobMarks?.length) await rgBuildMarks(RT.jobMarks, r.change);
   if (r && RT.autoImport) await importBuilt();
   RT.autoImport = false;
@@ -544,7 +549,7 @@ async function build(autoImport, tiles = false) {
   try {
     const ids = tiles ? RT.plan.tiles.map((t) => t.id) : null, marks = tiles ? [...RG.marks] : [];      // die Auswahl darf sich während der Arbeit ändern
     const job = await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, route: tiles ? null : withPlan(), title: RT.plan.single_tiles ? `Kachel ${RT.plan.tiles.map((t) => t.id).join(", ")}` : `Route ${RT.route?.name || ""}` });
-    S.logNext = 0; RT.jobTiles = ids; RT.jobMarks = marks; RT.built = ""; RT.wantLandmarks = !marks.length && $(tiles ? "#ot-with-lm" : "#rt-landmarks").checked; RT.autoImport = autoImport;
+    S.logNext = 0; RT.madeKey = tiles ? otKey() : rtKey(); RT.jobTiles = ids; RT.jobMarks = marks; RT.built = ""; RT.wantLandmarks = !marks.length && $(tiles ? "#ot-with-lm" : "#rt-landmarks").checked; RT.autoImport = autoImport;
     $("#rt-import").classList.add("hidden");
     showJob(job); followJob();
   }
@@ -562,3 +567,35 @@ window.addEventListener("ab-nav", () => {
   showLayers(); drawBar();
 });
 setRules("vfr");
+
+// ------------------------------------------------------------------ Zwischenstand des Reiters „Route“
+RT.gen = 0;
+const rtKey = () => (RT.route ? JSON.stringify([RT.route.points.map((p) => [p.lat, p.lon, p.name]), RT.rules, RT.zl,
+  $("#rt-width").value, $("#rt-alt").value, $("#rt-overlays").checked]) : "");
+registerArea("route", {
+  ready: () => !!RT.route,
+  key: rtKey,
+  phase: () => (!RT.route ? "leer" : RT.made?.key === rtKey() ? changePhase(RT.made.id) : "offen"),
+  dump: () => ({ route: RT.route, rules: RT.rules, zl: RT.zl, width: $("#rt-width").value, alt: $("#rt-alt").value,
+    overlays: $("#rt-overlays").checked, from: $("#rt-from").value, to: $("#rt-to").value,
+    change: RT.made?.key === rtKey() ? RT.made.id : "", step: NAV.step.route }),
+  load(d) {
+    RT.gen++; clearTimeout(RT.timer);
+    if (RT.drawing) stopDraw();
+    Object.assign(RT, { route: null, undo: [], made: null, running: false, msg: "" });
+    RT.renew.clear();
+    if (!RT.jobTiles?.length) RT.built = "";
+    $("#rt-progress").classList.add("hidden"); $("#rt-actions").classList.remove("hidden"); $("#rt-sb-box").classList.add("hidden");
+    if (!d || !tilePlan()) clearPlan();                  // ein Plan unter „Orthos“ bleibt beim Öffnen stehen
+    for (const id of ["#rt-width", "#rt-alt"]) $(id).value = d?.[id.slice(4)] ?? $(id).defaultValue;
+    $("#rt-overlays").checked = d ? d.overlays : $("#rt-overlays").defaultChecked;
+    $("#rt-from").value = d?.from || ""; $("#rt-to").value = d?.to || "";
+    setRules(d?.rules || "vfr");
+    RT.route = d?.route || null;
+    RT.zl = d?.zl ?? 18;
+    resetSteps("route"); NAV.step.route = d?.step || "route-plan";
+    drawQuality(); showRoute(); navDraw();
+    if (d?.change) RT.made = { id: d.change, key: rtKey() };
+    if (RT.route) map.fitBounds(isSingle() ? L.latLng(RT.route.points[0]).toBounds(16000) : RT.group.getBounds(), { padding: [50, 50] });
+  },
+});

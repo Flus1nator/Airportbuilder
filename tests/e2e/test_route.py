@@ -312,7 +312,7 @@ def test_orthos_around_an_airport(ui):
     ui.click("#btn-airport-ortho")
     ui.idle()
     assert ui.text("#rt-title") == "Umgebung LEXX" and "5 km" in ui.text("#rt-info")
-    assert ui.page.evaluate("S.project") is None and not ui.page.locator("#rt-edit").is_visible()
+    assert ui.page.evaluate("S.project.icao") == "LEXX" and not ui.page.locator("#rt-edit").is_visible()
     ui.step("route-quality")
     assert not ui.page.locator("#rt-width").is_visible()
 

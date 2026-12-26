@@ -27,7 +27,7 @@ def test_draw_edit_and_save_a_building(ui):
     ident = ui.selected()
     assert len(ui.all_live()) == before + 1 and ident.startswith("manual:")
     assert ui.live()["category"] == "hangar" and ui.text("#be-source") == "eigenes"
-    assert ui.page.locator("#btn-save").is_visible()
+    assert ui.page.evaluate("() => S.dirty")
 
     ui.change("#be-name", "Meine Halle")
     ui.change("#be-height", "17")
@@ -43,7 +43,7 @@ def test_draw_edit_and_save_a_building(ui):
     save(ui)
     b = stored()[ident]
     assert (b.name, b.category, b.subtype, b.height_m, b.height_source) == ("Meine Halle", "terminal", subtype, 17, "manual")
-    assert ui.page.locator("#btn-save").is_hidden()
+    assert not ui.page.evaluate("() => S.dirty")
 
 
 def test_turn_move_outline_and_exclude(ui):

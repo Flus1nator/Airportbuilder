@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 import socket
@@ -55,7 +54,7 @@ def remember(boot: str, port: int) -> None:
 
 
 def last_port() -> int:
-    """Port, auf dem das Programm zuletzt lief (0 = unbekannt). Dort wartet nach „Neu starten“ die offene Seite."""
+    """Port, auf dem das Programm zuletzt lief (0 = unbekannt). Dorthin zeigt eine noch offene Seite."""
     port = _session().get("port")
     return port if valid(port) else 0
 
@@ -104,17 +103,6 @@ def _unlock(f) -> None:
     else:
         import fcntl
         fcntl.flock(f, fcntl.LOCK_UN)
-
-
-def restart_command() -> list[str]:
-    """Aufruf des Programms, das beim Neustart das laufende ablöst (es wartet, bis dieses beendet ist)."""
-    own = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "airportbuilder"]
-    return [*own, "--after", str(os.getpid())]
-
-
-def restart_folder() -> Path:
-    """Arbeitsordner dafür: beim Programm bzw. dort, wo „python -m airportbuilder“ das Paket findet."""
-    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 
 
 def exclusive(sock: socket.socket) -> None:
@@ -166,7 +154,7 @@ def mine(settings: dict) -> str | None:
 
 
 def claim(settings: dict, wait: float = 0) -> tuple[int, bool]:
-    """(Port, Ausweichport?). wait: so lange auf den eigenen Port warten, statt auszuweichen (Neustart, Update)."""
+    """(Port, Ausweichport?). wait: so lange auf den eigenen Port warten, statt auszuweichen (Update)."""
     wanted = ports(settings)
     end = time.monotonic() + wait
     while not free(wanted[0]):

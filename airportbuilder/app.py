@@ -73,7 +73,6 @@ def _start(wait: float):
             url = instance.mine(settings) if moved else None
         if not url:
             srv, st, address = start_server(port)
-            st.elsewhere = port != (instance.last_port() or instance.ports(settings)[0])
             instance.remember(st.boot, port)
     if url:
         print(f"Airportbuilder läuft schon: {url}", flush=True)
@@ -85,9 +84,8 @@ def _start(wait: float):
     return srv, st, url
 
 
-def run_app(wait: float = 0, reopen: bool = True) -> None:
-    """wait: Sekunden, die nach Neustart oder Update auf den eigenen Port gewartet wird.
-    reopen: im Browser-Modus die Oberfläche öffnen. Nach „Neu starten“ nicht, die offene Seite lädt sich selbst neu."""
+def run_app(wait: float = 0) -> None:
+    """wait: Sekunden, die nach einem Update auf den eigenen Port gewartet wird."""
     started = _start(wait)
     if started is None:
         return
@@ -97,8 +95,7 @@ def run_app(wait: float = 0, reopen: bool = True) -> None:
             st.browser_mode = True
             print(f"Airportbuilder läuft im Browser: {url}", flush=True)
             print("Beenden: Knopf „Beenden“ oben rechts oder Strg+C.", flush=True)
-            if reopen or st.elsewhere:        # auf einem anderen Port findet die alte Seite das Programm nicht
-                webbrowser.open(url)
+            webbrowser.open(url)
             try:
                 st.quit_event.wait()
             except KeyboardInterrupt:

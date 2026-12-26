@@ -1,4 +1,4 @@
-"""Bedienung rund um „Neu starten“ und „Beenden“: Zustände, die dabei eine Rückfrage auslösen."""
+"""Bedienung rund um „Bearbeitung beenden“ und „Beenden“: Zustände, die dabei eine Rückfrage auslösen."""
 import time
 
 from .ui_base import WAIT, BaseUi
@@ -26,7 +26,7 @@ class RestartUi(BaseUi):
         self.click("#b-list li")
         self.page.locator("#be-name").fill(name)
         self.page.locator("#be-name").press("Tab")
-        self.page.locator("#btn-save").wait_for()
+        self.page.wait_for_function("() => S.dirty")
 
     def unsaved_builder(self) -> None:
         """Baukasten aus der Bibliothek öffnen und einen Quader dazusetzen."""
