@@ -204,10 +204,10 @@ jobs:
           ver="${{ needs.prepare.outputs.version }}"
           ls -la out
           if [ "${{ needs.prepare.outputs.exists }}" = "true" ]; then
-            gh release upload "v$ver" out/* -R "$GITHUB_REPOSITORY"
+            gh release upload "v$ver" out/Airportbuilder-* -R "$GITHUB_REPOSITORY"
           else
             notes="releases/$ver.md"
             if [ -f "$notes" ]; then args=(--notes-file "$notes"); else args=(--generate-notes); fi
-            gh release create "v$ver" out/* -R "$GITHUB_REPOSITORY" \
+            gh release create "v$ver" out/Airportbuilder-* -R "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --title "Airportbuilder $ver" "${args[@]}"
           fi
