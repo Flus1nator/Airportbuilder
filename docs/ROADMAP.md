@@ -38,7 +38,7 @@ Neue Wünsche während der Arbeit kommen in die folgende Version. In 0.14.0 komm
 
 ## Nächste Version
 
-**0.15.0:** Claude in jedem Reiter, Landmarken als Gruppen, Reiter „Tools“, schnellere Orthos, Zwischenstände und Statusanzeige. Umfang (W1 bis W33), Reihenfolge und Freigabekriterien stehen im Plan `docs/superpowers/plans/2026-12-26-airportbuilder-0.15.0.md`. Er wartet auf Freigabe.
+**0.15.0:** Claude in jedem Reiter, Landmarken als Gruppen, Reiter „Tools“, schnellere Orthos, Zwischenstände und Statusanzeige. Umfang (W1 bis W33 ohne W6), Reihenfolge und Freigabekriterien stehen im Plan `docs/superpowers/plans/2026-12-26-airportbuilder-0.15.0.md`. Er wartet auf Freigabe.
 
 ## Danach
 
