@@ -243,6 +243,7 @@ def _profile(plan: Plan) -> list[list[float]]:
 
 
 def api_plan(st: "AppState", body: dict) -> dict:
+    st.orthos.store.try_again()
     st.log_lines.clear()
     plan = make_plan(st, Route.from_json(body["route"]), Options.from_json(body.get("options") or {}),
                      set(body.get("renew") or []))
@@ -288,6 +289,7 @@ def api_quality(st: "AppState", body: dict) -> dict:
 
 
 def api_tile_plan(st: "AppState", body: dict) -> dict:
+    st.orthos.store.try_again()
     st.log_lines.clear()
     wishes = {str(w["tile"]): w for w in body["tiles"]}
     if not 1 <= len(wishes) <= 6:
@@ -344,6 +346,7 @@ def _look_source(st: "AppState", tile: Tile) -> tuple[str | None, bool]:
 
 def api_tile_look(st: "AppState", body: dict) -> dict:
     """Sofortauskunft zu angeklickten Kacheln: Gibt es Gelände von X-Plane und freie Luftbilder?"""
+    st.orthos.store.try_again()
     names = [str(n) for n in body.get("tiles") or []]
     if len(names) > 6:
         raise ValueError("Bitte höchstens sechs Kacheln auswählen.")
@@ -533,6 +536,7 @@ def run_job(st: "AppState", job: Job, plan: Plan, overlays: bool, title: str = "
     job.total = sum(len(t.cells) for t in todo)
     warnings, base, folders = [], 0, []
     failed = o.store.failed
+    o.store.try_again()
     change = _change_for(st, plan, title)
     job.change = change["id"]
     group = change["groups"]["orthos"]

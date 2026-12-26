@@ -208,7 +208,7 @@ def test_only_to_xplane(app, ui):
     assert ui.page.locator("#lm-commit").is_disabled()                  # ohne Ziel nichts zu tun
     ui.check("#lm-to-xp")
     ui.click("#lm-commit")
-    ui.page.locator("#lm-note", has_text="In X-Plane importiert").wait_for(timeout=30000)
+    ui.page.locator("#lm-note", has_text="In X-Plane importiert").wait_for()
     ui.job_done()
     assert app.packs() == [PACK] and f"SCENERY_PACK Custom Scenery/{PACK}/" in app.ini()
     assert app.library() == []

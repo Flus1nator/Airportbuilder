@@ -234,6 +234,10 @@ class TileStore:
         self._down: dict[str, tuple[float, str]] = {}       # ausgefallener Dienst: bis wann, Meldung
         self._last: dict[tuple[int, int], str] = {}         # welcher Teil in dieser Gegend zuletzt Bilder hatte
 
+    def try_again(self) -> None:
+        """Der Nutzer startet selbst einen neuen Versuch: auch ausgefallene Dienste sofort wieder fragen."""
+        self._down.clear()
+
     def failures(self, points: list[tuple[float, float]], src: Source | None) -> list[str]:
         """Gerade nicht erreichbare Dienste, deretwegen an diesen Stellen Bilder fehlen."""
         now, out = time.monotonic(), []
@@ -270,19 +274,22 @@ class TileStore:
         return data
 
     def _plain(self, src: Source, z: int, x: int, y: int) -> bytes | None:
+        self._ask(src)
         try:
-            data = self._fetch(tile_url(src, z, x, y))
-        except RuntimeError as ex:                      # nur merken, damit failures() den Dienst nennen kann
+            return self._fetch(tile_url(src, z, x, y))
+        except RuntimeError as ex:
             self._down[src.key] = time.monotonic() + PAUSE_S, f"{src.title}: {ex}"
             raise
-        self._down.pop(src.key, None)
-        return data
 
-    def _external(self, src: Source, z: int, x: int, y: int) -> bytes | None:
-        """Kachel eines Anbieters aus der Anbieterdatei. Endet dort die Auflösung, wird die nächstgröbere Stufe vergrößert."""
+    def _ask(self, src: Source) -> None:
+        """Ein ausgefallener Dienst wird eine Weile nicht gefragt, sonst wartet jede Bildkachel die Wiederholungen ab."""
         until, why = self._down.get(src.key, (0.0, ""))
         if time.monotonic() < until:
             raise RuntimeError(why)
+
+    def _external(self, src: Source, z: int, x: int, y: int) -> bytes | None:
+        """Kachel eines Anbieters aus der Anbieterdatei. Endet dort die Auflösung, wird die nächstgröbere Stufe vergrößert."""
+        self._ask(src)
         try:
             data = self._fetch(tile_url(src, z, x, y), 20, 3)
         except RuntimeError as ex:
@@ -326,9 +333,7 @@ class TileStore:
                 return p.read_bytes() or None           # ein anderer Abruf war schneller
             except OSError:
                 pass
-            until, why = self._down.get(src.key, (0.0, ""))
-            if time.monotonic() < until:
-                raise RuntimeError(why)
+            self._ask(src)
             size = 2 * MERCATOR / 2 ** z
             w, n = bx * size - MERCATOR, MERCATOR - by * size
             query = urllib.parse.urlencode({

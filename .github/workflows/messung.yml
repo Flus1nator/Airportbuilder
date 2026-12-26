@@ -2,20 +2,36 @@ name: Messung
 on:
   push:
     branches: ["claude/**"]
-    paths: ["tests/messung/**"]
+    paths: [".github/workflows/messung.yml"]
 jobs:
   messen:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults: {run: {shell: bash}}
-    env: {PYTHONUTF8: "1", PYTHONPATH: "."}
+    env: {PYTHONUTF8: "1", AB_WAIT: "120"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip, cache-dependency-path: requirements*.txt}
-      - run: python -m pip install -r requirements-test.txt && python -m playwright install chromium
-      - run: python tests/messung/lauf.py last
-      - if: always()
-        run: python -m coverage run --branch --source airportbuilder tests/messung/lauf.py
-      - if: always()
+      - run: python -m pip install -r requirements-test.txt py-spy && python -m playwright install chromium
+      - name: einzeln ohne Messung
+        run: python -m pytest -q tests/e2e/test_claude.py tests/e2e/test_orthos.py -k "greeting or tile_at" --durations 12
+      - name: einzeln mit Abdeckung
+        run: python -m pytest -q tests/e2e/test_claude.py tests/e2e/test_orthos.py -k "greeting or tile_at" --durations 12 --cov=airportbuilder --cov-branch --cov-report=
+      - name: Profil
+        if: always()
+        run: |
+          py-spy record -r 50 -t -f raw -o prof.txt -- python -m pytest -q tests/e2e/test_claude.py -k greeting
+          python - <<'P'
+          import collections
+          top, own = collections.Counter(), collections.Counter()
+          for l in open("prof.txt", encoding="utf-8", errors="replace"):
+              s, n = l.rsplit(" ", 1); f = s.split(";"); n = int(n)
+              own[f[-1]] += n
+              for x in {x for x in f if "airportbuilder" in x or "e2e" in x}: top[x] += n
+          print("TOP"); [print(n, k) for k, n in top.most_common(40)]
+          print("OWN"); [print(n, k) for k, n in own.most_common(25)]
+          P
+      - name: Programmtests
+        if: always()
         run: python -m pytest -q tests --ignore tests/e2e --ignore tests/live -n auto --durations 25

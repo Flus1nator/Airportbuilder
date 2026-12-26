@@ -95,6 +95,22 @@ def test_outage_is_not_reported_as_no_imagery(st, monkeypatch):
     assert len(calls) == 1                                  # der ausgefallene Dienst wird nicht 25-mal gefragt
 
 
+def test_failed_service_is_left_alone_for_a_while(monkeypatch, tmp_path):
+    """Sonst wartet bei einem Ausfall jede der vielen Bildkacheln rund 15 Sekunden, die Erzeugung steht stundenlang."""
+    calls = _down(monkeypatch)
+    pnoa, store = next(s for s in ortho_sources.SOURCES if s.key == "PNOA"), ortho_sources.TileStore(tmp_path)
+    for x in range(20):
+        with pytest.raises(RuntimeError, match="nicht erreichbar"):
+            store.get(pnoa, 14, x, 0)
+    assert len(calls) == 1
+    monkeypatch.setattr(ortho_sources, "PAUSE_S", -1)
+    store._down.clear()
+    for x in range(2):
+        with pytest.raises(RuntimeError):
+            store.get(pnoa, 14, x, 0)
+    assert len(calls) == 3                                  # nach der Pause wird wieder gefragt
+
+
 def test_small_island_between_the_samples_is_found(st, monkeypatch):
     seen = []
 

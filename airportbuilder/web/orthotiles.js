@@ -127,7 +127,7 @@ async function activate(t) {
 }
 async function deactivate(t) {
   if (t.linked) return switchTile(t, false, "", "deaktiviert, die Verknüpfung ist gelöscht und die Orthos liegen weiter im Backup");
-  if (!CH.list.length) await refreshChanges();
+  await refreshChanges();                             // das Backup kann inzwischen eingerichtet oder gelöscht sein
   if (!t.inside || !CH.backup) return switchTile(t, false, "", "ausgeschaltet");
   const c = t.change ? await ownChange(t) : null;
   const v = await ask("Orthos deaktivieren", `<p><b>Nur ausschalten:</b> Der Ordner bleibt in X-Plane, wird aber nicht mehr geladen.</p>

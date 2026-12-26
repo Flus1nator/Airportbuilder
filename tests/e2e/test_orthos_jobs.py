@@ -1,8 +1,6 @@
 """Erzeugen: abbrechen und fortsetzen, zu wenig Speicherplatz, Dienst fällt aus, Landmarken der Kachel."""
-import time
-from types import SimpleNamespace
 
-from airportbuilder import changes, ortho_build, ortho_sources
+from airportbuilder import changes, ortho_build
 
 TILE = "+39+003"
 PACK = "zOrtho4XP_+39+003"
@@ -74,9 +72,7 @@ def test_space_gone_between_check_and_build_is_told(app, ui, monkeypatch):
     assert changes.all_changes() == [] or not _textures(app)
 
 
-def test_imagery_service_fails_while_building(app, ui, monkeypatch):
-    # Die Pausen zwischen den Wiederholungen (rund 15 Sekunden je Bildkachel) sind hier abgeschaltet
-    monkeypatch.setattr(ortho_sources, "time", SimpleNamespace(sleep=lambda _: None, monotonic=time.monotonic))
+def test_imagery_service_fails_while_building(app, ui):
     _plan(ui)
     app.net.fail("luftbilder", "500")
     ui.click("#or-build")

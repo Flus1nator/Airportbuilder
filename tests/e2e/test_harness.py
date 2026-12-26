@@ -208,6 +208,7 @@ def test_buttons_out_of_reach_are_named(ui, counts):
 
 def test_gate_is_green_when_everything_was_used(tmp_path, monkeypatch):
     monkeypatch.setattr(gate, "WISHES", [])
+    monkeypatch.setattr(gate, "EXEMPT", {})
     assert gate.problems(sample_run(tmp_path)) == [] and gate.main(str(tmp_path)) == 0
 
 

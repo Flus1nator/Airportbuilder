@@ -14,7 +14,7 @@ class SettingsUi(BaseUi):
         self.idle()
 
     def fill(self, selector: str, text: str) -> None:
-        self.page.locator(selector).fill(text, timeout=5000)
+        self.page.locator(selector).fill(text)
 
     def status(self) -> str:
         return self.text("#set-status")

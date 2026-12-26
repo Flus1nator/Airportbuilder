@@ -20,7 +20,7 @@ def test_site_is_found_built_and_shown(app, ui, cat, name, says):
     ui.idle()
     assert says in ui.text("#lm-can")
     ui.click("#lm-build")
-    ui.page.locator("#lm-made li[data-id]").first.wait_for(timeout=30000)
+    ui.page.locator("#lm-made li[data-id]").first.wait_for()
     ui.idle()
     assert name in ui.text("#lm-made") and "Eigenes Modell" in ui.text("#lm-made")
     ui.view_3d()
@@ -62,7 +62,7 @@ def test_photos_are_chosen_for_a_site(app, ui):
     ui.idle()
     assert "1 Foto ausgewählt, ansehen" in ui.text("#lm-can")
     ui.click("#lm-build")
-    ui.page.locator("#lm-made li[data-id]").first.wait_for(timeout=30000)
+    ui.page.locator("#lm-made li[data-id]").first.wait_for()
     ui.idle()
     assert ui.made() == 1
     assert "Wandfarben aus 1 Foto" in ui.text("#lm-made")

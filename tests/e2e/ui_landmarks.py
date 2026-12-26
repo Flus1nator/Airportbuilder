@@ -103,7 +103,7 @@ class LandmarksUi(BaseUi):
         self.click("#lm-check")
         self.idle()
         self.click("#lm-build")
-        self.page.locator("#lm-made li[data-id]").first.wait_for(timeout=30000)
+        self.page.locator("#lm-made li[data-id]").first.wait_for()
         self.idle()
 
     def view_3d(self) -> None:
@@ -113,9 +113,9 @@ class LandmarksUi(BaseUi):
         self.model_shown()
 
     def model_shown(self) -> None:
-        self.page.locator("#lm-viewer").wait_for(timeout=30000)
+        self.page.locator("#lm-viewer").wait_for()
         self.idle()
-        self.page.wait_for_function("() => document.querySelector('#lm-status').classList.contains('hidden') && document.querySelector('#lm-title').textContent", timeout=30000)
+        self.page.wait_for_function("() => document.querySelector('#lm-status').classList.contains('hidden') && document.querySelector('#lm-title').textContent")
 
     def picture(self) -> tuple[int, bytes]:
         """(Anzahl verschiedener Farben, Bild) der 3D-Ansicht."""

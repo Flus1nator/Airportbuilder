@@ -10,7 +10,9 @@ from .ledger import Ledger
 from .wishes import WISHES
 
 # Element, Aufruf oder Funktion -> Begründung. Nur, was außerhalb des Programms endet.
-EXEMPT: dict[str, str] = {}
+EXEMPT: dict[str, str] = {
+    "/api/update_install": "Aus dem Quelltext heraus gibt es kein Selbst-Update, tests/check_update.py prüft es am fertigen Programm",
+}
 # Tests, die nur auf einem System laufen -> Begründung
 PLATFORM_ONLY: dict[str, str] = {}
 GET_ROUTES = {"/api/state", "/api/log", "/api/route/tile", "/api/route/texture", "/api/mesh", "/api/tex", "/api/photo", "/api/tex_full", "/api/preview"}

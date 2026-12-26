@@ -67,7 +67,7 @@ def test_change_from_the_preview_returns_to_it(app, ui):
     ui.idle()
     ui.click('[data-pb-add="box"]')
     ui.click("#pb-save")
-    ui.page.locator("#pb-root").wait_for(state="hidden", timeout=30000)
+    ui.page.locator("#pb-root").wait_for(state="hidden")
     ui.model_shown()
     assert "Eigenes Modell" in ui.text("#lm-info")
     ui.click("#lm-close")

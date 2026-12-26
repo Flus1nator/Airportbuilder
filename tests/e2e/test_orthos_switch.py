@@ -39,7 +39,6 @@ def _with_backup(app, ui, tmp_path):
     ui.page.locator("#set-backup").fill(str(back))
     ui.save_settings()
     assert app.state.settings["backup_dir"] == str(back)
-    ui.open()           # orthotiles.js liest den Backup-Stand sonst erst nach einem Besuch unter „Änderungen“ neu
     return back
 
 
