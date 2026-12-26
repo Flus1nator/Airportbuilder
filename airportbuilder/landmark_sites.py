@@ -1,4 +1,4 @@
-"""Anlagen als Landmarken: Schleusen, Stadien, Industrie, Kraftwerke und Häfen als bearbeitbare Vorlage.
+"""Anlagen als Landmarken: Schleusen, Stadien, Industrie, Häfen, Kirchen, Heliports und Sehenswürdigkeiten als bearbeitbare Vorlage.
 
 Grundlage sind die Umrisse aus OpenStreetMap. Was dort fehlt (etwa die Höhe der Tortürme), ist geschätzt und steht in
 den Hinweisen. Das Ergebnis ist dieselbe Vorlage wie bei „Gebäude aus Fotos“ (photomodel.py) und lässt sich damit im
@@ -18,7 +18,8 @@ from .geo import distance_m, oriented_dims, point_in_ring, to_local
 from .osm import join_rings
 
 Pt = tuple[float, float]
-RADIUS = {"lock": 300.0, "stadium": 230.0, "industry": 600.0, "power": 600.0, "harbour": 600.0}
+RADIUS = {"lock": 300.0, "stadium": 230.0, "industry": 600.0, "power": 600.0, "harbour": 600.0, "church": 150.0, "heliport": 80.0,
+          "attraction": 300.0}
 MAX_PARTS = 44                          # so viele Bauten einer Anlage höchstens, die auffälligsten zuerst
 GROUND = 2.5                            # so tief reichen lange Bauten in den Boden, damit sie am Hang nicht schweben
 CONCRETE, STEEL, WATER = "#b4b0a6", "#6f8794", "#34525c"
@@ -320,6 +321,8 @@ def stadium(e: dict, near: list[dict]) -> tuple[dict, list[str]]:
         raise ValueError(f"„{e['name']}“: OpenStreetMap kennt hier keine Tribünen.")
     if pitch:
         field = fr.ring(pitch["pts"])
+    if done < len(built):
+        notes.append(f"{len(built) - done} weitere Bauteile fehlen, mehr als {MAX_PARTS} Baukörper werden nicht übernommen")
     if field:
         kit.ring("Spielfeld", field, .1, wall=("farbe", "#4f7f45"), roof=("farbe", "#4f7f45"))
     for s in near:
@@ -353,7 +356,8 @@ def _ray(ring: list[Pt], c: Pt, a: float) -> Pt | None:
 # ------------------------------------------------------------------ Industrie, Kraftwerke, Häfen
 
 ROUND = {"storage_tank": (12.0, "Tank", "#d7d9d6"), "silo": (18.0, "Silo", "#cfccc3"), "gasometer": (60.0, "Gasometer", "#8f979a"),
-         "cooling_tower": (90.0, "Kühlturm", "#cbc7bd"), "chimney": (60.0, "Schornstein", "#bdb8ad")}
+         "cooling_tower": (90.0, "Kühlturm", "#cbc7bd"), "chimney": (60.0, "Schornstein", "#bdb8ad"),
+         "water_tower": (35.0, "Wasserturm", "#cbc7bd"), "communications_tower": (60.0, "Sendeturm", "#cbc7bd")}
 
 
 def works(e: dict, near: list[dict], harbour: bool = False) -> tuple[dict, list[str]]:
@@ -362,8 +366,13 @@ def works(e: dict, near: list[dict], harbour: bool = False) -> tuple[dict, list[
     area = next((s["pts"] for s in near if s["osm"] == e.get("osm") and s["closed"]), None)
     inside = lambda s: area is None or point_in_ring(centroid(s["pts"]), area)
     todo, guess = [], 0
+    held = set(e.get("holds") or ())            # eigene Funde, die in der Anlage aufgegangen sind: immer bauen
     for s in near:
         t, mm = s["tags"], s["tags"].get("man_made", "")
+        if t.get("tower:type") == "cooling":
+            mm = "cooling_tower"
+        elif mm == "tower" and "communication" in t.get("tower:type", ""):
+            mm = "communications_tower"
         if "disused" in t or "demolished" in t or t.get("location") == "underground":
             continue
         if mm in ROUND:
@@ -375,9 +384,11 @@ def works(e: dict, near: list[dict], harbour: bool = False) -> tuple[dict, list[
         elif s["closed"] and t.get("building", "no") != "no":
             size = _area(s["pts"])
             h, known = _height(t, 14.0 if size > 1500 else 9.0)
-            if known and h >= 15 or harbour and size > 900 or size > 4000:
+            if known and h >= 15 or harbour and size > 900 or size > 4000 or s["osm"] in held:
                 todo.append((h * 2 + size ** .5 / 2, "building", s, h, known, 0))
-    todo = sorted((x for x in todo if inside(x[2]) or (harbour and x[1] == "crane")), key=lambda x: -x[0])[:MAX_PARTS if not harbour else 24]
+    todo = sorted((x for x in todo if inside(x[2]) or (harbour and x[1] == "crane")), key=lambda x: -x[0])
+    total = len(todo)
+    todo = todo[:MAX_PARTS if not harbour else 24]
     if not todo:
         raise ValueError(f"„{e['name']}“: OpenStreetMap kennt hier keine auffälligen Bauten mit Umriss.")
     count: Counter[str] = Counter()
@@ -404,9 +415,12 @@ def works(e: dict, near: list[dict], harbour: bool = False) -> tuple[dict, list[
                     kit.add(name, {**shape, "d": round(dia * r0, 1)}, h * (z1 - z0), h * z0, wall=("beton", col), top=round(r1 / r0, 3))
             else:
                 kit.add(name, shape, h, wall=("beton" if kind != "storage_tank" else "farbe", col), roof=("farbe", col), **({"top": .7} if kind == "chimney" else {}))
-            count[{"storage_tank": "Tanks", "silo": "Silos", "gasometer": "Gasometer", "cooling_tower": "Kühltürme", "chimney": "Schornsteine"}[kind]] += 1
+            count[{"storage_tank": "Tanks", "silo": "Silos", "gasometer": "Gasometer", "cooling_tower": "Kühltürme", "chimney": "Schornsteine",
+                   "water_tower": "Wassertürme", "communications_tower": "Sendetürme"}[kind]] += 1
     text = ", ".join(f"{n} {k}" for k, n in count.most_common())
-    return _recipe(e, fr, kit, "industrial"), [f"Nur auffällige Bauten: {text}", *([f"{guess} Höhen geschätzt"] if guess else [])]
+    dropped = total - sum(count.values())
+    return _recipe(e, fr, kit, "industrial"), [f"Nur auffällige Bauten: {text}", *([f"{guess} Höhen geschätzt"] if guess else []),
+                                               *([f"{dropped} weitere Bauten fehlen, die auffälligsten haben Vorrang"] if dropped else [])]
 
 
 def _crane(kit: Kit, x: float, y: float, h: float, s: dict, fr: Frame) -> None:
@@ -423,6 +437,123 @@ def _crane(kit: Kit, x: float, y: float, h: float, s: dict, fr: Frame) -> None:
     kit.add("Kranplattform", {"shape": "box", "l": 9.5, "w": 10, **at(0, 0)}, 1.2, h * .3, wall=blue, roof=blue)
     kit.add("Kranturm", {"shape": "box", "l": 3.2, "w": 3.2, **at(0, 0)}, h * .5, h * .3 + 1.2, wall=blue, roof=blue)
     kit.add("Kranausleger", {"shape": "box", "l": round(h * 1.1, 1), "w": 1.4, **at(h * .3, 0)}, 1.6, h * .8 + 1.2, wall=("farbe", "#d9a62e"), roof=("farbe", "#d9a62e"))
+
+
+# ------------------------------------------------------------------ Kirchen, Heliports, Sehenswürdigkeiten
+
+NAVES = ("church", "cathedral", "chapel")
+
+
+def _closest(e: dict, found: list[dict], reach: float) -> dict | None:
+    """Der Umriss des Fundes selbst, sonst der nächste innerhalb von reach Metern."""
+    here = (e["lon"], e["lat"])
+    own = next((s for s in found if s["osm"] == e.get("osm")), None)
+    return own or min((s for s in found if distance_m(centroid(s["pts"]), here) < reach), key=lambda s: distance_m(centroid(s["pts"]), here), default=None)
+
+
+def church(e: dict, near: list[dict]) -> tuple[dict, list[str]]:
+    """Schiff mit Satteldach entlang der Längsachse, Turm am westlichen (bei Nord-Süd-Lage südlichen) Ende."""
+    fr, kit = Frame(e["lon"], e["lat"]), Kit()
+    halls = [s for s in near if s["closed"] and (s["tags"].get("building") in NAVES
+                                                  or s["tags"].get("amenity") == "place_of_worship" and s["tags"].get("building", "no") != "no")]
+    hall = _closest(e, halls, 80)
+    if hall is None:
+        raise ValueError(f"„{e['name']}“: OpenStreetMap kennt hier keinen Umriss der Kirche.")
+    heading = oriented_dims(hall["pts"][:-1])[2]
+    a = math.radians(90 - heading)
+    ux, uy = math.cos(a), math.sin(a)                                   # Längsachse, soll nach Osten zeigen, fast Nord-Süd nach Norden
+    if (uy if abs(ux) < .2 else ux) < 0:
+        a, ux, uy = a + math.pi, -ux, -uy
+    ring = fr.ring(hall["pts"])
+    along, across = [x * ux + y * uy for x, y in ring], [y * ux - x * uy for x, y in ring]
+    lo, hi, mid = min(along), max(along), (min(across) + max(across)) / 2
+    length, width = hi - lo, max(across) - min(across)
+    rot = round((-math.degrees(a) + 90) % 180 - 90, 1) or 0
+
+    def box(u: float, l: float, w: float) -> dict:
+        return {"shape": "box", "l": round(l, 2), "w": round(w, 2), "rot": rot, "x": round(u * ux - mid * uy, 2), "y": round(u * uy + mid * ux, 2)}
+
+    wall, rise = min(14.0, max(5.0, width * .55)), min(9.0, max(2.0, width * .45))
+    stone, tiles = ("putz", "#d5cfc0"), ("dachziegel", "#7a4a3a")
+    kit.add("Kirchenschiff", box((lo + hi) / 2, length, width), wall, wall=stone, roof=tiles, kind="gable", rise=rise, items=window_band)
+
+    towers = [s for s in near if s is not hall and (s["tags"].get("tower:type") == "bell_tower" or s["tags"].get("building") == "bell_tower"
+                                                     or s["tags"].get("building:part") == "tower" or s["tags"].get("man_made") == "tower")
+              and (point_in_ring(centroid(s["pts"]), hall["pts"]) or distance_m(centroid(s["pts"]), centroid(hall["pts"])) < length / 2 + 15)]
+    tower = max(towers, key=lambda s: _height(s["tags"], 0)[0], default=None)
+    high, known = _height(tower["tags"], 0) if tower else (0, False)
+    if not known:                                                       # die Höhe einer Kirche meint die Turmspitze
+        high, known = _height(hall["tags"], 0)
+    if not known:
+        high = max(22.0, (wall + rise) * 1.6)
+    side = min(10.0, max(3.0, width * .55))
+    at = box(lo + side / 2, side, side)
+    if tower and tower["closed"]:
+        side = min(14.0, max(3.0, oriented_dims(tower["pts"][:-1])[1]))
+        x, y = fr.ring([centroid(tower["pts"])])[0]
+        at = {**at, "l": round(side, 2), "w": round(side, 2), "x": round(x, 2), "y": round(y, 2)}
+    kit.add("Turm", dict(at), high * .72, wall=stone, roof=tiles)
+    kit.add("Turmspitze", dict(at), high * .28, high * .72, wall=tiles, roof=tiles, top=.05)
+    return _recipe(e, fr, kit, "generic"), ["Kirchenschiff nach dem Umriss von OpenStreetMap, Höhe des Schiffs geschätzt",
+                                            f"Turmhöhe {round(high)} m " + ("aus der Karte" if known else "geschätzt")]
+
+
+def heliport(e: dict, near: list[dict]) -> tuple[dict, list[str]]:
+    """Platte mit H und Windsack. Nur ein Bauwerk: X-Plane bekommt damit keinen Startplatz."""
+    fr, kit = Frame(e["lon"], e["lat"]), Kit()
+    pads = [s for s in near if s["tags"].get("aeroway") in ("helipad", "heliport")]
+    own = _closest(e, pads, 80)
+    if own is None:
+        raise ValueError(f"„{e['name']}“: OpenStreetMap kennt hier keinen Landeplatz.")
+    if own["tags"]["aeroway"] == "heliport" and own["closed"]:          # ein eingezeichneter Landepunkt darin zählt
+        own = next((s for s in pads if s["tags"]["aeroway"] == "helipad" and point_in_ring(centroid(s["pts"]), own["pts"])), own)
+    size = min(40.0, max(12.0, math.sqrt(_area(own["pts"])))) if own["closed"] else 22.0
+    cx, cy = fr.ring([centroid(own["pts"])])[0]
+
+    def put(name: str, u: float, v: float, l: float, w: float, h: float, z: float, colour: str, **more) -> None:
+        kit.add(name, {"shape": "box", "l": round(l, 2), "w": round(w, 2), "x": round(cx + u, 2), "y": round(cy + v, 2)}, h, z,
+                wall=("farbe", colour), roof=("farbe", colour), **more)
+
+    put("Heliportplatte", 0, 0, size, size, .3, 0, "#6f7275")
+    for u in (-size * .16, size * .16):
+        put("H-Balken", u, 0, size * .09, size * .5, .05, .3, "#f2f2f0")
+    put("H-Balken", 0, 0, size * .23, size * .09, .05, .3, "#f2f2f0")
+    edge = size / 2 + 2
+    put("Windsackmast", edge, edge, .25, .25, 6, 0, "#b8bdc0")
+    put("Windsack", edge + 1.3, edge, 2.4, .7, .7, 5.2, "#e8792b", top=.6)
+    notes = ["Platte mit H und Windsack" + ("" if own["closed"] else ", Größe geschätzt"), "Nur ein Bauwerk, kein Startplatz für Hubschrauber"]
+    if own["tags"].get("location") == "roof" or own["tags"].get("level") not in (None, "0"):
+        notes.append("Liegt laut Karte auf einem Gebäude, steht hier am Boden")
+    return _recipe(e, fr, kit, "generic"), notes
+
+
+def attraction(e: dict, near: list[dict]) -> tuple[dict, list[str]]:
+    """Burgen, Schlösser, Denkmäler: die Gebäudeumrisse selbst oder innerhalb ihres Geländes, hochgezogen."""
+    fr, kit = Frame(e["lon"], e["lat"]), Kit()
+    built = [s for s in near if s["closed"] and (s["tags"].get("building", "no") != "no" or s["tags"].get("building:part", "no") != "no")]
+    area = next((s for s in near if s["osm"] == e.get("osm") and s["closed"]), None)
+    chosen = [s for s in built if area and (s is area or point_in_ring(centroid(s["pts"]), area["pts"]))]
+    if not chosen:
+        raise ValueError(f"„{e['name']}“: OpenStreetMap kennt hier keinen Gebäudeumriss.")
+    usual = 12.0 if area["tags"].get("historic") == "castle" or area["tags"].get("building") in ("castle", "palace") else 9.0
+    chosen.sort(key=lambda s: -_area(s["pts"]) * _height(s["tags"], usual)[0])
+    guess = 0
+    for s in chosen[:MAX_PARTS]:
+        h, known = _height(s["tags"], usual)
+        guess += not known
+        shape = shape_of(fr.ring(s["pts"]))
+        if not shape:
+            continue
+        rise = min(6.0, shape["w"] * .4, h * .3) if shape["shape"] == "box" and area["tags"].get("historic") != "monument" else 0
+        kit.add(s["tags"].get("name") or "Gebäude", shape, h - rise, wall=("ziegel", "#a89a86") if usual > 9 else ("putz", "#d5cfc0"),
+                roof=("dachziegel", "#6e4438") if rise else ("pappe", "#77787a"), kind="gable" if rise else "flat", rise=rise or 1.5,
+                items=window_rows() if h - rise >= 5 else None)
+    if not kit.bodies:
+        raise ValueError(f"„{e['name']}“: OpenStreetMap kennt hier keinen Gebäudeumriss.")
+    dropped = len(chosen) - len(kit.bodies)
+    return _recipe(e, fr, kit, "generic"), [f"{len(kit.bodies)} Bauteil{'e' if len(kit.bodies) != 1 else ''} nach OpenStreetMap",
+                                            *([f"{guess} Höhen geschätzt"] if guess else []),
+                                            *([f"{dropped} weitere Bauten fehlen, die auffälligsten haben Vorrang"] if dropped else [])]
 
 
 # ------------------------------------------------------------------ Vorlage aus einer fertigen Landmarke
@@ -478,7 +609,8 @@ def _recipe(e: dict, fr: Frame, kit: Kit, category: str) -> dict:
                              "replaces": [], "landmark": e["id"]})
 
 
-MAKERS = {"lock": lock, "stadium": stadium, "industry": works, "power": works, "harbour": lambda e, near: works(e, near, True)}
+MAKERS = {"lock": lock, "stadium": stadium, "industry": works, "power": works, "harbour": lambda e, near: works(e, near, True),
+          "church": church, "heliport": heliport, "attraction": attraction}
 
 
 def design(e: dict, cache: Path) -> tuple[dict, list[str]]:
@@ -515,7 +647,7 @@ def palette(paths: Iterable[Path]) -> dict[str, str] | None:
     return out or None
 
 
-PLAIN = ("Wasser", "Spielfeld", "Kran", "Tor ", "Glas", "Tank", "Mast", "Kammer", "Rang")
+PLAIN = ("Wasser", "Spielfeld", "Kran", "Tor ", "Glas", "Tank", "Mast", "Kammer", "Rang", "H-Balken", "Heliportplatte", "Windsack")
 
 
 def recolor(recipe: dict, tones: dict[str, str]) -> int:

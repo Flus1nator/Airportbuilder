@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .server import AppState
 
 _lock = threading.Lock()                        # nur ein Bau gleichzeitig
-KEYS = ("id", "name", "group", "cat", "size", "reach", "chambers", "item", "draft", "photos", "made_note", "kind", "lat", "lon", "height", "default_height", "estimated", "source", "note", "custom", "status", "info")
+KEYS = ("id", "name", "group", "cat", "size", "reach", "chambers", "contains", "item", "draft", "photos", "made_note", "kind", "lat", "lon", "height", "default_height", "estimated", "source", "note", "custom", "status", "info")
 
 
 def _public(e: dict) -> dict:
@@ -55,7 +55,12 @@ def _find(st: AppState, ident: str) -> dict:
 
 
 def api_list(st: AppState, body: dict) -> dict:
-    return {"items": [_public(e) for e in st.scan.values()], "built": _built(st), "made": _made(st)}
+    cats = [{"id": k, "title": v, "color": landmark_scan.CAT_COLORS[k]} for k, v in landmark_scan.CATS.items()]
+    try:
+        built = _built(st)
+    except ValueError:                          # noch kein X-Plane-Ordner: die Kategorien braucht die Seite trotzdem
+        built = []
+    return {"items": [_public(e) for e in st.scan.values()], "built": built, "made": _made(st), "cats": cats}
 
 
 def api_scan(st: AppState, body: dict) -> dict:
@@ -231,7 +236,7 @@ def _words(name: str) -> list[str]:
 def _photos(st: AppState, e: dict) -> tuple[list[dict], str]:
     """Freie Fotos zu einer Landmarke. match: Der Name steht im Titel, das Foto zeigt also vermutlich wirklich das Bauwerk."""
     if not _words(e["name"]) or e["name"] in ("Leuchtturm", "Windmühle", "Wasserturm", "Schornstein", "Kühlturm", "Sendeturm", "Aussichtsturm", "Gebäude", "Hafen",
-                                              "Kraftwerk", "Anlage", "Schleuse"):
+                                              "Kraftwerk", "Anlage", "Schleuse", "Heliport"):
         return [], ""
     if not (st.settings.get("photo_sources") or {}).get("commons", True):
         return [], ""

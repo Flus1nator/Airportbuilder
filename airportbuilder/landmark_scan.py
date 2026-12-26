@@ -19,11 +19,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
-from . import landmarks
-from .geo import distance_m
+from . import landmark_sites, landmarks
+from .geo import distance_m, point_in_ring
 from .landmarks import Box, Entry
 from .net import reason, urlopen
-from .osm import USER_AGENT
+from .osm import USER_AGENT, join_rings
 
 Log = Callable[[str], None]
 MIRRORS = ("https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
@@ -37,9 +37,16 @@ KINDS = {"lighthouse": "Leuchttürme", "windmill": "Windmühlen", "water_tower":
          "cooling": "Kühltürme", "communication": "Sendetürme", "observation": "Aussichtstürme",
          "building": "Kirchen, Schlösser und Hochhäuser"}
 # Wörter in Modellnamen anderer Pakete, die dieselbe Art von Bauwerk zeigen
-CATS = {"sights": "Wahrzeichen", "lock": "Schleusen", "stadium": "Stadien", "industry": "Industrie und Kraftwerke", "harbour": "Häfen"}
-SITE_CAT = {"lock": "lock", "stadium": "stadium", "industry": "industry", "power": "industry", "harbour": "harbour"}
-SAME = {"lock": r"schleuse|sluice|ecluse|canal_?lock|ship_?lock", "stadium": r"stadi|arena|soccer", "industry": r"(?!)", "power": r"(?!)", "harbour": r"(?!)",
+CATS = {"lock": "Schleusen", "sights": "Wahrzeichen", "stadium": "Stadien", "industry": "Industrie und Kraftwerke", "harbour": "Häfen",
+        "attraction": "Sehenswürdigkeiten", "church": "Kirchen", "heliport": "Heliports"}        # Reihenfolge wie in der Oberfläche
+CAT_COLORS = {"lock": "#4fd0ff", "sights": "#ffd45e", "stadium": "#ff8fb0", "industry": "#ff9d5c", "harbour": "#9fe07a",
+              "attraction": "#c79bff", "church": "#e3c3a0", "heliport": "#4fe0bd"}
+SITE_CAT = {"lock": "lock", "stadium": "stadium", "industry": "industry", "power": "industry", "harbour": "harbour",
+            "church": "church", "heliport": "heliport", "attraction": "attraction"}
+GROUNDS = ("industry", "power", "harbour")      # Gelände: Was in ihrem Umriss liegt, geht in ihnen auf
+TAKEN = ("chimney", "cooling", "water_tower", "communication", "building", *GROUNDS)     # nur was die Vorlage der Anlage auch baut
+SAME = {"church": r"church|cathedral|chapel|kirche|kapelle|_dom_", "heliport": r"heli", "attraction": r"castle|schloss|(?<![a-z])burg|monument|denkmal",
+        "lock": r"schleuse|sluice|ecluse|canal_?lock|ship_?lock", "stadium": r"stadi|arena|soccer", "industry": r"(?!)", "power": r"(?!)", "harbour": r"(?!)",
         "lighthouse": r"light_?house|leuchtturm|\bfar[oe]?_|phare", "windmill": r"wind_?mill|muehle|molino", "water_tower": r"water_?tower|wasserturm",
         "chimney": r"chimney|smoke_?stack|schornstein|kamin", "cooling": r"cooling", "communication": r"tv_?tower|radio_?tower|antenna|sendeturm|"
         r"fernsehturm|\bmast|telecom|comm_?tower", "observation": r"tower|turm|torre",
@@ -164,7 +171,7 @@ def _query(areas: list[str], km: float) -> str:
 def _site_query(areas: list[str], cats: set[str], km: float) -> str:
     """Größere Anlagen. In großen Ausschnitten zählen nur bekannte (mit Wikidata-Eintrag)."""
     known = "[wikidata]" if km > 40 else ""
-    parts = []
+    parts, points = [], []
     for where in areas:
         if "lock" in cats:
             parts.append(f'way[lock=yes]{"[maxlength]" if km > 120 else ""}{where};')
@@ -175,16 +182,33 @@ def _site_query(areas: list[str], cats: set[str], km: float) -> str:
         if "harbour" in cats:
             few = "[wikidata]" if km > 120 else ""
             parts += [f"wr[landuse=harbour]{few}{where};", f"wr[industrial=port]{few}{where};", f'wr[landuse=industrial][name~"hafen|harbou?r|port",i]{few}{where};']
-    return f"[out:json][timeout:60];({''.join(parts)});out tags bb 3000;"
+        if "church" in cats:
+            parts += [f'wr[building~"^(church|cathedral|chapel)$"][name]{known}{where};', f"wr[amenity=place_of_worship][religion=christian][building][name]{known}{where};"]
+        if "attraction" in cats:
+            parts += [f'wr[historic~"^(castle|monument)$"][name]{known}{where};', f'wr[building~"^(castle|palace)$"][name]{known}{where};',
+                      f"wr[tourism=attraction][building][name]{known}{where};"]
+        if "heliport" in cats:
+            parts.append(f'wr[aeroway~"^(helipad|heliport)$"]{where};')
+            points.append(f'node[aeroway~"^(helipad|heliport)$"]{where};')
+    nodes = f"({''.join(points)});out body 500;" if points else ""      # Punkte haben bei „out tags“ keine Lage
+    return f"[out:json][timeout:60];({''.join(parts)});out tags bb 3000;{nodes}"
 
 
 def _site_kind(t: dict) -> str | None:
     if t.get("lock") == "yes":
         return "lock"
+    if t.get("aeroway") in ("helipad", "heliport"):
+        return "heliport"
     if t.get("leisure") == "stadium" or t.get("building") == "stadium":
         return "stadium"
     if t.get("power") == "plant":
         return None if re.search("solar|wind", t.get("plant:source", "")) else "power"
+    if t.get("building") in landmark_sites.NAVES or t.get("amenity") == "place_of_worship" and t.get("religion") == "christian" and "building" in t:
+        return "church"
+    if not t.get("landuse") and t.get("man_made") != "works" and (t.get("historic") in ("castle", "monument")
+                                                                  or t.get("building") in ("castle", "palace")
+                                                                  or t.get("tourism") == "attraction" and "building" in t):
+        return "attraction"
     if t.get("landuse") == "harbour" or t.get("industrial") == "port" or re.search(r"hafen\b|harbou?r\b|\bport\b", t.get("name", ""), re.I):
         return "harbour"
     return "industry" if t.get("landuse") == "industrial" or t.get("man_made") == "works" else None
@@ -215,11 +239,11 @@ def _sites(data: list[dict], cats: set[str]) -> list[Entry]:
             locks.append({"id": x["id"], "name": _chamber_name(t), "lat": lat, "lon": lon, "len": max(landmarks._metres(t.get("maxlength")) or 0, 2 * reach),
                           "canal": name, "wide": landmarks._metres(t.get("maxwidth")) or 0})
             continue
-        if kind != "stadium" and reach < 90 or kind == "stadium" and not (name and reach > 55):
+        if kind in GROUNDS and reach < 90 or kind == "stadium" and not (name and reach > 55) or kind in ("church", "attraction") and not name:
             continue
-        area = {"power": 150, "harbour": 60, "industry": 0, "stadium": 0}[kind]
-        out.append({"id": f"osm_{x['type']}_{x['id']}", "name": name or {"harbour": "Hafen", "power": "Kraftwerk"}.get(kind, "Anlage"), "kind": kind, "lat": round(lat, 7),
-                    "lon": round(lon, 7), "reach": round(reach), "osm": f"{x['type']}/{x['id']}",
+        area = {"power": 150, "harbour": 60}.get(kind, 0)
+        out.append({"id": f"osm_{x['type']}_{x['id']}", "name": name or {"harbour": "Hafen", "power": "Kraftwerk", "heliport": "Heliport"}.get(kind, "Anlage"),
+                    "kind": kind, "lat": round(lat, 7), "lon": round(lon, 7), "reach": round(reach), "osm": f"{x['type']}/{x['id']}", "box": (s, w, n, e),
                     "score": area + min(reach, 1500) / 5 + (200 if "wikidata" in t else 0) + (landmarks._metres(t.get("capacity")) or 0) / 200})
     while locks:
         near, group = [locks.pop(0)], []
@@ -246,6 +270,60 @@ def _sites(data: list[dict], cats: set[str]) -> list[Entry]:
     for e in best.values():
         e.update(group=CATS[SITE_CAT[e["kind"]]], cat=SITE_CAT[e["kind"]], model="site", source="OpenStreetMap", height=0, estimated=False)
     return sorted(best.values(), key=lambda e: -e["score"])
+
+
+def fold(items: list[Entry]) -> list[Entry]:
+    """Funde im Umriss einer Anlage gehen in ihr auf: Ein Industriegelände ist eine einzige Landmarke.
+
+    outline: Ringe aus (Länge, Breite). Die Anlage nennt die Namen in contains und die OSM-Kennungen in holds. Aufgenommen wird
+    nur, was auch ihre Vorlage erfasst (Art und Abstand), damit nichts verloren geht."""
+    grounds = sorted((e for e in items if e.get("kind") in GROUNDS and e.get("outline")), key=lambda e: -(e.get("reach") or 0))
+    gone: set[str] = set()
+    inside: dict[str, list[Entry]] = {}
+    for g in grounds:
+        if g["id"] in gone:
+            continue
+        limit = min(landmark_sites.RADIUS[g["kind"]], max(200.0, float(g.get("reach") or 0) + 60))
+        for e in items:
+            if e is g or e["id"] in gone or e.get("kind") not in TAKEN:
+                continue
+            at = (e["lon"], e["lat"])
+            if distance_m(at, (g["lon"], g["lat"])) <= limit and any(point_in_ring(at, r) for r in g["outline"]):
+                gone.add(e["id"])
+                inside.setdefault(g["id"], []).append(e)
+    out = []
+    for e in items:
+        if e["id"] in gone:
+            continue
+        if e["id"] in inside:
+            e = {**e, "contains": [x["name"] for x in inside[e["id"]]], "holds": [x["osm"] for x in inside[e["id"]] if x.get("osm")]}
+        out.append(e)
+    return out
+
+
+def _outlines(items: list[Entry], cache: Path, log: Log) -> str:
+    """Umrisse der Gelände nachladen, in deren Rechteck andere Funde liegen. Ergebnis: Hinweis, falls das nicht ging."""
+    need = {e["osm"]: e for e in items if e.get("kind") in GROUNDS and e.get("box")
+            and any(x is not e and x.get("kind") in TAKEN and e["box"][0] <= x["lat"] <= e["box"][2] and e["box"][1] <= x["lon"] <= e["box"][3] for x in items)}
+    if not need:
+        return ""
+    ids = {t: ",".join(sorted(o.split("/")[1] for o in need if o.startswith(t + "/"))) for t in ("way", "relation")}
+    query = f"[out:json][timeout:30];({''.join(f'{t}(id:{i});' for t, i in ids.items() if i)});out geom;"
+    try:
+        data = _cached(cache, query, log, 25).get("elements", [])
+    except ValueError:
+        return "Die Umrisse der Gelände fehlen gerade, einzelne Bauten darauf stehen deshalb getrennt in der Liste."
+    line = lambda g: [(p["lon"], p["lat"]) for p in g or [] if p]
+    for x in data:
+        e = need.get(f"{x.get('type')}/{x.get('id')}")
+        if e is None:
+            continue
+        if x["type"] == "way":
+            rings = [line(x.get("geometry"))]
+        else:
+            rings = join_rings([line(m.get("geometry")) for m in x.get("members", []) if m.get("type") == "way" and (m.get("role") or "outer") == "outer"])
+        e["outline"] = [r for r in rings if len(r) > 3 and r[0] == r[-1]]
+    return ""
 
 
 def _kind(t: dict) -> str | None:
@@ -482,14 +560,20 @@ def scan(root: Path, cache: Path, box: Box | None, route: list[tuple[float, floa
     except ValueError:
         picked = [e for e in picked[:LIMIT] if e["kind"] != "building"]
         note = note or "Kirchen und Hochhäuser fehlen, weil OpenStreetMap gerade nur einen Teil beantwortet hat."
+    # Eine Kirche oder ein Schloss mit 3D-Teilen steht schon unter den Wahrzeichen: Die genauere Form gewinnt
+    known = own + picked
+    sites = [s for s in sites if s["cat"] not in ("church", "attraction")
+             or not any(o.get("osm") == s["osm"] or distance_m((o["lon"], o["lat"]), (s["lon"], s["lat"])) < 40 for o in known)]
     many = 0
     for c in cats - {"sights"}:                 # jede Kategorie bekommt ihren Platz
         its = [e for e in sites if e["cat"] == c]
         picked += its[:SITE_LIMIT]
         many += max(0, len(its) - SITE_LIMIT)
     more += many
-    note = " ".join(x for x in (note, extra_note) if x)
-    items = [{**e, "cat": e.get("cat") or "sights"} for e in own + picked]
+    all_found = own + picked
+    outline_note = _outlines(all_found, cache, log)
+    note = " ".join(x for x in (note, extra_note, outline_note) if x)
+    items = [{**{k: v for k, v in e.items() if k not in ("box", "outline")}, "cat": e.get("cat") or "sights"} for e in fold(all_found)]
     log(f"{len(items)} Landmarken gefunden, vorhandene Szenerie wird geprüft …")
     status = landmarks.check(root, items, cache, log)
     have = landmarks.installed(root)
@@ -502,7 +586,7 @@ def judge(e: Entry, s: dict, have: dict[str, str]) -> dict:
     """Was die Prüfung ergeben hat: importiert | vorhanden | einfach | fehlt, dazu ein Satz für die Liste."""
     if e["id"] in have:
         return {"status": "importiert", "info": f"Schon in X-Plane importiert (Paket „{have[e['id']]}“)."}
-    words = SAME.get(e["kind"], "|".join(SAME.values()))
+    words = SAME.get(e["kind"]) or "|".join(v for k, v in SAME.items() if k not in ("church", "heliport", "attraction"))     # Katalog
     for o in s["objects"]:
         if o["dist"] <= 45 and (re.search(words, o["path"], re.I) or "landmark" in (o["pack"] + o["path"]).lower()):
             return {"status": "vorhanden", "info": f"„{o['pack']}“ zeigt hier schon {Path(o['path']).stem}."}

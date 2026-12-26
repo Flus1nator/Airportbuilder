@@ -29,7 +29,7 @@ def _check(ui, name):
 def test_category_buttons_decide_what_is_searched(app, ui):
     ui.fake_sites()
     ui.area("landmarks")
-    for cat in ("lock", "sights", "stadium", "industry", "harbour"):
+    for cat in ("lock", "sights", "stadium", "industry", "harbour", "attraction", "church", "heliport"):
         ui.click(f'#lm-cats [data-cat="{cat}"]')
     assert ui.page.locator("#lm-scan").is_disabled()                    # ohne Kategorie keine Suche
     ui.scan_frame("sights")
