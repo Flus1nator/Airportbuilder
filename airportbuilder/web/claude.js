@@ -225,17 +225,15 @@
     window.dispatchEvent(new Event("resize"));          // die 3D-Ansicht passt ihre Breite an
   }
 
-  // Die Einstellungen liegen unter dem Baukasten: ihn solange ausblenden, mit Knopf zurück.
+  // Die Einstellungen sind ein anderer Reiter: Der Baukasten wird geparkt, ein Knopf führt zurück.
   function toSettings() {
-    const opts = C.opts, editor = document.querySelector("#pb-root:not(.hidden)");
+    const opts = C.opts, editor = document.querySelector("#pb-root:not(.hidden)"), from = NAV.area;
     hide();
     if (editor) {
-      editor.classList.add("hidden");
       document.querySelector(".cl-return")?.remove();
       const ret = button("← Zurück zum Baukasten", "btn primary cl-return", () => {
         ret.remove();
-        editor.classList.remove("hidden");
-        window.dispatchEvent(new Event("resize"));
+        goArea(from);
         open(opts);
       }, "cl-return");
       document.body.append(ret);
@@ -374,6 +372,19 @@
     show(false);
   }
 
+  // Der Baukasten wird mit seinem Reiter geparkt: Panel ausblenden, das Gespräch bleibt
+  function park() {
+    if (!C.root || C.root.classList.contains("hidden")) return false;
+    clearTimeout(C.poll);
+    C.root.classList.add("hidden");
+    document.body.classList.remove("cl-open");
+    return true;
+  }
+  function unpark() {
+    show(true);
+    if (C.way === "desktop") watch();
+  }
+
   // Der Baukasten schließt: Claude Desktop hat dann kein Gebäude mehr
   function close() {
     hide();
@@ -457,7 +468,7 @@
     settings();
   }
 
-  window.AB_claude = { open, close, settings, sent: () => C.sent, reported: () => C.seen };
+  window.AB_claude = { open, close, park, unpark, settings, sent: () => C.sent, reported: () => C.seen };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
   else wire();
 })();

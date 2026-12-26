@@ -220,3 +220,27 @@ function tileLandmarks(change, ids) {
   const pick = (i, f) => f(...boxes.map((b) => b[i]));
   return lmScan({ bbox: [pick(0, Math.min), pick(1, Math.min), pick(2, Math.max), pick(3, Math.max)] }, "In den neuen Ortho-Kacheln", change);
 }
+
+// ------------------------------------------------------------------ Zwischenstand des Reiters „Orthos“
+// #ot-source: Bildquelle in Schritt 2, falls vorhanden
+const otKey = () => (OT.sel.size ? JSON.stringify([[...OT.sel].sort(), $("#ot-zl").value, $("#ot-area").value, $("#ot-source")?.value || ""]) : "");
+registerArea("orthos", {
+  ready: () => OT.sel.size > 0,
+  key: otKey,
+  phase: () => (!OT.sel.size ? "leer" : OT.made?.key === otKey() ? changePhase(OT.made.id) : "offen"),
+  dump: () => ({ tiles: [...OT.sel], zl: $("#ot-zl").value, area: $("#ot-area").value, source: $("#ot-source")?.value || "",
+    lm: $("#ot-with-lm").checked, change: OT.made?.key === otKey() ? OT.made.id : "", step: NAV.step.orthos }),
+  load(d) {
+    OT.sel = new Set(d?.tiles); OT.info.clear(); OT.look.clear(); OT.made = null; OT.hint = "";
+    if (tilePlan()) clearPlan();
+    Object.assign(RT, { jobTiles: null, built: "", msg: "", wantLandmarks: false, autoImport: false });
+    Object.assign(RG, { data: null, built: false }); RG.marks.clear(); RG.pins.clear(); RG.layer.clearLayers();
+    rgDraw(); $("#rg-notes").innerHTML = ""; $("#rg-sum").innerHTML = "";
+    for (const id of ["#ot-zl", "#ot-area"]) $(id).value = ($(id).querySelector("option[selected]") || $(id).options[0]).value;
+    if (d) { $("#ot-zl").value = d.zl; $("#ot-area").value = d.area; if ($("#ot-source") && d.source) $("#ot-source").value = d.source; }
+    $("#ot-with-lm").checked = d ? d.lm : $("#ot-with-lm").defaultChecked;
+    resetSteps("orthos"); NAV.step.orthos = d?.step || "tiles";
+    drawScope(); if (OT.loaded) tileSummary(); drawTiles(); navDraw();
+    if (d?.change) OT.made = { id: d.change, key: otKey() };
+  },
+});

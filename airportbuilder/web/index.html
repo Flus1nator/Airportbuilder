@@ -20,9 +20,10 @@
     <button type="button" data-area="orthos">Orthos</button>
     <button type="button" data-area="landmarks">Landmarken</button>
     <button type="button" data-area="route">Route</button>
+    <button type="button" data-area="tools">Tools</button>
   </nav>
   <div class="top-actions">
-    <button type="button" id="btn-restart" class="btn" title="Airportbuilder beenden und neu starten">Neu starten</button>
+    <button type="button" id="btn-finish" class="btn" title="Alle Reiter auf Anfang setzen. Gespeicherte Stände und X-Plane bleiben, wie sie sind.">Bearbeitung beenden</button>
     <button type="button" data-area="changes" class="btn">Änderungen <span id="ch-badge" class="badge hidden" title="Erzeugt, aber noch nicht importiert"></span></button>
     <button type="button" data-area="settings" class="btn">Einstellungen</button>
     <button id="btn-quit" class="btn hidden" title="Airportbuilder beenden">Beenden</button>
@@ -49,7 +50,10 @@
 
   <aside class="sidebar">
     <section class="area" id="area-airport">
-      <header class="area-head"><h2>Flughafen bearbeiten</h2><div class="muted small" id="sub-airport">Noch kein Flughafen geöffnet</div></header>
+      <header class="area-head"><div class="work-banner hidden" data-banner="airport" role="status"></div>
+        <div class="area-title"><h2>Flughafen bearbeiten</h2><button type="button" id="btn-save" class="btn" data-save="airport" disabled>Speichern</button></div><div class="muted small" id="sub-airport">Noch kein Flughafen geöffnet</div>
+        <button type="button" id="btn-close-airport" class="btn tiny hidden">Flughafen schließen</button>
+        <button type="button" class="btn wide hidden" data-restore="airport">Letzten Stand öffnen</button></header>
       <div class="steps">
         <section class="step" id="step-airport">
           <div class="step-row"><button type="button" class="step-no" data-done="airport" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="airport" aria-expanded="false" aria-controls="body-airport"><span class="step-title">Flughafen wählen</span><span class="step-sub muted small">Noch keiner geöffnet</span></button></h3></div>
@@ -281,7 +285,7 @@
         </section>
       </div>
       <div class="foot">
-        <div class="row foot-note"><span id="ap-note" class="small grow" role="status"></span><span id="dirty" class="muted small"></span><button id="btn-save" class="btn tiny hidden">Speichern</button></div>
+        <div class="row foot-note"><span id="ap-note" class="small grow" role="status"></span><span id="dirty" class="muted small"></span></div>
         <div class="action-row">
           <button id="btn-3d" class="btn" title="So sieht X-Plane das Projekt: Facades, Objekte und importierte Modelle in 3D">3D-Vorschau</button>
           <button id="btn-build" class="btn accent" title="Erzeugt die Szenerie. In X-Plane kommt sie erst mit dem Import.">Erzeugen</button>
@@ -290,7 +294,9 @@
       </div>
     </section>
     <section class="area" id="area-orthos">
-      <header class="area-head"><h2>Orthos</h2><div class="muted small" id="sub-orthos">Kacheln und Detailstufe</div></header>
+      <header class="area-head"><div class="work-banner hidden" data-banner="orthos" role="status"></div>
+        <div class="area-title"><h2>Orthos</h2><button type="button" class="btn" data-save="orthos" disabled>Speichern</button></div><div class="muted small" id="sub-orthos">Kacheln und Detailstufe</div>
+        <button type="button" class="btn wide hidden" data-restore="orthos">Letzten Stand öffnen</button></header>
       <div class="steps">
         <section class="step" id="step-tiles">
           <div class="step-row"><button type="button" class="step-no" data-done="tiles" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="tiles" aria-expanded="false" aria-controls="body-tiles"><span class="step-title">Kacheln wählen</span><span class="step-sub muted small">Auf der Karte anklicken</span></button></h3></div>
@@ -358,7 +364,9 @@
       </div>
     </section>
     <section class="area" id="area-landmarks">
-      <header class="area-head"><h2>Landmarken</h2><div class="muted small">Ohne Flughafen, für den Rahmen auf der Karte</div></header>
+      <header class="area-head"><div class="work-banner hidden" data-banner="landmarks" role="status"></div>
+        <div class="area-title"><h2>Landmarken</h2><button type="button" class="btn" data-save="landmarks" disabled>Speichern</button></div><div class="muted small">Ohne Flughafen, für den Rahmen auf der Karte</div>
+        <button type="button" class="btn wide hidden" data-restore="landmarks">Letzten Stand öffnen</button></header>
       <div class="steps" id="tab-landmarks">
         <div class="acts lm-top"><button type="button" id="lm-import-scn" class="btn" aria-expanded="false" aria-controls="li-card">Szenerie importieren …</button></div>
         <div id="li-card" class="card hidden">
@@ -449,7 +457,9 @@
       <div class="foot"><div id="lm-note" class="small" role="status"></div></div>
     </section>
     <section class="area" id="area-route">
-      <header class="area-head"><h2>Anpassung entlang der Route</h2><div class="muted small" id="sub-route">Noch keine Route</div></header>
+      <header class="area-head"><div class="work-banner hidden" data-banner="route" role="status"></div>
+        <div class="area-title"><h2>Anpassung entlang der Route</h2><button type="button" class="btn" data-save="route" disabled>Speichern</button></div><div class="muted small" id="sub-route">Noch keine Route</div>
+        <button type="button" class="btn wide hidden" data-restore="route">Letzten Stand öffnen</button></header>
       <div class="steps">
         <section class="step" id="step-route-plan">
           <div class="step-row"><button type="button" class="step-no" data-done="route-plan" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="route-plan" aria-expanded="false" aria-controls="body-route-plan"><span class="step-title">Route planen</span><span class="step-sub muted small">Start und Ziel, Karte, Datei oder SimBrief</span></button></h3></div>
@@ -551,6 +561,12 @@
           <button id="rt-both" class="btn accent">Erzeugen + importieren</button>
         </div>
       </div>
+    </section>
+    <section class="area" id="area-tools">
+      <header class="area-head"><div class="work-banner hidden" data-banner="tools" role="status"></div>
+        <div class="area-title"><h2>Tools</h2><button type="button" class="btn" data-save="tools" disabled>Speichern</button></div><div class="muted small">Vorhandene Szeneriepakete bearbeiten</div>
+        <button type="button" class="btn wide hidden" data-restore="tools">Letzten Stand öffnen</button></header>
+      <div class="steps" id="tab-tools"></div>
     </section>
     <section class="area" id="area-changes">
       <header class="area-head"><h2>Änderungen</h2><div class="muted small">Importieren, rückgängig machen, ins Backup verschieben</div></header>
@@ -912,6 +928,8 @@
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/geoman/leaflet-geoman.min.js"></script>
 <script src="/static/nav.js"></script>
+<script src="/static/overlay.js"></script>
+<script src="/static/workstate.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/legend.js"></script>
 <script src="/static/airports.js"></script>

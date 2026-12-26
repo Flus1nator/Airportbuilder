@@ -33,7 +33,7 @@ function init() {
   $("#rt-close").addEventListener("click", close);
   $("#rt-play").addEventListener("click", () => { F.play = !F.play; F.last = 0; label(); if (F.play) look(); });
   $("#rt-pos").addEventListener("input", () => { F.play = false; label(); F.dist = Number($("#rt-pos").value) / 1000 * total(); look(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && F.open) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && F.open && !$("#rt-root").classList.contains("hidden")) close(); });
 }
 const label = () => { $("#rt-play").textContent = F.play ? "Anhalten" : "Abfliegen"; };
 const total = () => F.plan.profile[F.plan.profile.length - 1][0];
@@ -194,6 +194,8 @@ async function open(plan) {
   if (F.plan !== plan) { for (const m of F.meshes.values()) drop(m); F.meshes.clear(); F.origin = null; F.dist = 0; }
   F.plan = plan; F.open = true; F.play = false; label();
   $("#rt-root").classList.remove("hidden");
+  gpuWake(F.renderer, wake);
+  registerOverlay("route", { root: $("#rt-root"), suspend: park, resume: () => gpuWake(F.renderer, wake), drop: close });
   $("#rt-credit").textContent = "Luftbilder: " + [...new Set(plan.tiles.map((t) => t.credit).filter(Boolean))].join(", ");
   $("#rt-pos").disabled = $("#rt-play").disabled = plan.profile.length < 2;
   resize();
@@ -201,10 +203,23 @@ async function open(plan) {
   F.marks.clear();
   await landmarks();
   load(along(F.dist));
+  wake();
+}
+// Zeichnen nur, solange die Ansicht offen und zu sehen ist
+function wake() {
+  if (!F.open || $("#rt-root").classList.contains("hidden")) return;
+  resize(); F.drawn = null;
   cancelAnimationFrame(F.raf);
-  if (F.open) F.raf = requestAnimationFrame(loop);
+  F.raf = requestAnimationFrame(loop);
+}
+// Beim Reiterwechsel geparkt (overlay.js): Flug anhalten, nicht zeichnen, keinen Grafikspeicher halten
+function park() {
+  F.play = false; label();
+  cancelAnimationFrame(F.raf);
+  gpuPark(F.renderer);
 }
 function close() {
+  dropOverlay($("#rt-root"));
   F.open = false; F.play = false; F.no++;
   cancelAnimationFrame(F.raf);
   $("#rt-root").classList.add("hidden");

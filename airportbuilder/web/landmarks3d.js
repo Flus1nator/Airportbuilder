@@ -55,7 +55,16 @@ function loop() {
   followShadow(W.sun, W.camera, W.controls, 40);
   showFrame(W, moved);
 }
-function close() { $("#lm-viewer").classList.add("hidden"); cancelAnimationFrame(W.raf); W.raf = 0; W.no++; }
+function close() { dropOverlay($("#lm-viewer")); $("#lm-viewer").classList.add("hidden"); cancelAnimationFrame(W.raf); W.raf = 0; W.no++; }
+// Beim Reiterwechsel geparkt (overlay.js): nicht zeichnen und keinen Grafikspeicher halten
+function park() { cancelAnimationFrame(W.raf); W.raf = 0; gpuPark(W.renderer); }
+function wake() {
+  gpuWake(W.renderer, () => {
+    if ($("#lm-viewer").classList.contains("hidden")) return;
+    resize(); W.drawn = null;
+    if (!W.raf) loop();
+  });
+}
 function step(d) {
   const ids = [...document.querySelectorAll("#lm-made li[data-id]")].map((x) => x.dataset.id).filter((x, i, a) => a.indexOf(x) === i);
   if (ids.length) window.lmView(ids[(ids.indexOf(W.id) + d + ids.length) % ids.length]);
@@ -89,8 +98,8 @@ async function open(id) {
   $("#lm-viewer").style.top = document.querySelector(".topbar").offsetHeight + "px";
   $("#lm-viewer").style.bottom = document.querySelector(".logbar").offsetHeight + "px";
   $("#lm-viewer").classList.remove("hidden");
-  resize();
-  if (!W.raf) loop();
+  resize(); wake();
+  registerOverlay("landmarks", { root: $("#lm-viewer"), suspend: park, resume: wake, drop: close });
   // Schlägt das Laden fehl, darf nicht die vorige Landmarke unter den Knöpfen stehen bleiben
   clear();
   const foreign = !group && lmItem(id)?.foreign;
@@ -148,5 +157,4 @@ async function open(id) {
   if (no === W.no) status("");
 }
 window.AB_landmark3d = open;
-// In einem anderen Bereich würde die Vorschau dessen Inhalt verdecken
-window.addEventListener("ab-nav", () => { if (!inArea("landmarks")) close(); });
+

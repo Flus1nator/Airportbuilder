@@ -1,8 +1,6 @@
-"""Neustart mit dem echten Programm als eigenem Prozess (python -m airportbuilder), ohne Fenster."""
-import http.client
+"""Das echte Programm als eigener Prozess (python -m airportbuilder), ohne Fenster: mehrmals starten und beenden."""
 import json
 import os
-import signal
 import socket
 import subprocess
 import sys
@@ -10,7 +8,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from airportbuilder import instance, update
+from airportbuilder import instance
 
 ROOT = Path(__file__).resolve().parents[1]
 # Läuft in jedem Python-Prozess mit diesem PYTHONPATH: merkt Prozessnummer und geöffnete Browser-Adressen
@@ -45,7 +43,7 @@ def free_port():
     raise AssertionError("kein freier Port")
 
 
-def test_program_restarts_three_times_on_the_same_address(tmp_path):
+def test_program_keeps_its_address_over_three_starts(tmp_path):
     notes, extra, port = tmp_path / "notizen", tmp_path / "zusatz", free_port()
     notes.mkdir()
     extra.mkdir()
@@ -70,33 +68,20 @@ def test_program_restarts_three_times_on_the_same_address(tmp_path):
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as r:
             return json.loads(r.read())
 
-    first = subprocess.Popen([sys.executable, "-m", "airportbuilder"], cwd=ROOT, env=env)
+    boots, keys, p = [], [], None
     try:
-        boots = [until(lambda: instance.running(port), "Programm antwortet nicht")["boot"]]
-        token = until(key, "kein Schlüssel")
-        for round_ in range(3):
-            old = int(lines(notes / "pids")[-1])
-            page = http.client.HTTPConnection("127.0.0.1", port, timeout=10)     # eine offene Verbindung stört nicht
-            page.request("GET", "/api/ping")
-            page.getresponse().read()
-            assert post("/api/restart", token) == {"restart": True}
-            boots.append(until(lambda: (p := instance.running(port)) and p["boot"] not in boots and p["boot"],
-                               f"Neustart {round_ + 1} kam nicht zurück"))
-            page.close()
-            if round_ == 0:
-                assert first.wait(20) == 0
-            else:
-                assert update.wait_for_exit(old, 20), "Der alte Prozess läuft noch"
-            assert int(lines(notes / "pids")[-1]) != old and key() == token
-        assert len(set(boots)) == 4
-        assert lines(notes / "browser") == [f"http://127.0.0.1:{port}/?t={token}"]      # nur der erste Start öffnet einen Tab
-        post("/api/quit", token)
-        until(lambda: update.wait_for_exit(int(lines(notes / "pids")[-1]), 0.1), "Programm beendet sich nicht")
+        for n in range(3):
+            p = subprocess.Popen([sys.executable, "-m", "airportbuilder"], cwd=ROOT, env=env)
+            boots.append(until(lambda: (a := instance.running(port)) and a["boot"] not in boots and a["boot"], f"Start {n + 1} antwortet nicht"))
+            keys.append(until(key, "kein Schlüssel"))
+            assert post("/api/quit", keys[-1]) == {"quit": True}
+            assert p.wait(30) == 0, "Das Programm beendet sich nicht"
     finally:
-        first.poll() is None and first.kill()
-        for pid in lines(notes / "pids")[1:]:
-            if not update.wait_for_exit(int(pid), 0.1):
-                os.kill(int(pid), signal.SIGTERM)
+        if p is not None and p.poll() is None:
+            p.kill()
+            p.wait()
+    assert len(set(boots)) == 3 and len(set(keys)) == 1
+    assert lines(notes / "browser") == [f"http://127.0.0.1:{port}/?t={keys[0]}"] * 3
     with socket.socket() as s:
         instance.exclusive(s)
         s.bind(("127.0.0.1", port))

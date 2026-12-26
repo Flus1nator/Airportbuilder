@@ -85,7 +85,7 @@ async function lmScan(body, title, change = "") {
   lmTake(d, title, change);
   // entlang einer Route und für Kacheln ist alles vorgewählt, was noch fehlt; im Rahmen wählst du selbst
   if (body.route || change) d.items.forEach((x) => { if (["fehlt", "einfach"].includes(x.status)) LM.on.add(x.id); });
-  if (!at("lm-pick")) { if (!await navLeave("landmarks")) return; go("lm-pick"); }
+  if (!at("lm-pick")) go("lm-pick");
   lmDraw();
   if (!body.bbox && d.items.length) map.fitBounds(L.latLngBounds(d.items.map((x) => [x.lat, x.lon])).pad(0.1));
 }
@@ -286,6 +286,7 @@ $("#lm-commit").addEventListener("click", async () => {
   await loadLibrary(); refreshChanges(); lmDraw();
   if (lib) logLine(`${d.count} Landmarken in der Bibliothek, Kategorie Landmarken`);
   if (d.change && !await lmImport(d.change, ids)) return;
+  if (d.change) LM.done = { id: d.change, key: lmKey() };          // „Import abgeschlossen“, solange sich nichts ändert
   $("#lm-note").textContent = [lib && "In der Bibliothek gespeichert.", xp && "In X-Plane importiert, zu sehen nach dem nächsten Start von X-Plane."].filter(Boolean).join(" ");
   stepInfo("lm-import", `${d.count} Landmarken übernommen`, true);
 });
@@ -390,6 +391,37 @@ $("#lm-found-list").addEventListener("click", async (e) => {
     go("lm-pick"); lmDraw();
   } catch (x) { alert(x.message); }
 });
+// ------------------------------------------------------------------ Zwischenstand des Reiters „Landmarken“
+// Alles, was der Nutzer festgelegt hat. Ohne Untersuchung gibt es nichts zu speichern, die erzeugten liegen beim Programm.
+const lmKey = () => (LM.scanned ? JSON.stringify([LM.title, LM.items.map((x) => [x.id, x.height]), [...LM.on].sort(), [...LM.build].sort(),
+  LM.made.map((x) => [x.id, x.item]), [...LM.off].sort(), [...LM.photos], LM.groups, LM.mode]) : "");
+registerArea("landmarks", {
+  ready: () => LM.on.size > 0 || LM.build.size > 0 || (LM.scanned && LM.made.length > 0),
+  key: lmKey,
+  phase() {
+    if (!LM.scanned) return "leer";
+    if (LM.done && LM.done.key === lmKey()) return changePhase(LM.done.id);
+    return LM.made.some((m) => LM.items.some((x) => x.id === m.id)) ? "erzeugt" : "offen";
+  },
+  dump: () => ({ title: LM.title, items: LM.items, on: [...LM.on], can: [...LM.can.values()], build: [...LM.build], photos: [...LM.photos],
+    off: [...LM.off], open: [...LM.open], notes: LM.notes, scanned: LM.scanned, change: LM.change, sel: LM.sel,
+    done: LM.done?.key === lmKey() ? LM.done.id : "", mode: LM.mode, step: NAV.step.landmarks }),
+  async load(d) {
+    lmPick(false);
+    $("#lm-found").classList.add("hidden"); $("#lm-note").textContent = "";
+    if (d) await lmLoad();                     // zuerst die erzeugten vom Programm, sonst zählten sie danach als Änderung
+    Object.assign(LM, { title: d?.title || "", items: d?.items || [], on: new Set(d?.on), can: new Map((d?.can || []).map((x) => [x.id, x])),
+      build: new Set(d?.build), photos: new Map(d?.photos), off: new Set(d?.off), open: new Set(d?.open), notes: d?.notes || [],
+      scanned: !!d?.scanned, change: d?.change || "", sel: d?.sel || null, done: null,
+      mode: d?.mode || null, apart: new Set(), openGroup: null });      // Gruppen liegen wie die erzeugten Landmarken beim Programm
+    lmMove(null); liOpen(false);
+    if (d?.done) LM.done = { id: d.done, key: lmKey() };
+    resetSteps("landmarks"); NAV.step.landmarks = d?.step || "lm-area";
+    lmDraw(); navDraw();
+    if (d?.items?.length) map.fitBounds(L.latLngBounds(d.items.map((x) => [x.lat, x.lon])).pad(0.1));
+  },
+});
+
 // lmgroups.js zeichnet mit und ist erst danach geladen
 window.addEventListener("DOMContentLoaded", () => { drawCats(); lmDraw(); });
 refreshChanges();

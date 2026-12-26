@@ -1,8 +1,6 @@
 """Flughafen: öffnen, Steckbrief auf der Karte, fertige Szenerien, erzeugen, importieren, zurücknehmen und schließen."""
 import json
 
-from airportbuilder.project import load_project
-
 from ..dsf_fixture import make_pack
 from .fakenet import Answer
 
@@ -153,22 +151,3 @@ def test_the_base_pack_is_changed_and_restored(ui):
     ui.job_done()
     assert "Originalzustand" in ui.dialog()
     assert files() == original
-
-
-def test_leaving_the_area_asks_about_unsaved_changes(ui):
-    ui.open_airport("EDXX")
-    ui.buildings_view()
-    ui.building("Terminal 1")
-    ui.change("#be-name", "Neu benannt")
-    ui.click('header [data-area="orthos"]')
-    ui.page.locator("#ask[open]").wait_for()
-    ui.answer("Abbrechen")
-    ui.idle()
-    assert ui.page.evaluate("() => S.project?.icao") == "EDXX" and ui.page.locator("#area-airport").is_visible()
-    ui.click('header [data-area="orthos"]')
-    ui.answer("Speichern und schließen")
-    ui.idle()
-    assert ui.page.evaluate("() => S.project") is None and ui.page.locator("#area-orthos").is_visible()
-    assert "Neu benannt" in [b.name for b in load_project("EDXX").buildings]
-    ui.area("airport")
-    assert ui.page.locator("#b-list li").count() == 0 and ui.page.locator("#btn-build").is_disabled()

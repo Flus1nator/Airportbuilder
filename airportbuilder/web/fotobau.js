@@ -715,6 +715,8 @@ async function showShadow(id) {
   G.scene.add(group);
 }
 async function open(d, id = null, ctx = {}, fromLibrary = false) {
+  // Ein Baukasten aus einem anderen Reiter kann noch ungespeichert geparkt sein
+  if (!overlayReplace(el("root"), P.dirty, "Im Baukasten liegt noch ein Gebäude mit nicht gespeicherten Änderungen. Verwerfen?")) return false;
   if (!G.renderer) init3D();
   G.kit.cancel();
   Object.assign(P, { recipe: d.recipe, id, ctx, fromLibrary, neighbors: d.neighbors || [], scene: null, body: d.recipe.bodies[0].id, face: null,
@@ -733,8 +735,9 @@ async function open(d, id = null, ctx = {}, fromLibrary = false) {
   watchPanel(true);
   for (const m of [...G.model.children]) { G.model.remove(m); m.geometry.dispose(); m.material.dispose(); }
   if (P.recipe.photos[0]) showPhoto(P.recipe.photos[0].id);
-  renderPanels(); buttons(); resize();
-  if (!G.raf) loop();
+  renderPanels(); buttons();
+  wake();
+  registerOverlay(NAV.area, { root, suspend: park, resume, drop: close });
   G.kit.sync();
   showShadow(ctx.shadow);
   await refresh(true);
@@ -755,9 +758,33 @@ function watchPanel(on) {
   panelWatch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
   fit();
 }
-function close() {
+function wake() {
+  gpuWake(G.renderer, () => {
+    if (el("root").classList.contains("hidden")) return;
+    resize(); G.drawn = null;
+    if (!G.raf) loop();
+  });
+}
+// Beim Reiterwechsel geparkt (overlay.js): Vorlage, Rückgängig und Claude-Gespräch bleiben, nur das Zeichnen ruht
+function park() {
   G.kit.cancel();
+  P.claudeOpen = !!window.AB_claude?.park();
+  watchPanel(false);
+  cancelAnimationFrame(G.raf); G.raf = 0;
+  gpuPark(G.renderer);
+}
+function resume() {
+  document.querySelector(".cl-return")?.remove();
+  watchPanel(true);
+  if (P.claudeOpen) window.AB_claude.unpark();
+  wake();
+  P.view = null; drawPane();
+}
+function close() {
+  dropOverlay(el("root"));
+  G.kit?.cancel();
   window.AB_claude?.close();
+  document.querySelector(".cl-return")?.remove();
   watchPanel(false);
   el("root").classList.add("hidden");
   cancelAnimationFrame(G.raf); G.raf = 0; P.no++; P.dirty = false;
@@ -893,6 +920,6 @@ window.AB_photo = {
       await open(d, id, ctx, true);
     } catch (e) { alert(e.message); }
   },
-  async adopt(d, ctx) { await open(d, d.id || null, ctx); P.dirty = !ctx?.back; },     // Vorlage aus der automatischen Erzeugung
+  async adopt(d, ctx) { if (await open(d, d.id || null, ctx) !== false) P.dirty = !ctx?.back; },     // Vorlage aus der automatischen Erzeugung
   state: P,
 };
