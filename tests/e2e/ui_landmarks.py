@@ -161,3 +161,22 @@ class LandmarksUi(BaseUi):
 
     def made(self) -> int:
         return self.page.locator("#lm-made li[data-id]").count()
+
+    def group_mode(self, name: str) -> None:
+        """Schritt „Speichern und importieren“: als Gruppe, mit diesem Namen."""
+        self.step("lm-import")
+        self.check('#lm-mode input[value="group"]')
+        self.fill("#lm-gname", name)
+
+    def import_scenery(self, path) -> None:
+        """„Szenerie importieren …“: lesen und das Vorausgewählte übernehmen."""
+        self.area("landmarks")
+        self.click("#lm-import-scn")
+        self.fill("#li-path", str(path))
+        self.click("#li-scan")
+        self.page.locator("#li-list li[data-key]").first.wait_for()
+        self.idle()
+
+    def pins(self) -> list[str]:
+        """Kennungen der Marker auf der Karte."""
+        return self.page.evaluate("() => [...LM.pins.keys()]")

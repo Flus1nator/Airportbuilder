@@ -1,0 +1,451 @@
+"""Reiter „Tools“: Pakete schalten, ordnen, zusammenführen, Deepdive, Aufteilen. Geprüft wird, was auf der Platte liegt."""
+import errno
+import json
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+
+from airportbuilder import changes, landmark_import, landmark_pack, landmarks, landmarks_api, pack_edit, pack_items, packtools_api, scenery_ini
+from airportbuilder.dsfread import read_dsf
+from airportbuilder.server import error_text
+
+from . import dsf_fixture
+from .disk_fixture import tree
+from .dsf_fixture import text_to_dsf
+from .pack_fixture import HEAD, REL, one_tower, overlay, state, three, tower
+
+QUIET = lambda m: None  # noqa: E731
+A, B, C, D = (f"+50+007.dsf:{n}" for n in range(4))
+
+
+@pytest.fixture
+def st(tmp_path, monkeypatch):
+    return state(tmp_path, monkeypatch)
+
+
+def line(name, on=True):
+    return f"SCENERY_PACK{'' if on else '_DISABLED'} Custom Scenery/{name}/"
+
+
+def key(name):
+    return f"Custom Scenery/{name}/"
+
+
+def put_ini(st, *lines, end="\n") -> Path:
+    f = scenery_ini.ini_path(st.root)
+    f.write_bytes((end.join(("I", "1000 Version", "SCENERY", "", *lines)) + end).encode())
+    return f
+
+
+def bring(st, result: dict) -> str:
+    c = changes.load(result["change"]["id"])
+    changes.import_groups(c, list(c["groups"]), st.settings, st.root, QUIET)
+    return c["id"]
+
+
+def undo(st, ident: str) -> None:
+    c = changes.load(ident)
+    changes.undo_groups(c, list(c["groups"]), "delete", st.settings, st.root, QUIET)
+
+
+def listed(st, *names):
+    return [one_tower(st.cs, n) for n in names]
+
+
+# ------------------------------------------------------------------ Liste, Schalten, Reihenfolge
+
+OTHER = ("# eigene Notiz   ", "SCENERY_PACK *GLOBAL_AIRPORTS*", "SCENERY_PACK_SPEZIAL   etwas\tUnbekanntes")
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_several_switches_are_one_change_and_unknown_lines_stay(st, end):
+    listed(st, "Alpha", "Beta", "Gamma")
+    f = put_ini(st, line("Alpha"), OTHER[0], line("Beta"), OTHER[1], OTHER[2], line("Gamma", False), end=end)
+    before = f.read_bytes()
+    r = packtools_api.api_list(st, {"off": [key("Alpha"), key("Beta")], "on": [key("Gamma")]})
+    assert f.read_bytes() == before                             # erst der Import ändert X-Plane
+    assert len(changes.all_changes()) == 1
+    ident = bring(st, r)
+    expected = before.replace(line("Alpha").encode(), line("Alpha", False).encode()).replace(
+        line("Beta").encode(), line("Beta", False).encode()).replace(line("Gamma", False).encode(), line("Gamma").encode())
+    assert f.read_bytes() == expected
+    undo(st, ident)
+    assert f.read_bytes() == before
+
+
+def order(st):
+    return [x for x in scenery_ini.read(st.root) if x.startswith("SCENERY_PACK")]
+
+
+@pytest.mark.parametrize("move,expected", [
+    ({"key": key("Gamma"), "before": key("Alpha")}, ["Gamma", "Alpha", "Beta", "Delta"]),
+    ({"key": key("Alpha"), "before": key("Delta")}, ["Beta", "Gamma", "Alpha", "Delta"]),
+    ({"key": key("Beta"), "before": ""}, ["Alpha", "Gamma", "Delta", "Beta"]),
+])
+def test_moving_one_keeps_the_order_of_all_others(st, move, expected):
+    listed(st, "Alpha", "Beta", "Gamma", "Delta")
+    put_ini(st, *map(line, ("Alpha", "Beta", "Gamma", "Delta")))
+    ident = bring(st, packtools_api.api_list(st, {"moves": [move]}))
+    assert order(st) == [line(n) for n in expected]
+    undo(st, ident)
+    assert order(st) == [line(n) for n in ("Alpha", "Beta", "Gamma", "Delta")]
+
+
+def test_nothing_changed_is_refused(st):
+    listed(st, "Alpha")
+    put_ini(st, line("Alpha"))
+    with pytest.raises(ValueError, match="nichts geändert"):
+        packtools_api.api_list(st, {"on": [key("Alpha")]})
+    assert changes.all_changes() == []
+
+
+def test_global_airports_stay_on_and_unknown_entries_are_refused(st):
+    listed(st, "Alpha")
+    put_ini(st, line("Alpha"), "SCENERY_PACK *GLOBAL_AIRPORTS*")
+    with pytest.raises(ValueError, match="bleiben eingeschaltet"):
+        packtools_api.api_list(st, {"off": ["*GLOBAL_AIRPORTS*"]})
+    with pytest.raises(ValueError, match="neu laden"):
+        packtools_api.api_list(st, {"off": [key("Weg")]})
+
+
+def test_the_list_names_kinds_and_new_folders(st):
+    listed(st, "Alpha", "Neu")
+    put_ini(st, line("Alpha"), line("Fort"))
+    rows = {r["name"]: r for r in packtools_api.api_packs(st, {})["packs"]}
+    assert rows["Alpha"]["kind"] == "overlay" and rows["Fort"]["kind"] == "fehlt"
+    assert not rows["Neu"]["listed"] and rows["Neu"]["on"]
+
+
+def blocked_replace(monkeypatch, name: str, after: int = 0):
+    """X-Plane läuft: Das Ersetzen von Dateien mit diesem Ende scheitert, so wie unter Windows bei offener Datei."""
+    real, seen = os.replace, []
+
+    def replace(src, dst, *a, **k):
+        if str(dst).endswith(name):
+            seen.append(dst)
+            if len(seen) == after + 1:                          # nur diese eine Datei ist gerade offen
+                raise PermissionError(errno.EACCES, "gesperrt", str(dst))
+        return real(src, dst, *a, **k)
+    monkeypatch.setattr(os, "replace", replace)
+
+
+def test_running_xplane_leaves_the_list_untouched(st, monkeypatch):
+    listed(st, "Alpha", "Beta")
+    f = put_ini(st, line("Alpha"), line("Beta"))
+    before = f.read_bytes()
+    r = packtools_api.api_list(st, {"off": [key("Alpha"), key("Beta")]})
+    with monkeypatch.context() as m:
+        blocked_replace(m, "scenery_packs.ini")
+        with pytest.raises((ValueError, PermissionError)) as ex:
+            bring(st, r)
+    assert "X-Plane" in error_text(ex.value) and f.read_bytes() == before
+
+
+def two_tiles(base: Path) -> Path:
+    p = three(base)
+    head = HEAD.replace("sim/west 7", "sim/west 8").replace("sim/east 8", "sim/east 9")
+    old, dsf_fixture.TILE = dsf_fixture.TILE, (50, 8)          # der Schreiber rechnet relativ zu seiner Kachel
+    try:
+        (p / "Earth nav data" / "+50+000" / "+50+008.dsf").write_bytes(text_to_dsf(head + "OBJECT_DEF objects/turm.obj\nOBJECT 0 8.6 50.6 0\n"))
+    finally:
+        dsf_fixture.TILE = old
+    return p
+
+
+def test_running_xplane_between_two_files_changes_nothing(st, monkeypatch):
+    p = two_tiles(st.cs)
+    before = tree(p)
+    r = packtools_api.api_apply(st, {"source": str(p), "off": [A, "+50+008.dsf:0"]})
+    with monkeypatch.context() as m:
+        blocked_replace(m, ".dsf", after=1)
+        with pytest.raises((ValueError, PermissionError)) as ex:
+            bring(st, r)
+    assert "X-Plane" in error_text(ex.value) and tree(p) == before
+
+
+# ------------------------------------------------------------------ Zusammenführen
+
+def own_set(st, base: Path, name: str = "Alt", lon: float = 7.4) -> None:
+    """Ein Set mit einer Landmarke in X-Plane."""
+    info = pack_items.read(one_tower(base, name, lon=lon), st)
+    ids = [e["id"] for e in landmark_import.take(st, info, [A])]
+    r = landmarks_api.api_commit(st, {"ids": ids, "xp": True, "lib": False})
+    changes.import_groups(changes.load(r["change"]), ["landmarks"], st.settings, st.root, QUIET)
+    state_ = landmarks.load_state()
+    state_["made"] = {}
+    landmarks.save_state(state_)
+
+
+def placed_in_set(st):
+    return read_dsf(landmark_pack.folder(st.root) / REL).items
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_zip_into_the_set_is_one_change_and_goes_back_byte_for_byte(st, tmp_path, installed):
+    own_set(st, tmp_path)
+    if installed:
+        source = one_tower(st.cs, "Nord")
+        scenery_ini.register(st.root, [source], "top")
+    else:
+        one_tower(tmp_path / "quelle", "Nord")
+        source = Path(shutil.make_archive(str(tmp_path / "nord"), "zip", tmp_path / "quelle"))
+    before, ini = tree(landmark_pack.folder(st.root)), scenery_ini.ini_path(st.root).read_bytes()
+    count = len(changes.all_changes())
+    r = packtools_api.api_merge(st, {"sources": [str(source)], "target": "set"})
+    assert len(changes.all_changes()) == count + 1 and tree(landmark_pack.folder(st.root)) == before
+    ident = bring(st, r)
+    assert len(placed_in_set(st)) == 2
+    if installed:
+        assert source.is_dir() and scenery_ini.disabled(st.root, source)        # abgeschaltet, nicht gelöscht
+    undo(st, ident)
+    assert tree(landmark_pack.folder(st.root)) == before
+    assert scenery_ini.ini_path(st.root).read_bytes() == ini
+
+
+def test_the_same_pack_twice_adds_nothing(st, tmp_path):
+    p = one_tower(tmp_path, "Nord")
+    bring(st, packtools_api.api_merge(st, {"sources": [str(p)], "target": "set"}))
+    count = len(changes.all_changes())
+    with pytest.raises(ValueError, match="steht schon"):
+        packtools_api.api_merge(st, {"sources": [str(p)], "target": "set"})
+    assert len(changes.all_changes()) == count
+
+
+def installed_pair(st):
+    a, b = one_tower(st.cs, "Nord"), one_tower(st.cs, "Ost", lon=7.6, size=20)
+    put_ini(st, line("Nord"), line("Ost"))
+    return a, b
+
+
+def test_new_pack_switches_the_sources_off_without_deleting(st):
+    a, b = installed_pair(st)
+    before, files = scenery_ini.ini_path(st.root).read_bytes(), tree(a, b)
+    ident = bring(st, packtools_api.api_merge(st, {"sources": [str(a), str(b)], "target": "neu", "name": "NRW zusammen"}))
+    assert (st.cs / "NRW zusammen" / REL).is_file() and line("NRW zusammen") in order(st)
+    assert line("Nord", False) in order(st) and line("Ost", False) in order(st) and tree(a, b) == files
+    undo(st, ident)
+    assert not (st.cs / "NRW zusammen").exists() and scenery_ini.ini_path(st.root).read_bytes() == before
+
+
+def test_disk_full_while_merging_leaves_everything_as_it_was(st, monkeypatch):
+    a, b = installed_pair(st)
+    before = tree(st.cs)
+
+    def full(*args, **kw):
+        raise OSError(errno.ENOSPC, "voll")
+    monkeypatch.setattr(pack_edit, "compile_dsf", full)
+    with pytest.raises(OSError):
+        packtools_api.api_merge(st, {"sources": [str(a), str(b)], "target": "neu", "name": "NRW"})
+    assert tree(st.cs) == before and changes.all_changes() == []
+
+
+@pytest.mark.parametrize("name", ["", "zOrtho4XP_neu", landmarks.PACK, "Nord"])
+def test_names_that_are_refused(st, name):
+    a, b = installed_pair(st)
+    with pytest.raises(ValueError):
+        packtools_api.api_merge(st, {"sources": [str(a), str(b)], "target": "neu", "name": name})
+    assert changes.all_changes() == []
+
+
+def test_a_new_pack_needs_two_sources_and_the_set_is_no_source(st, tmp_path):
+    a, _ = installed_pair(st)
+    with pytest.raises(ValueError, match="mindestens zwei"):
+        packtools_api.api_merge(st, {"sources": [str(a)], "target": "neu", "name": "X"})
+    own_set(st, tmp_path)
+    with pytest.raises(ValueError, match="Ziel"):
+        packtools_api.api_merge(st, {"sources": [str(landmark_pack.folder(st.root))], "target": "set"})
+
+
+# ------------------------------------------------------------------ Deepdive: ansehen, schalten, prüfen
+
+def opened(st, p) -> dict:
+    return packtools_api.api_open(st, {"source": str(p)})
+
+
+def dive(st, p, **body) -> str:
+    return bring(st, packtools_api.api_apply(st, {"source": str(p), **body}))
+
+
+def test_the_tree_has_region_group_and_landmark(st):
+    p = two_tiles(st.cs)
+    d = opened(st, p)
+    assert d["installed"] and not d["own"] and len(d["items"]) == 4
+    assert {x["tile"] for x in d["items"]} == {"+50+007", "+50+008"}
+
+
+def test_foreign_landmark_off_and_on_again_is_the_original_byte_for_byte(st):
+    p = three(st.cs)
+    original = (p / REL).read_bytes()
+    dive(st, p, off=[A])
+    assert [x["on"] for x in opened(st, p)["items"]] == [False, True, True]
+    assert (p / REL).read_bytes() != original
+    dive(st, p, off=[])
+    assert (p / REL).read_bytes() == original and [x["on"] for x in opened(st, p)["items"]] == [True, True, True]
+
+
+def test_earlier_moves_survive_a_later_switch(st):
+    p = three(st.cs)
+    dive(st, p, off=[], moved={A: {"lat": 50.25, "lon": 7.25, "heading": 30}})
+    dive(st, p, off=[B])
+    items = opened(st, p)["items"]
+    assert (items[0]["lat"], items[0]["lon"], items[0]["heading"]) == pytest.approx((50.25, 7.25, 30), abs=1e-4)
+    assert items[0]["home"] and not items[1]["on"]
+
+
+def test_an_updated_vendor_file_is_the_new_original(st, tmp_path):
+    p = three(st.cs)
+    dive(st, p, off=[A])
+    shutil.copy2(one_tower(tmp_path, "Neu", lon=7.9) / REL, p / REL)
+    assert [x["on"] for x in opened(st, p)["items"]] == [True]
+
+
+def test_a_pack_outside_custom_scenery_is_only_shown(st, tmp_path):
+    p = three(tmp_path)
+    assert not opened(st, p)["installed"]
+    with pytest.raises(ValueError, match="Custom Scenery"):
+        packtools_api.api_apply(st, {"source": str(p), "off": [A]})
+
+
+def check(st, p) -> dict:
+    return packtools_api.api_check(st, {"source": str(p)})
+
+
+def test_check_names_missing_files_and_double_places(st):
+    p = overlay(st.cs, "Kaputt", "OBJECT_DEF objects/turm.obj\nOBJECT_DEF objects/fehlt.obj\nOBJECT_DEF objects/blass.obj\n"
+                "OBJECT 0 7.2 50.2 0\nOBJECT 0 7.2 50.2 0\nOBJECT 1 7.3 50.3 0\nOBJECT 2 7.4 50.4 0\n",
+                {"objects/turm.obj": tower(), "objects/turm.png": "bild", "objects/blass.obj": tower(texture="weg.png")})
+    put_ini(st, line("Kaputt"))
+    before = tree(p)
+    found = check(st, p)["items"]
+    assert found[C] == "Modell fehlt" and found[D] == "Textur fehlt" and "doppelt" in (found.get(A), found.get(B))
+    assert tree(p) == before
+
+
+def mesh(st) -> None:
+    f = st.cs / "zOrtho_Test" / REL
+    f.parent.mkdir(parents=True)
+    f.write_bytes(text_to_dsf("PROPERTY sim/west 7\nPROPERTY sim/east 8\nPROPERTY sim/south 50\nPROPERTY sim/north 51\n"))
+
+
+def test_objects_below_orthos_are_named(st):
+    mesh(st)
+    p = one_tower(st.cs, "Nord")
+    put_ini(st, line("zOrtho_Test"), line("Nord"))
+    r = check(st, p)
+    assert r["items"] == {A: "unter Orthos"} and "zOrtho_Test" in r["notes"][0]
+    put_ini(st, line("Nord"), line("zOrtho_Test"))
+    assert check(st, p)["items"] == {}
+
+
+def test_a_pack_not_yet_listed_is_loaded_above_the_orthos(st):
+    mesh(st)
+    p = one_tower(st.cs, "Neu")
+    put_ini(st, line("zOrtho_Test"))                            # X-Plane trägt neue Ordner oben ein
+    assert check(st, p)["items"] == {}
+
+
+# ------------------------------------------------------------------ Aktualisieren und Übernehmen
+
+def newer(base: Path) -> Path:
+    """Neue Fassung von three(): dieselben Einträge, davor ein weiteres Objekt, so verschieben sich die Nummern."""
+    p = three(base)
+    (p / REL).write_bytes(text_to_dsf(
+        HEAD + "OBJECT_DEF objects/turm.obj\nOBJECT_DEF lib/airport/buildings/office_1.obj\nPOLYGON_DEF objects/halle.fac\n"
+        "OBJECT 0 7.6 50.6 0\nOBJECT 0 7.2 50.2 90\nOBJECT 1 7.3 50.3 0\n"
+        "BEGIN_POLYGON 0 9 2\nBEGIN_WINDING\nPOLYGON_POINT 7.4 50.4\nPOLYGON_POINT 7.401 50.4\nPOLYGON_POINT 7.401 50.401\n"
+        "POLYGON_POINT 7.4 50.401\nEND_WINDING\nEND_POLYGON\n"))
+    return p
+
+
+@pytest.mark.parametrize("zipped", [False, True])
+def test_update_keeps_switches_and_moves(st, tmp_path, zipped):
+    p = three(st.cs)
+    put_ini(st, line(p.name))
+    dive(st, p, off=[B], moved={A: {"lat": 50.25, "lon": 7.25, "heading": 30}})
+    fresh = newer(tmp_path / "neu")
+    source = shutil.make_archive(str(tmp_path / "v2"), "zip", tmp_path / "neu") if zipped else fresh
+    before = tree(p)
+    r = packtools_api.api_update(st, {"source": str(p), "newer": str(source)})
+    assert tree(p) == before
+    ident = bring(st, r)
+    items = opened(st, p)["items"]
+    assert len(items) == 4
+    by_place = {(round(x["lat"], 2), round(x["lon"], 2)): x for x in items}
+    assert by_place[50.25, 7.25]["on"] and not by_place[50.3, 7.3]["on"] and by_place[50.6, 7.6]["on"]
+    undo(st, ident)
+    assert tree(p) == before
+
+
+def test_update_refuses_something_else(st, tmp_path):
+    p = three(st.cs)
+    other = overlay(tmp_path, "Fremd", "OBJECT_DEF objects/kran.obj\nOBJECT 0 7.2 50.2 0\n", {"objects/kran.obj": tower()})
+    with pytest.raises(ValueError, match="neuen Fassung"):
+        packtools_api.api_update(st, {"source": str(p), "newer": str(other)})
+    assert changes.all_changes() == []
+
+
+def test_taking_a_foreign_object_leaves_the_pack_as_it_is(st):
+    p = three(st.cs)
+    before = tree(p)
+    r = packtools_api.api_take(st, {"source": str(p), "key": A})
+    assert len(r["added"]) == 1 and r["added"][0] in [x["id"] for x in r["made"]] and tree(p) == before
+
+
+# ------------------------------------------------------------------ Eigenes Set: schalten und aufteilen
+
+def grouped_set(st, base: Path) -> tuple[list[str], str]:
+    """Vier Landmarken als eine Gruppe in X-Plane."""
+    placed = "OBJECT_DEF objects/turm.obj\n" + "".join(f"OBJECT 0 {7.2 + n / 100:.6f} 50.2 0\n" for n in range(4))
+    info = pack_items.read(overlay(base, "Schleusen", placed, {"objects/turm.obj": tower(), "objects/turm.png": "bild"}), st)
+    ids = [e["id"] for e in landmark_import.take(st, info, [i.key for i in info.items])]
+    r = landmarks_api.api_commit(st, {"ids": ids, "xp": True, "lib": False, "group": "Schleusen"})
+    changes.import_groups(changes.load(r["change"]), ["landmarks"], st.settings, st.root, QUIET)
+    return ids, landmark_pack.groups(st.root)[0]["id"]
+
+
+def set_groups(st):
+    return json.loads((landmark_pack.folder(st.root) / landmarks.MARKER).read_text(encoding="utf-8"))["groups"]
+
+
+def test_the_own_tree_names_the_group(st, tmp_path):
+    ids, group = grouped_set(st, tmp_path)
+    d = opened(st, landmark_pack.folder(st.root))
+    assert d["own"] and [g["name"] for g in d["groups"]] == ["Schleusen"]
+    assert {x["group"] for x in d["items"]} == {group} and sorted(x["key"] for x in d["items"]) == sorted(ids)
+
+
+def test_split_all_locks_apart(st, tmp_path):
+    ids, group = grouped_set(st, tmp_path)
+    ident = dive(st, landmark_pack.folder(st.root), split=[{"group": group, "take": None}])
+    assert set_groups(st) == [] and len(placed_in_set(st)) == 4
+    undo(st, ident)
+    assert [sorted(g["members"]) for g in set_groups(st)] == [sorted(ids)]
+
+
+def test_two_out_and_the_rest_stays_a_group(st, tmp_path):
+    ids, group = grouped_set(st, tmp_path)
+    dive(st, landmark_pack.folder(st.root), split=[{"group": group, "take": ids[:2]}])
+    assert [sorted(g["members"]) for g in set_groups(st)] == [sorted(ids[2:])] and len(placed_in_set(st)) == 4
+
+
+def test_an_own_landmark_off_and_on(st, tmp_path):
+    ids, _ = grouped_set(st, tmp_path)
+    pack = landmark_pack.folder(st.root)
+    dive(st, pack, off=[ids[0]])
+    assert len(placed_in_set(st)) == 3
+    dive(st, pack, off=[])
+    assert len(placed_in_set(st)) == 4
+
+
+def test_switching_everything_off_is_refused(st, tmp_path):
+    ids, _ = grouped_set(st, tmp_path)
+    with pytest.raises(ValueError, match="ganze Paket"):
+        packtools_api.api_apply(st, {"source": str(landmark_pack.folder(st.root)), "off": ids})
+
+
+def test_splitting_a_foreign_pack_is_refused(st):
+    p = three(st.cs)
+    with pytest.raises(ValueError, match="eigenen Landmarken-Set"):
+        packtools_api.api_apply(st, {"source": str(p), "split": [{"group": "g", "take": None}]})

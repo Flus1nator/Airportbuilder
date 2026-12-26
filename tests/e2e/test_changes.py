@@ -262,7 +262,8 @@ def ini(app) -> Path:
 
 
 def test_scenery_check(ui, app):
-    ui.area("changes")
+    ui.area("tools")
+    ui.step("pt-check")
     ui.click("#si-check")                                                       # der Übungsordner: Globale Airports stehen zu tief
     ui.idle()
     assert "1 Auffälligkeit." in ui.text("#si-info") and "*GLOBAL_AIRPORTS*" in ui.text("#si-list")
