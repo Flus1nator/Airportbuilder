@@ -1,0 +1,96 @@
+"""„Szenerie importieren …“ in Landmarken: lesen, auswählen, übernehmen, verschieben, ersetzen."""
+import json
+
+from airportbuilder import landmarks
+
+from ..pack_fixture import overlay, tower
+
+PLACES = [(7.2, 50.2), (7.21, 50.2)]
+
+
+def source(base):
+    placed = "OBJECT_DEF objects/turm.obj\n" + "".join(f"OBJECT 0 {lon} {lat} 90\n" for lon, lat in PLACES)
+    return overlay(base / "fremd", "Region_West", placed, {"objects/turm.obj": tower(), "objects/turm.png": "bild"})
+
+
+def state(ident):
+    return next(e for e in landmarks.load_state()["custom"] if e["id"] == ident)
+
+
+def take(ui, base) -> str:
+    """Beide übernehmen; liefert die Kennung der markierten Landmarke."""
+    ui.import_scenery(source(base))
+    ui.click("#li-take")
+    ui.idle()
+    ui.page.locator("#lm-made li[data-id]").first.wait_for()
+    return ui.page.locator("#lm-made li.active").get_attribute("data-id")
+
+
+def test_kind_is_named_and_each_object_can_be_chosen(app, ui, tmp_path):
+    before = app.xplane_tree()
+    ui.import_scenery(source(tmp_path))
+    assert ui.text("#li-title") == "X-Plane: Region_West"
+    boxes = ui.page.locator("#li-list input")
+    assert boxes.count() == 2 and all(boxes.nth(i).is_checked() for i in range(2))
+    boxes.nth(1).uncheck()
+    assert ui.text("#li-take") == "Übernehmen (1)"
+    ui.click("#li-none")
+    assert ui.page.locator("#li-take").is_disabled()
+    ui.click("#li-all")
+    ui.click("#li-take")
+    ui.idle()
+    assert ui.made() == 2 and app.xplane_tree() == before
+
+
+def test_move_turn_scale(ui, tmp_path):
+    ident = take(ui, tmp_path)
+    ui.step("lm-view")
+    assert ui.page.locator("#lm-foreign").is_visible()
+    for field, value in (("#lm-f-heading", "180"), ("#lm-f-scale", "200")):
+        ui.fill(field, value)
+        ui.page.locator(field).press("Tab")
+        ui.idle()
+    ui.click("#lm-f-move")
+    assert ui.text("#lm-f-move") == "Abbrechen"
+    ui.click_map(50.205, 7.205)
+    e = state(ident)
+    assert (e["heading"], e["scale"]) == (180, 2) and abs(e["lat"] - 50.205) < 1e-3 and abs(e["lon"] - 7.205) < 1e-3
+
+
+def test_replaced_by_an_own_model(ui, tmp_path):
+    ident = take(ui, tmp_path)
+    ui.step("lm-view")
+    assert ui.text("#lm-change") == "Durch eigenes Modell ersetzen"
+    ui.click("#lm-change")
+    ui.page.locator("#pb-root").wait_for()
+    ui.idle()
+    ui.click("#pb-save")
+    ui.page.locator("#pb-root").wait_for(state="hidden")
+    ui.idle()
+    assert ident in landmarks.load_state()["models"] and ui.page.locator("#lm-foreign").is_hidden()
+
+
+def test_left_out_and_the_rest_imported(app, ui, tmp_path):
+    ident = take(ui, tmp_path)
+    ui.step("lm-view")
+    ui.accept_next()
+    ui.click(f'#lm-made li[data-id="{ident}"] .lm-drop')
+    ui.idle()
+    assert ui.made() == 1
+    ui.commit_landmarks()
+    f = app.root / "Custom Scenery" / "b_Airportbuilder_Landmarken" / landmarks.MARKER
+    ids = json.loads(f.read_text(encoding="utf-8"))["landmarks"]
+    assert len(ids) == 1 and ident not in ids
+
+
+def test_encrypted_package(ui, tmp_path):
+    d = tmp_path / "kauf"
+    d.mkdir()
+    (d / "scenery.fsarchive").write_bytes(b"\x00" * 64)
+    ui.expect_error("Antwort 400 von /api/landmarks_import_scan")
+    ui.area("landmarks")
+    ui.click("#lm-import-scn")
+    ui.fill("#li-path", str(d))
+    ui.click("#li-scan")
+    ui.idle()
+    assert "verschlüsselt" in ui.dialog() and ui.page.locator("#li-found").is_hidden()
