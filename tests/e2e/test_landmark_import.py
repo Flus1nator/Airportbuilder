@@ -75,6 +75,7 @@ def test_left_out_and_the_rest_imported(app, ui, tmp_path):
     ui.step("lm-view")
     ui.accept_next()
     ui.click(f'#lm-made li[data-id="{ident}"] .lm-drop')
+    assert "verwerfen?" in ui.dialog()
     ui.idle()
     assert ui.made() == 1
     ui.commit_landmarks()

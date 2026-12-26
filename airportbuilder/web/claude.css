@@ -37,7 +37,7 @@ body.cl-open #pb-root { right: min(560px, 45vw); }
 /* „Mit Claude“: Auftrag links, Ergebnis rechts, über der Karte */
 .area-acts { display: flex; gap: 8px; margin-top: 8px; }
 .area-acts > .btn { flex: 1; }
-.ct-root { position: absolute; z-index: 950; inset: 16px; right: 406px; display: flex; flex-direction: column; gap: 12px; padding: 16px;
+.ct-root { position: absolute; z-index: 1100; inset: 16px; right: 406px; display: flex; flex-direction: column; gap: 12px; padding: 16px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px; outline: none; }
 .ct-root.hidden { display: none; }
 .ct-head { display: flex; align-items: center; gap: 10px; }
@@ -51,6 +51,7 @@ body.cl-open #pb-root { right: min(560px, 45vw); }
 #ct-parts .check, .ct-list li { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); }
 .ct-list { margin: 0; padding: 0; list-style: none; }
 .ct-list li { flex-wrap: wrap; }
+.ct-list li > input[type=checkbox] { flex: none; width: auto; }
 .ct-list li.on { border-color: var(--accent); }
 .ct-list .ct-name { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
 .ct-list .ct-notes { flex-basis: 100%; }

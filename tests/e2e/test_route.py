@@ -355,6 +355,7 @@ def _popup(ui, mark, end: str) -> None:
     ui.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     ui.idle()
     ui.page.locator(f'.ap-pop [data-end="{end}"]').last.click()
+    ui.page.locator(".leaflet-popup").wait_for(state="detached")     # beim Ausblenden läge er noch über den nächsten Marken
     ui.idle()
 
 

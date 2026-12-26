@@ -60,10 +60,13 @@ def test_save_button_waits_for_the_needed_steps(ui):
 
 
 def test_saved_state_is_back_after_a_restart(app, ui):
-    ui.make_landmarks(1)
+    ui.make_landmarks(2)
+    ui.group_mode("Türme")
+    ui.click("#lm-set-3d")
+    ui.answer("Abbrechen")                                  # für die 3D-Vorschau zu lang, die Gruppe selbst bleibt
+    ui.idle()
     ui.step("lm-pick")
-    ui.page.get_by_role("checkbox", name="Leuchtturm Süd", exact=True).check()
-    ui.page.evaluate("() => { LM.groups = [{ name: 'Türme', ids: [LM.made[0].id] }]; }")
+    ui.page.locator("#lm-groups .lm-on").first.check()
     chosen = ui.page.evaluate("() => [...LM.on]")
     made = ui.page.evaluate("() => LM.made.map((x) => x.id)")
     save(ui, "landmarks")

@@ -13,11 +13,17 @@ _lock = threading.RLock()      # der Server schreibt aus mehreren Threads in die
 
 def keep(path: Path, data: bytes) -> None:
     """Datei im Zwischenspeicher ablegen, deren Name ihren Inhalt festlegt. Mehrere Threads dürfen dieselbe zugleich schreiben."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{threading.get_ident()}.neu")
     try:
-        tmp.write_bytes(data)
-        os.replace(tmp, path)
+        for last in (False, False, True):
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_bytes(data)
+                os.replace(tmp, path)
+                break
+            except FileNotFoundError:           # das Aufräumen hat den leeren Ordner gerade entfernt
+                if last:
+                    raise
     except OSError as ex:
         tmp.unlink(missing_ok=True)
         if not (isinstance(ex, PermissionError) and path.is_file()):    # Windows: ein anderer Thread war schneller und liest sie gerade

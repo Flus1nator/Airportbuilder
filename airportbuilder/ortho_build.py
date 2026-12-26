@@ -251,7 +251,7 @@ def free_cache(cache: Path, tile: Tile) -> int:
                 continue
             for f in list(column.iterdir()):
                 y = f.name.partition(".")[0]
-                if y.isdigit() and y0 <= int(y) + .5 < y1:
+                if y.isdigit() and f.suffix != ".neu" and y0 <= int(y) + .5 < y1:       # .neu schreibt gerade ein anderer Thread
                     drop(f)
             try:
                 column.rmdir()                              # nur wenn sie leer ist

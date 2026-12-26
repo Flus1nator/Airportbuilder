@@ -19,7 +19,7 @@ def test_bodies_add_edit_hide_and_delete(ui):
     ui.click('#pb-root [data-pb-add="box"]')
     ui.idle()
     held = []
-    ui.page.route("**/api/photo_scene", held.append)        # eine langsame Berechnung wischt den Hinweis nicht weg
+    ui.page.route("**/api/photo_scene", lambda r: held.append(r))        # eine langsame Berechnung wischt den Hinweis nicht weg
     with ui.page.expect_request("**/api/photo_scene"):
         ui.click('#pb-root [data-pb-add="tube"]')
     # Körper über den Hauptbau schieben und obenauf setzen

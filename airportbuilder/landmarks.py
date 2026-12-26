@@ -115,7 +115,7 @@ def with_model(e: Entry, state: dict | None = None) -> Entry:
             return e
         return {k: v for k, v in e.items() if k not in ("item", "zones")}
     s = it["site"]
-    e = {k: v for k, v in e.items() if k not in ("raw", "scale")}           # durch ein eigenes Modell ersetzt
+    e = {k: v for k, v in e.items() if k not in ("raw", "scale") and (k, v) != ("model", "own")}     # durch ein eigenes Modell ersetzt
     return {**e, "item": it["id"], "lat": s["lat"], "lon": s["lon"], "heading": s["heading"], "height": it["height_m"],
             "estimated": False, "zones": it.get("zones") or []}
 
