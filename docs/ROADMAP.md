@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 26.12.2026, veröffentlicht ist 0.14.0.
+Stand: 26.12.2026, veröffentlicht ist 0.14.1.
 
 ## Zuletzt veröffentlicht: 0.14.0 „Zuverlässig bedienbar“
 
@@ -38,10 +38,13 @@ Neue Wünsche während der Arbeit kommen in die folgende Version. In 0.14.0 komm
 
 ## Nächste Version
 
-Ziel und Umfang sind noch nicht festgelegt. Reihenfolge offen, nichts davon ist zugesagt.
+**0.15.0:** Claude in jedem Reiter, Landmarken als Gruppen, Reiter „Tools“, schnellere Orthos, Zwischenstände und Statusanzeige. Umfang (W1 bis W33 ohne W6), Reihenfolge und Freigabekriterien stehen im Plan `docs/superpowers/plans/2026-12-26-airportbuilder-0.15.0.md`. Er wartet auf Freigabe.
+
+## Danach
+
+Reihenfolge offen, nichts davon ist zugesagt.
 
 - Funde aus dem Test in X-Plane (siehe unten)
-- Claude Desktop: Vorschläge auf Wunsch automatisch einsetzen, mit Rückgängig (erst Mockup)
 - Himmelsrichtung eines Fotos selbst angeben
 - Brücken an Meldepunkten als Landmarken
 - Weitere Wahrzeichen: Landschaftspark Duisburg-Nord, Schiffshebewerk Henrichenburg, Externsteine
