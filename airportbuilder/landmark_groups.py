@@ -55,6 +55,9 @@ def split(group: Group, take: list[str] | None) -> tuple[Group | None, list[str]
 
 def store(state: dict, group: Group) -> None:
     """Gruppe eintragen oder ersetzen. Eine Landmarke steht nur in einer Gruppe."""
+    for i in group["members"]:                  # früher einmal herausgelöst: gehört jetzt wieder dazu
+        if (state["edits"].get(i) or {}).get("alone"):
+            state["edits"][i] = {k: v for k, v in state["edits"][i].items() if k != "alone"}
     release(state, group["members"])
     state["groups"] = [g for g in state["groups"] if g["id"] != group["id"]] + [group]
 
@@ -82,6 +85,7 @@ def known(root: "Path") -> list[Group]:
     out: dict[str, Group] = {}
     placed: set[str] = set()                    # die neueste Fassung entscheidet, wohin eine Landmarke gehört
     state = landmarks.load_state()
+    alone = {i for i, x in state["edits"].items() if x.get("alone")}
     sources = [(state["groups"], {i for g in state["groups"] for i in g["members"]})]
     for c in changes.all_changes():             # neueste zuerst
         g = c["groups"].get("landmarks")
@@ -90,7 +94,7 @@ def known(root: "Path") -> list[Group]:
     for groups, mine in sources:
         for g in groups:
             have = out.setdefault(g["id"], {**g, "members": []})
-            have["members"] += [i for i in g["members"] if i not in placed]
+            have["members"] += [i for i in g["members"] if i not in placed and i not in alone]
         placed |= mine
     return [g for g in out.values() if len(g["members"]) > 1]
 

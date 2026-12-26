@@ -91,7 +91,8 @@ const post = async (path, body) => {
 const de = (v) => Number(v).toLocaleString("de-DE");
 
 // Eine Landmarke oder eine Gruppe. Bei Gruppen stehen die Modelle in ihren wirklichen Abständen.
-async function open(id) {
+// ext: {title, source} für ein Objekt aus einem fremden Paket (Reiter „Tools“).
+async function open(id, ext) {
   if (!W.renderer) init();
   W.id = id;
   const no = ++W.no, group = lmGroup(id);
@@ -99,11 +100,12 @@ async function open(id) {
   $("#lm-viewer").style.bottom = document.querySelector(".logbar").offsetHeight + "px";
   $("#lm-viewer").classList.remove("hidden");
   resize(); wake();
-  registerOverlay("landmarks", { root: $("#lm-viewer"), suspend: park, resume: wake, drop: close });
+  registerOverlay(NAV.area === "tools" ? "tools" : "landmarks", { root: $("#lm-viewer"), suspend: park, resume: wake, drop: close });
   // Schlägt das Laden fehl, darf nicht die vorige Landmarke unter den Knöpfen stehen bleiben
   clear();
   const foreign = !group && lmItem(id)?.foreign;
-  $("#lm-title").textContent = group?.name || lmItem(id)?.name || "";
+  for (const b of ["#lm-v-change", "#lm-v-photos", "#lm-prev", "#lm-next"]) $(b).classList.toggle("hidden", !!ext);
+  $("#lm-title").textContent = group?.name || ext?.title || lmItem(id)?.name || "";
   $("#lm-info").textContent = "";
   $("#lm-v-photos").disabled = !!(group || foreign);
   $("#lm-v-change").textContent = group ? "Gruppe ändern" : foreign ? "Durch eigenes Modell ersetzen" : "Landmarke ändern";
@@ -111,7 +113,7 @@ async function open(id) {
   const found = [], failed = [];
   for (const m of group ? group.members : [id]) {
     if (group) status(`Modell ${found.length + failed.length + 1} von ${group.members.length} wird erzeugt …`);
-    try { found.push(await post("/api/landmarks_mesh", { id: m })); } catch (e) { failed.push(e.message); }
+    try { found.push(await (ext ? post("/api/packs_mesh", { source: ext.source, key: id }) : post("/api/landmarks_mesh", { id: m }))); } catch (e) { failed.push(e.message); }
     if (no !== W.no) return;
   }
   if (!found.length) { status("Fehler: " + failed[0]); return; }

@@ -532,3 +532,20 @@ path.ot-sel { stroke: #fff; stroke-width: 4; fill: #fff; fill-opacity: .18; }
 path.ot-sel-pack { fill: none; }
 .ot-id { color: #c3c8d2; font: 11px/14px sans-serif; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
 .ot-id.on { color: #fff; font-weight: 700; }
+/* Tools */
+.pt-view { position: absolute; z-index: 900; left: 0; top: 0; bottom: 0; width: min(46%, 620px); box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--bg, #0f1115); border-right: 1px solid var(--line); }
+.pt-view.hidden { display: none; }
+.pt-head { display: flex; gap: 10px; align-items: center; }
+.pt-head h2 { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.pt-tree { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 0; }
+.pt-tree li, .pt-list li { display: flex; gap: 8px; align-items: center; }
+.pt-tree li { padding: 7px 10px; margin: 0 0 5px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+.pt-tree li.sel { border-color: var(--accent); }
+.pt-tree input[type=checkbox] { width: auto; margin: 0; }
+.pt-tree .pt-l0 .lm-go { font-weight: 600; }
+.pt-tree .pt-l1 { margin-left: 22px; }
+.pt-tree .pt-l2 { margin-left: 44px; }
+.pt-list { max-height: 420px; overflow: auto; }
+.pt-list li.pt-changed { box-shadow: inset 3px 0 0 var(--accent); padding-left: 8px; }
+.pt-split { max-height: 260px; overflow: auto; }
+.pt-pop .pt-heading { width: 80px; }

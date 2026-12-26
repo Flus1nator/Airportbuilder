@@ -207,14 +207,14 @@ def set_merge(change: Change, group: str, new: Path, pack: Path, count: str = ""
 
 
 def set_packs(change: Change, ini_before: list[str], ini_after: list[str], merges: list[tuple[Path, Path]],
-              packs: list[Path] = (), count: str = "") -> None:
+              packs: list[Path] = (), count: str = "", replace: bool = False) -> None:
     """Arbeit am Bestand („Tools“): Einträge der scenery_packs.ini, geänderte Dateien fremder Pakete (neue Fassung, Paket)
-    und neue, zusammengeführte Pakete. Eingesetzt wird erst beim Import."""
+    und neue, zusammengeführte Pakete (replace: an die Stelle eines gleichnamigen). Eingesetzt wird erst beim Import."""
     from . import pack_edit
     items: list[dict] = []
     for p in packs:
         mark(p, change, "packs")
-        items.append({"kind": "pack", "name": p.name, "where": str(p), "size": folder_size(p)})
+        items.append({"kind": "pack", "name": p.name, "where": str(p), "size": folder_size(p), **({"replace": True} if replace else {})})
     for new, pack in merges:
         before = pack_edit.differences(pack, new)
         if before:
@@ -232,6 +232,43 @@ def set_packs(change: Change, ini_before: list[str], ini_after: list[str], merge
     change.save()
 
 
+def set_edits(change: Change, before: dict[str, dict | None], after: dict[str, dict | None], names: dict[str, str], count: str) -> None:
+    """Bearbeitung des eigenen Landmarken-Sets ({Kennung: Eintrag in landmarks.load_state()["edits"]}, None = keiner)."""
+    f = change.folder / "landmarken.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"before": before, "after": after}, indent=1), encoding="utf-8")
+    change["groups"]["packs"] = {"state": READY, "size": f.stat().st_size, "count": count, "note": ", ".join(names.get(i, i) for i in list(after)[:6]), "items": [
+        {"kind": "edits", "name": f.name, "where": str(f), "size": f.stat().st_size, "lines": [f"lm:{i}" for i in after]}]}
+    change.event("Bearbeitung des Landmarken-Sets vorbereitet" + (f": {count}" if count else ""))
+    change.save()
+
+
+def _edits(it: dict, settings: dict, root: Path, on: bool, log: Log) -> None:
+    """Bearbeitung einsetzen oder zurücknehmen und das gemeinsame Paket neu schreiben. Gelingt das nicht, gilt der Stand davor."""
+    from . import landmark_pack, landmarks
+    d = json.loads(Path(it["where"]).read_text(encoding="utf-8"))
+    old, new = (d["before"], d["after"]) if on else (d["after"], d["before"])
+    state = landmarks.load_state()
+    was = dict(state["edits"])
+    for i, want in new.items():
+        if (state["edits"].get(i) or None) not in (old.get(i), want):
+            if on:
+                raise ValueError("Das Landmarken-Set wurde seither anders bearbeitet. Bitte die Bearbeitung neu vorbereiten.")
+            continue                                        # inzwischen anders bearbeitet: das Neuere bleibt
+        state["edits"].pop(i, None)
+        if want:
+            state["edits"][i] = want
+    landmarks.save_state(state)
+    if not on and not landmark_pack.folder(root).is_dir():
+        return                                              # das Set steht nicht mehr in X-Plane
+    try:
+        landmark_pack.refresh(settings, root, log)
+    except BaseException:
+        state["edits"] = was
+        landmarks.save_state(state)
+        raise
+
+
 def _ini(it: dict, root: Path, on: bool) -> None:
     """Eigene Änderungen an der scenery_packs.ini einsetzen oder zurücknehmen. Fremde Zeilen bleiben, wie sie sind."""
     d = json.loads(Path(it["where"]).read_text(encoding="utf-8"))
@@ -242,7 +279,7 @@ def _ini(it: dict, root: Path, on: bool) -> None:
         scenery_ini.write(root, lines)
 
 
-def settle_packs(root: Path, log: Log = print) -> None:
+def settle_packs(root: Path, log: Log = print, settings: dict | None = None) -> None:
     """Beim Start: ein Eingriff in fremde Pakete, den ein Absturz unterbrach, geht vollständig zurück."""
     for c in all_changes():
         g = c["groups"].get("packs")
@@ -258,6 +295,8 @@ def settle_packs(root: Path, log: Log = print) -> None:
                         it.pop("replaced")
                 elif it["kind"] == "ini":
                     _ini(it, root, False)
+                elif it["kind"] == "edits" and settings is not None:
+                    _edits(it, settings, root, False, log)
                 else:
                     continue                    # ganze Pakete richtet der nächste Import oder das Rückgängigmachen
                 it.pop("begun", None)
@@ -599,6 +638,10 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
                 it["begun"] = True
                 change.save()
                 _ini(it, root, True)
+            elif it["kind"] == "edits":
+                it["begun"] = True
+                change.save()
+                _edits(it, settings, root, True, log)
             elif it["kind"] == "shared":                    # die eigene Fassung bleibt, das gemeinsame Paket wird neu geschrieben
                 _check_ours(it, change)
                 home = landmark_pack.home(settings, root, change) / it["name"]
@@ -776,12 +819,15 @@ def _merge_out(it: dict, log: Log) -> list[str]:
 
 # ------------------------------------------------------------------ Rückgängig machen, sichern, löschen
 
-def _take_out(change: Change, it: dict, g: dict, mode: str, dest: Path | None, root: Path, log: Log, mover: Mover) -> None:
+def _take_out(change: Change, it: dict, g: dict, mode: str, dest: Path | None, settings: dict, root: Path, log: Log, mover: Mover) -> None:
     """Das Eigene eines Eintrags sichern oder löschen."""
     p = Path(it["where"])
-    if it["kind"] == "ini":
+    if it["kind"] in ("ini", "edits"):
         if (g["state"] == ACTIVE or it.get("begun")) and p.is_file():
-            _ini(it, root, False)
+            if it["kind"] == "ini":
+                _ini(it, root, False)
+            else:
+                _edits(it, settings, root, False, log)
         if mode == "backup":
             if p != dest / it["name"]:
                 _go(change, it, dest / it["name"], mover)
@@ -880,7 +926,7 @@ def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, ro
         raise ValueError(f"„{title}“ baut darauf auf. Bitte zuerst diese spätere Änderung rückgängig machen.")
     lines = {x for g in names if change["groups"][g]["state"] == ACTIVE for i in change["groups"][g]["items"] for x in i.get("lines") or []}
     if lines and (title := _later_lines(change, lines)):
-        raise ValueError(f"„{title}“ hat danach dieselben Einträge der scenery_packs.ini geändert. Bitte zuerst diese spätere Änderung rückgängig machen.")
+        raise ValueError(f"„{title}“ hat danach dieselben Einträge geändert. Bitte zuerst diese spätere Änderung rückgängig machen.")
 
     _settle(change, root)
     _check_free([Path(i["where"]) for g in names if change["groups"][g]["state"] == ACTIVE for i in change["groups"][g]["items"] if i["kind"] == "pack"])
@@ -891,7 +937,7 @@ def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, ro
             landmark_pack.rebuild(settings, root, change, False, log)
         for it in g["items"]:
             if not it.get("away") or (it["away"] == "backup" and mode == "delete"):     # nach einem Abbruch nicht noch einmal
-                _take_out(change, it, g, mode, dest, root, log, mover)
+                _take_out(change, it, g, mode, dest, settings, root, log, mover)
                 it["away"] = mode
                 change.save()
             _put_back(change, it, key, root, log, mover)
@@ -1079,7 +1125,7 @@ def merge(new: Change, old: Change, others: list[Change]) -> Change:
         mine = {_norm(i["target"]): i for i in ng["items"] if i.get("target")}
         rest = [i for i in og["items"] if not (i.get("target") and _norm(i["target"]) in mine)]
         pairs = [(mine[_norm(i["target"])], i) for i in og["items"] if i not in rest]
-        if any(i["kind"] in ("merge", "shared", "ini") for pair in pairs for i in pair):
+        if any(i["kind"] in ("merge", "shared", "ini", "edits") for pair in pairs for i in pair):
             raise ValueError(f"{LABELS[key]}: Änderungen an gemeinsamen oder fremden Paketen lassen sich nicht zusammenführen." + NEW_HINT)
         if (og["state"] == ACTIVE and ng["state"] != ACTIVE) or (og["state"] == SAVED and ng["state"] not in (ACTIVE, SAVED)):
             raise ValueError(f"{LABELS[key]}: Der neue Stand ist nicht so weit wie der alte. Bitte ihn zuerst importieren." + " Oder „Neuen Eintrag anlegen“ wählen.")

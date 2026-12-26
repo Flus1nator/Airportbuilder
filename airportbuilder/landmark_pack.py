@@ -86,7 +86,9 @@ def current(root: Path) -> dict[str, dict]:
 
 
 def groups(root: Path, change: "Change | None" = None, on: bool = True) -> list[dict]:
-    """Gruppen des gemeinsamen Pakets. Je Landmarke gilt die neueste Änderung, eine leere Gruppe fällt weg."""
+    """Gruppen des gemeinsamen Pakets. Je Landmarke gilt die neueste Änderung, eine leere Gruppe fällt weg.
+    Was der Reiter „Tools“ herausgelöst hat („alone“), gehört zu keiner."""
+    alone = {i for i, x in landmarks.load_state()["edits"].items() if x.get("alone")}
     out: dict[str, dict] = {}
     own = [c for c in _active(root) if change is None or c["id"] != change["id"]] + ([change] if change is not None and on else [])
     for c in own:
@@ -94,7 +96,7 @@ def groups(root: Path, change: "Change | None" = None, on: bool = True) -> list[
         for g in out.values():
             g["members"] = [i for i in g["members"] if i not in mine]
         for g in c.get("landmark_groups") or []:
-            members = [i for i in g["members"] if i in mine]
+            members = [i for i in g["members"] if i in mine and i not in alone]
             have = out.setdefault(g["id"], {"id": g["id"], "name": g["name"], "members": []})
             have["name"] = g["name"]
             have["members"] += [i for i in members if i not in have["members"]]

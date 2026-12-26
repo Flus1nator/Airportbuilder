@@ -3,9 +3,9 @@
 "use strict";
 
 const NAV = { area: "airport", view: "buildings", mark: new Map(), auto: new Map(),
-  step: { airport: "airport", orthos: "tiles", landmarks: "lm-area", route: "route-plan" } };
+  step: { airport: "airport", orthos: "tiles", landmarks: "lm-area", route: "route-plan", tools: "pt-check" } };
 const NAV_STEPS = { airport: ["airport", "buildings", "layout", "lighting", "surroundings", "ap-import"], orthos: ["tiles", "scope", "make"],
-  landmarks: ["lm-area", "lm-pick", "lm-check", "lm-view", "lm-import"], route: ["route-plan", "route-quality", "route-result"] };
+  landmarks: ["lm-area", "lm-pick", "lm-check", "lm-view", "lm-import"], route: ["route-plan", "route-quality", "route-result"], tools: ["pt-check", "pt-list", "pt-merge", "pt-dive"] };
 const NAV_VIEWS = ["buildings", "library", "import"];       // Unteransichten des Schritts „Gebäude“
 const NAV_AREAS = ["airport", "orthos", "landmarks", "route", "tools", "changes", "settings"];
 

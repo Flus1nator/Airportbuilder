@@ -11,12 +11,11 @@ from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterable
 
-from . import changes, changes_api, custompack, landmark_groups, landmark_import, landmark_pack, landmarks, landmarks_api, links, pack_edit, pack_items, scenery_ini
-from .dsf import tile_name, tile_of
+from . import changes, changes_api, custompack, landmark_groups, landmark_import, landmark_pack, landmarks, landmarks_api, links, pack_edit, pack_items, scenery_ini, userlib
+from .base import Assets, _find_file
+from .dsf import find_dsftool, tile_name, tile_of
 from .geo import distance_m
-from .imagery import texture_paths
 from .pack_items import PackInfo, PackItem
-from .tools import find_dsftool
 
 if TYPE_CHECKING:
     from .server import AppState
@@ -118,7 +117,10 @@ def _busy(st: "AppState") -> None:
 
 
 def _tool(st: "AppState") -> Path:
-    return find_dsftool(Path(st.settings["dsftool"]) if st.settings.get("dsftool") else None)
+    tool = find_dsftool(st.settings.get("dsftool") or None, st.root)
+    if tool is None:
+        raise ValueError("Dafür wird DSFTool gebraucht (Einstellungen: Ordner mit DSFTool und DDSTool).")
+    return tool
 
 
 def _prepared(st: "AppState", title: str, fill) -> dict:
@@ -127,9 +129,7 @@ def _prepared(st: "AppState", title: str, fill) -> dict:
     try:
         notes = fill(c) or []
     except BaseException:
-        changes.remove(c.folder, quiet=True)
-        if c["groups"]:
-            changes.discard(c)
+        changes.discard(c)
         raise
     return {"change": changes_api.view(c), "notes": notes}
 
@@ -261,13 +261,27 @@ def api_merge(st: "AppState", body: dict) -> dict:
 
 def _tree(st: "AppState", info: PackInfo) -> dict:
     """Region (Kachel) > Gruppe > Landmarke. Die Oberfläche baut den Baum aus tile und group."""
-    alone = {} if info.own else {i.group: 0 for i in info.items}
+    used = {i.group for i in info.items}
+    edits = landmarks.load_state()["edits"] if info.own else {}
+    own = landmark_pack.current(st.root) if info.own else {}
     items = [{"key": i.key, "name": i.name, "path": "" if info.own else i.path, "lat": i.lat, "lon": i.lon, "heading": i.heading,
-              "tile": tile_name(i.tile), "group": i.group, "on": i.on} for i in info.items]
+              "tile": tile_name(i.tile), "group": i.group, "on": i.on, "home": _home(info, i, own, edits)} for i in info.items]
     return {"title": info.title, "folder": str(info.folder), "own": info.own, "items": items, "notes": info.notes,
-            "groups": [{"id": k, "name": v} for k, v in info.groups.items() if info.own or k in alone],
+            "groups": [{"id": k, "name": v} for k, v in info.groups.items() if k in used],
             "installed": not info.own and links.same(info.folder.parent, st.root / "Custom Scenery"),
             "locked": "" if info.own else _why_locked(info.folder)}
+
+
+def _home(info: PackInfo, i: PackItem, own: dict[str, dict], edits: dict[str, dict]) -> dict | None:
+    """Ursprüngliche Stelle, wenn der Eintrag verschoben ist."""
+    if info.own:
+        if "lat" not in (edits.get(i.key) or {}):
+            return None
+        lat, lon, heading = own[i.key]["lat"], own[i.key]["lon"], float(own[i.key].get("heading") or 0)
+    else:
+        it = pack_items.placement(info, i.key)
+        lat, lon, heading = it.lat, it.lon, it.heading
+    return None if (lat, lon, heading) == (i.lat, i.lon, i.heading) else {"lat": lat, "lon": lon, "heading": heading}
 
 
 def _why_locked(pack: Path) -> str:
@@ -291,22 +305,31 @@ def api_open(st: "AppState", body: dict) -> dict:
     return _tree(st, info)
 
 
-def _missing(st: "AppState", info: PackInfo, i: PackItem, files: dict[str, str]) -> str:
-    """„Modell fehlt“, „Textur fehlt“ oder "". files merkt das Ergebnis je Datei."""
-    if i.path in files:
-        return files[i.path]
-    f = pack_items.local_file(info.folder, i.path) or st.library().resolve(i.path)
-    if f is None or not Path(f).is_file():
-        out = "Modell fehlt"
-    elif Path(f).suffix.lower() == ".agp":
-        out = ""
-    else:
-        try:
-            out = "" if all(p.is_file() for p in texture_paths(Path(f))) else "Textur fehlt"
-        except (OSError, ValueError):
-            out = "Modell nicht lesbar"
-    files[i.path] = out
-    return out
+def _state_of(assets: Assets, path: str) -> str:
+    """„Modell fehlt“, „Textur fehlt“ oder ""."""
+    f = assets.resolve(path)
+    if f is None:
+        return "Modell fehlt"
+    try:
+        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return "Modell nicht lesbar"
+    for tok in (x.split(None, 1) for x in lines):
+        if len(tok) == 2 and tok[0] in ("TEXTURE", "TEXTURE_LIT"):
+            t = f.parent / tok[1].strip().replace("\\", "/")
+            if not any(p.is_file() for p in (t, t.with_suffix(".dds"), t.with_suffix(".png"))) and _find_file(f.parent, tok[1].strip().replace("\\", "/")) is None:
+                return "Textur fehlt"
+    return ""
+
+
+def _models(e: dict) -> list[str]:
+    """Modelle einer eigenen Landmarke. Berechnete Körper (ohne item und raw) entstehen beim Bauen und fehlen nie."""
+    if e.get("raw"):
+        return [r["path"] for r in e["raw"]]
+    try:
+        return [userlib.load_item(e["item"])["obj"]] if e.get("item") else []
+    except ValueError:
+        return ["(fehlt)"]
 
 
 def api_check(st: "AppState", body: dict) -> dict:
@@ -314,17 +337,15 @@ def api_check(st: "AppState", body: dict) -> dict:
     info = _open(st, str(body.get("source") or ""))
     found: dict[str, str] = {}
     files: dict[str, str] = {}
+    assets = Assets(st.root, st.library(), info.folder)
     cells: dict[tuple[int, int], list[PackItem]] = defaultdict(list)
     own = landmark_pack.current(st.root) if info.own else {}
     for i in info.items:
-        if info.own:
-            e = own[i.key]
-            bad = "Modell fehlt" if any(pack_items.local_file(landmark_pack.folder(st.root), r["path"]) is None and not st.library().resolve(r["path"])
-                                        for r in e.get("raw") or []) else ""
-        else:
-            bad = _missing(st, info, i, files)
-        if bad:
-            found[i.key] = bad
+        for path in _models(own[i.key]) if info.own else [i.path]:
+            if path not in files:
+                files[path] = _state_of(assets, path)
+            if files[path]:
+                found.setdefault(i.key, files[path])
         cells[math.floor(i.lat / 1e-3), math.floor(i.lon / 1e-3)].append(i)
     for (y, x), here in cells.items():
         near = [b for dy in (-1, 0, 1) for dx in (-1, 0, 1) for b in cells.get((y + dy, x + dx), ())]
@@ -357,7 +378,7 @@ def _under_mesh(root: Path, pack: Path) -> dict[str, str]:
 # ------------------------------------------------------------------ Deepdive: anwenden
 
 def _wanted(info: PackInfo, body: dict) -> tuple[set[str], dict[str, tuple[float, float, float]]]:
-    """Der vollständige gewünschte Zustand des Pakets: was aus ist und was woanders steht als im Original."""
+    """(alles, was aus sein soll, neue Lagen als (Länge, Breite, Kurs))"""
     keys = {i.key: i for i in info.items}
     off = {str(k) for k in body.get("off") or []}
     moved = {}
@@ -407,7 +428,7 @@ def _apply_own(st: "AppState", info: PackInfo, body: dict) -> dict:
 
 
 def api_apply(st: "AppState", body: dict) -> dict:
-    """{source, off, moved, split}: off und moved nennen den vollständigen gewünschten Zustand."""
+    """{source, off, moved, split}: off ist vollständig, moved nennt nur, was neu verschoben wird."""
     _busy(st)
     st.log_lines.clear()
     info = _open(st, str(body.get("source") or ""))
@@ -418,6 +439,7 @@ def api_apply(st: "AppState", body: dict) -> dict:
     if not _tree(st, info)["installed"]:
         raise ValueError("Bearbeiten lässt sich nur ein Paket in „Custom Scenery“. Dieses hier zuerst mit Schritt 3 übernehmen.")
     off, moved = _wanted(info, body)
+    moved = {**{i.key: (i.lon, i.lat, i.heading) for i in info.items}, **moved}      # frühere Verschiebungen bleiben
     moved = {k: v for k, v in moved.items() if not _at_home(info, k, v)}
 
     def fill(c: changes.Change) -> list[str]:
@@ -510,6 +532,8 @@ def api_mesh(st: "AppState", body: dict) -> dict:
         raise ValueError("Den Eintrag gibt es in diesem Paket nicht (mehr).")
     it = pack_items.placement(info, i.key)
     f = pack_items.local_file(info.folder, it.path)
+    if f:
+        st.meshes.base_files[str(f)] = f
     raw = {"path": str(f) if f else it.path, "windings": it.windings, "param": it.param}
     return landmarks_api.foreign_mesh(st, {"name": i.name, "lat": it.lat, "lon": it.lon, "heading": i.heading, "height": 10.0, "source": info.title}, raw)
 

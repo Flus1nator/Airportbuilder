@@ -48,6 +48,15 @@
   <div id="map-hint" class="map-hint hidden"></div>
   <details id="map-legend" class="map-legend" open><summary>Legende</summary><div id="map-legend-rows"></div></details>
 
+  <section id="pt-view" class="pt-view hidden" aria-labelledby="pt-title">
+    <div class="pt-head"><h2 id="pt-title">Deepdive</h2><button type="button" id="pt-dive-close" class="btn tiny" aria-label="Paket schließen">✕</button></div>
+    <div class="action-row"><button type="button" id="pt-check" class="btn">Prüfen</button><button type="button" id="pt-update" class="btn">Aktualisieren …</button><button type="button" id="pt-split" class="btn">Gruppe aufteilen …</button></div>
+    <div id="pt-newer-box" class="hidden"><div class="row"><input id="pt-newer" class="grow" type="text" placeholder="Neue Fassung: Ordner oder ZIP" aria-label="Neue Fassung" spellcheck="false"><button type="button" id="pt-newer-go" class="btn">Vorbereiten</button></div>
+      <button type="button" id="pt-newer-zip" class="btn tiny">ZIP auswählen</button><input id="pt-newer-file" type="file" accept=".zip" class="hidden"></div>
+    <div id="pt-notes" class="muted small"></div>
+    <ul id="pt-tree" class="pt-tree"></ul>
+  </section>
+
   <aside class="sidebar">
     <section class="area" id="area-airport">
       <header class="area-head"><div class="work-banner hidden" data-banner="airport" role="status"></div>
@@ -566,18 +575,57 @@
       <header class="area-head"><div class="work-banner hidden" data-banner="tools" role="status"></div>
         <div class="area-title"><h2>Tools</h2><button type="button" class="btn" data-save="tools" disabled>Speichern</button></div><div class="muted small">Vorhandene Szeneriepakete bearbeiten</div>
         <button type="button" class="btn wide hidden" data-restore="tools">Letzten Stand öffnen</button></header>
-      <div class="steps" id="tab-tools"></div>
+      <div class="steps" id="tab-tools">
+        <section class="step" id="step-pt-check">
+          <div class="step-row"><button type="button" class="step-no" data-done="pt-check" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-check" aria-expanded="false" aria-controls="body-pt-check"><span class="step-title">Szenerien prüfen</span><span class="step-sub muted small">Reihenfolge, doppelte und fehlende Pakete</span></button></h3></div>
+          <div class="step-body" id="body-pt-check">
+            <div id="si-info" class="muted small">Prüft die scenery_packs.ini auf falsche Reihenfolge, doppelte und fehlende Pakete.</div>
+            <button id="si-check" class="btn wide">Szenerie-Check starten</button>
+            <ul id="si-list" class="rt-tiles"></ul>
+            <button id="si-fix" class="btn primary wide hidden">Korrektur übernehmen</button>
+          </div>
+        </section>
+        <section class="step" id="step-pt-list">
+          <div class="step-row"><button type="button" class="step-no" data-done="pt-list" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-list" aria-expanded="false" aria-controls="body-pt-list"><span class="step-title">Pakete ein- und ausschalten</span><span class="step-sub muted small">scenery_packs.ini</span></button></h3></div>
+          <div class="step-body" id="body-pt-list">
+            <input id="pt-filter" type="search" placeholder="Pakete filtern" aria-label="Pakete filtern">
+            <ul id="pt-list" class="list lm-list pt-list"></ul>
+            <div id="pt-list-info" class="muted small"></div>
+            <button type="button" id="pt-list-reset" class="btn tiny hidden">Liste zurücksetzen</button>
+          </div>
+        </section>
+        <section class="step" id="step-pt-merge">
+          <div class="step-row"><button type="button" class="step-no" data-done="pt-merge" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-merge" aria-expanded="false" aria-controls="body-pt-merge"><span class="step-title">Pakete zusammenführen</span><span class="step-sub muted small">ZIP oder Ordner</span></button></h3></div>
+          <div class="step-body" id="body-pt-merge">
+            <select id="pt-merge-pick" aria-label="Paket aus X-Plane hinzufügen"></select>
+            <div class="row"><input id="pt-source" class="grow" type="text" placeholder="Ordner oder ZIP" aria-label="Ordner oder ZIP" spellcheck="false"><button type="button" id="pt-source-add" class="btn">Hinzufügen</button></div>
+            <button type="button" id="pt-source-zip" class="btn wide">+ ZIP auswählen</button><input id="pt-source-file" type="file" accept=".zip" class="hidden">
+            <ul id="pt-sources" class="list lm-list"></ul>
+            <label class="check"><input type="radio" name="pt-to" id="pt-to-set" checked> in mein Landmarken-Set</label>
+            <label class="check"><input type="radio" name="pt-to" id="pt-to-new"> als neues Paket</label>
+            <input id="pt-name" class="hidden" type="text" maxlength="60" placeholder="Name des neuen Pakets" aria-label="Name des neuen Pakets">
+            <button type="button" id="pt-merge" class="btn accent wide" disabled>Zusammenführen</button>
+            <div class="muted small">Die Quellen werden ausgeschaltet, nicht gelöscht.</div>
+          </div>
+        </section>
+        <section class="step" id="step-pt-dive">
+          <div class="step-row"><button type="button" class="step-no" data-done="pt-dive" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-dive" aria-expanded="false" aria-controls="body-pt-dive"><span class="step-title">Deepdive</span><span class="step-sub muted small">Paket öffnen und einzeln bearbeiten</span></button></h3></div>
+          <div class="step-body" id="body-pt-dive">
+            <div class="row"><input id="pt-dive-path" class="grow" type="text" placeholder="Ordner oder ZIP" aria-label="Paket zum Öffnen" spellcheck="false"><button type="button" id="pt-dive-open" class="btn">Öffnen</button></div>
+            <button type="button" id="pt-dive-zip" class="btn wide">ZIP auswählen</button><input id="pt-dive-file" type="file" accept=".zip" class="hidden">
+            <div class="muted small">Oder in Schritt 2 auf den Namen eines Pakets klicken.</div>
+          </div>
+        </section>
+      </div>
+      <div class="foot">
+        <b id="pt-count">0 Änderungen vorgemerkt</b>
+        <div class="muted small">Jede lässt sich unter „Änderungen“ zurücknehmen.</div>
+        <button type="button" id="pt-apply" class="btn accent wide" disabled>Übernehmen</button>
+      </div>
     </section>
     <section class="area" id="area-changes">
       <header class="area-head"><h2>Änderungen</h2><div class="muted small">Importieren, rückgängig machen, ins Backup verschieben</div></header>
       <div class="steps plain" id="tab-changes">
-      <div class="card">
-        <div class="card-title">Reihenfolge der Szenerien</div>
-        <div id="si-info" class="muted small">Prüft die scenery_packs.ini auf falsche Reihenfolge, doppelte und fehlende Pakete.</div>
-        <button id="si-check" class="btn wide">Szenerie-Check starten</button>
-        <ul id="si-list" class="rt-tiles"></ul>
-        <button id="si-fix" class="btn primary wide hidden">Korrektur übernehmen</button>
-      </div>
       <p id="ch-empty" class="muted small hidden">Hier steht später alles, was der Airportbuilder erzeugt und in X-Plane geändert hat.</p>
       <div id="ch-list"></div>
       <div class="acts"><button type="button" id="ch-archive-go" class="btn" disabled>Markierte archivieren</button></div>
@@ -946,6 +994,7 @@
 <script src="/static/drafts.js"></script>
 <script src="/static/landmarks.js"></script>
 <script src="/static/lmgroups.js"></script>
+<script src="/static/packtools.js"></script>
 <script src="/static/region.js"></script>
 <script src="/static/claude.js"></script>
 <script type="module" src="/static/viewer.js"></script>

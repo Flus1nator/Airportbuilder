@@ -131,15 +131,23 @@ def api_mesh(st: AppState, body: dict) -> dict:
         e = next((x for x in landmarks.load_state()["custom"] if x["id"] == e["id"]), e)
     if e.get("model") == "site" and not e.get("item"):
         raise ValueError(f"„{e['name']}“ ist noch nicht erzeugt.")
+    return _mesh_of(st, e, [] if body.get("plain") else _around(st, e))
+
+
+def _around(st: AppState, e: dict) -> list[dict]:
+    """Luftbilder der Umgebung. Ohne X-Plane-Ordner oder Luftbilder bleibt der Boden grün."""
     ortho = []
-    if not body.get("plain"):
-        try:
-            for t in find_textures(st.root, expand_bbox([e["lat"]], [e["lon"]], 400)):
-                st.ortho[t.key] = t.path
-                s, w, n, o = t.bounds
-                ortho.append({"key": t.key, "bounds": [[s, w], [n, o]], "zoom": t.zoom})
-        except (OSError, ValueError):           # ohne X-Plane-Ordner oder Luftbilder: grüner Boden
-            pass
+    try:
+        for t in find_textures(st.root, expand_bbox([e["lat"]], [e["lon"]], 400)):
+            st.ortho[t.key] = t.path
+            s, w, n, o = t.bounds
+            ortho.append({"key": t.key, "bounds": [[s, w], [n, o]], "zoom": t.zoom})
+    except (OSError, ValueError):
+        pass
+    return ortho
+
+
+def _mesh_of(st: AppState, e: dict, ortho: list[dict]) -> dict:
     out = {"name": e["name"], "height": e["height"], "lat": e["lat"], "lon": e["lon"], "heading": e.get("heading") or 0,
            "source": e.get("source", ""), "ortho": ortho}
     if e.get("item"):
@@ -157,6 +165,12 @@ def api_mesh(st: AppState, body: dict) -> dict:
                 "more": [{"mesh": d, "tex": d.get("tex")} for d in found[1:]]}
     mesh = landmarks.build_mesh(e)
     return {**out, "triangles": mesh.triangles, "note": e.get("note", ""), "mesh": mesh.json(""), "texture": _png(textures(mesh)[0])}
+
+
+def foreign_mesh(st: AppState, e: dict, raw: dict) -> dict:
+    """Netz eines Objekts, das nicht zu den Landmarken gehört, mit denselben Feldern wie api_mesh."""
+    e = {**e, "id": "", "raw": [raw]}
+    return _mesh_of(st, e, _around(st, e))
 
 
 def api_osm(st: AppState, body: dict) -> dict:
