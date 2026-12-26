@@ -3,7 +3,7 @@
   "name": "airportbuilder",
   "display_name": "Airportbuilder",
   "version": "0.0.0",
-  "description": "Liest das im Baukasten von Airportbuilder offene Gebäude und schlägt Änderungen daran vor.",
+  "description": "Baut im Airportbuilder: Gebäude im Baukasten ändern und Aufträge für Flughafen, Orthos, Landmarken und Route erledigen.",
   "author": { "name": "Airportbuilder" },
   "server": {
     "type": "node",
@@ -13,7 +13,12 @@
   "tools": [
     { "name": "gebaeude_lesen", "description": "Liest das im Baukasten offene Gebäude mit Standort, Umriss, Fotos und Luftbild." },
     { "name": "gebaeude_aendern", "description": "Schlägt eine Änderung am offenen Gebäude vor." },
-    { "name": "gebaeude_ansicht", "description": "Zeigt das Modell von allen Seiten als Bild." }
+    { "name": "gebaeude_ansicht", "description": "Zeigt das Modell von allen Seiten als Bild." },
+    { "name": "auftrag_lesen", "description": "Liest den im Airportbuilder offenen Auftrag mit allen Angaben und Bildern." },
+    { "name": "karte_suchen", "description": "Sucht für den Auftrag einen Ort, ein Gewässer oder ein Bauwerk in der Karte." },
+    { "name": "auftrag_objekt", "description": "Liefert ein Objekt des Auftrags, zum Beispiel ein Gebäude oder eine Landmarke." },
+    { "name": "auftrag_ansicht", "description": "Zeigt ein geliefertes Objekt von allen Seiten als Bild." },
+    { "name": "auftrag_fertig", "description": "Beendet den Auftrag mit einem kurzen Satz für den Nutzer." }
   ],
   "compatibility": { "platforms": ["win32", "darwin"], "runtimes": { "node": ">=16.0.0" } }
 }

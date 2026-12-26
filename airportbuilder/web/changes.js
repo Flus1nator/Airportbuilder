@@ -1,4 +1,4 @@
-/* Änderungen am Simulator: importieren, rückgängig machen, ins Backup verschieben, löschen. Dazu der Szenerie-Check. */
+/* Änderungen am Simulator: importieren, rückgängig machen, ins Backup verschieben, löschen. */
 "use strict";
 
 const CH = { list: [], backup: "", picked: new Map(), marked: new Set(), open: new Set() };
@@ -190,25 +190,5 @@ $("#ch-archive-by").addEventListener("change", drawChanges);
 $("#ch-archive-list").addEventListener("toggle", (e) => {
   if (e.target.dataset.key) CH.open[e.target.open ? "add" : "delete"](e.target.dataset.key);
 }, true);
-
-// ------------------------------------------------------------------ Szenerie-Check
-const SI_KIND = { reihenfolge: "Reihenfolge", doppelt: "doppelt", fehlt: "Ordner fehlt", neu: "neu", verdeckt: "verdeckt" };
-async function checkScenery() {
-  const d = await withBusy("Szenerien werden geprüft …", () => api("/api/scenery/check", {}));
-  if (!d) return;
-  const fix = d.problems.filter((p) => p.fix);
-  $("#si-info").textContent = d.problems.length ? `${d.count} Pakete geprüft, ${d.problems.length} Auffälligkeit${d.problems.length === 1 ? "" : "en"}. Angekreuzte werden korrigiert.` : `${d.count} Pakete geprüft, alles in Ordnung.`;
-  $("#si-list").innerHTML = d.problems.map((p, i) => `<li class="si-row">${p.fix ? `<input type="checkbox" id="si-${i}" data-key="${esc(`${p.kind}|${p.pack}`)}"${p.away ? "" : " checked"}>` : '<span class="ch-gap"></span>'}
-    <label for="si-${i}"><b>${esc(p.pack)}</b><span class="small">${esc(p.text[0].toUpperCase() + p.text.slice(1))}${/[.!]$/.test(p.text) ? "" : "."}</span>${p.fix ? `<span class="muted small">${esc(p.fix)}</span>` : ""}</label>
-    <span class="pill ${p.kind === "verdeckt" ? "rt-old" : "ch-back"}">${SI_KIND[p.kind]}</span></li>`).join("");
-  $("#si-fix").classList.toggle("hidden", !fix.length);
-}
-$("#si-check").addEventListener("click", checkScenery);
-$("#si-fix").addEventListener("click", async () => {
-  const skip = $$("#si-list input:not(:checked)").map((x) => x.dataset.key);
-  try { await api("/api/scenery/fix", { skip }); } catch (e) { alert(e.message); return; }
-  logLine("scenery_packs.ini korrigiert, die vorige Fassung liegt als .bak daneben.");
-  await checkScenery();
-});
 
 window.addEventListener("ab-nav", () => { if (NAV.area === "changes" && CH.seen !== "changes") refreshChanges(); CH.seen = NAV.area; });

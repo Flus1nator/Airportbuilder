@@ -77,10 +77,10 @@ async function withBusy(text, fn) {
 }
 function setDirty(v = true) {
   S.dirty = v;
+  if (v) { S.imported = false; touch("airport"); }
   setTimeout(reportUnsaved);
   if (v) scheduleXpPreview();
   $("#dirty").textContent = v ? "● ungespeichert" : "";
-  $("#btn-save").classList.toggle("hidden", !v);
   if (v) S.builtNote = "";
   drawAirportBar();
 }
@@ -118,7 +118,25 @@ L.control.scale({ imperial: false }).addTo(map);
 map.pm.setLang("de");
 map.pm.setGlobalOptions({ snappable: true, snapDistance: 12, allowSelfIntersection: false });
 
+// Reiter mit eigener Karte: Dort ist der geöffnete Flughafen nur ausgeblendet, er bleibt offen
+const airportAway = () => ["orthos", "landmarks", "route", "tools"].includes(NAV.area);
+let awayLayers = null;
+window.addEventListener("ab-nav", () => {
+  if (airportAway() && !awayLayers) {
+    stopEditing(); stopPlacing(); if (S.project) stopImportMove();
+    map.pm.disableDraw(); map.closePopup();
+    if (S.placing || S.placingImport) { S.placing = S.placingImport = null; hint(""); }
+    awayLayers = [orthoGroup, layoutGroup, labelGroup, signGroup, pointGroup, buildingGroup, highlightGroup, xpGroup, importGroup].filter((g) => map.hasLayer(g));
+    awayLayers.forEach((g) => map.removeLayer(g));
+  } else if (!airportAway() && awayLayers) {
+    awayLayers.forEach((g) => map.addLayer(g));
+    awayLayers = null;
+    updateLabelVisibility();
+  }
+});
+
 function updateLabelVisibility() {
+  if (airportAway()) return;
   const z = map.getZoom();
   const show = (g, opt, minZ) => {
     const want = $(opt).checked && z >= minZ;
@@ -410,6 +428,7 @@ function renderImports() {
       <div class="muted small">${s.converted ?? "?"} Modell-Platzierungen aus ${s.models ?? "?"} Modellen${nEx ? `, ${nEx} bearbeitet` : ""}.
         ${up ? `${up} Texturen für XP12 aufbereitet.` : (s.enhanced === false ? "Texturen unverändert." : "")}
         ${(s.textures_failed || []).length ? `${s.textures_failed.length} Texturen nicht lesbar.` : ""}</div>
+      ${(s.notes || []).map((n) => `<div class="muted small">${esc(n)}</div>`).join("")}
       <label class="check"><input type="checkbox" data-k="enabled" ${e.enabled ? "checked" : ""}> Beim Bauen verwenden</label>
       <label class="check"><input type="checkbox" data-k="replace_generated" ${e.replace_generated ? "checked" : ""}> Ersetzt erzeugte Gebäude an gleicher Stelle</label>
       <label class="check"><input type="checkbox" data-k="use_library" ${e.use_library !== false ? "checked" : ""}> Zugeordnete Bibliotheksobjekte setzen</label>
@@ -904,9 +923,10 @@ map.on("pm:create", (e) => {
 });
 map.on("pm:drawend", () => hint(""));
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { stopPlacing(); map.pm.disableDraw(); S.placing = null; S.placingImport = null; hint(""); stopEditing(); }
+  if (e.key === "Escape" && !airportAway()) { stopPlacing(); map.pm.disableDraw(); S.placing = null; S.placingImport = null; hint(""); stopEditing(); }
 });
 map.on("click", (e) => {
+  if (airportAway()) return;
   if (S.ghost) return dropGhost(e.latlng, e.originalEvent.shiftKey);
   if (S.placing) return placePoint(e.latlng);
   if (S.placingImport) {
@@ -1108,9 +1128,13 @@ async function openAirport(reload) {
   if (!icao) return;
   if (S.dirty && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
   if (reload && !confirm("Gebäude neu laden? Eigene Gebäude-Änderungen an diesem Airport gehen verloren.")) return;
+  // Ein im Hintergrund geparkter Baukasten gehört zum bisherigen Flughafen
+  if (builderDirty() && overlayArea($("#pb-root")) === "airport" && !confirm("Nicht gespeicherte Änderungen am Gebäude im Baukasten verwerfen?")) return;
+  if (texDirty() && overlayArea($("#texedit")) === "airport" && !confirm("Nicht gespeicherte Änderungen an der Textur verwerfen?")) return;
   const d = await withBusy(`${icao} wird geladen …`, () => api("/api/open", { icao, reload_buildings: !!reload }));
   if (!d) return;
-  stopPlacing(); map.closePopup(); S.builtNote = "";
+  stopPlacing(); map.closePopup(); S.builtNote = ""; S.imported = false;
+  closeOverlays("airport");
   resetSteps("airport"); S.group = "";
   S.layout = d.layout; S.project = d.project; S.ortho = d.ortho; S.baseSources = d.base_sources; window.AB_forgetUndo();
   drawBaseSources();
@@ -1126,19 +1150,21 @@ async function openAirport(reload) {
   searchSceneries(icao, false);
   logLine(`${icao} ${d.layout.name}: ${S.project.buildings.length} Gebäude, ${S.ortho.length} Luftbild-Kacheln. Quellen: ${S.project.sources.join(", ")}`);
 }
-// Beim Wechsel zu Orthos, Landmarken oder Route: Flughafen schließen und die Karte leeren. false = abgebrochen
-async function closeAirport() {
+// Flughafen schließen und seine Kartenebenen leeren. discard: nicht fragen, Ungespeichertes verwerfen. false = abgebrochen
+async function closeAirport({ discard = false } = {}) {
   if (!S.project) return true;
-  if (S.dirty) {
+  if (S.dirty && !discard) {
     const v = await ask(`${S.project.icao} schließen`, "<p>Es gibt Änderungen, die noch nicht gespeichert sind.</p>",
       [["", "Abbrechen"], ["drop", "Verwerfen"], ["save", "Speichern und schließen", "primary"]]);
     if (!v) return false;
-    if (v === "save") { try { await api("/api/save", { project: S.project }); logLine("Projekt gespeichert."); } catch (e) { alert(e.message); return false; } }
+    if (v === "save") { try { await workSave("airport"); } catch (e) { alert(e.message); return false; } }
   }
   const icao = S.project.icao;
-  stopEditing(); stopPlacing(); stopImportMove(); selectBuilding(null); map.closePopup(); clearTimeout(xpTimer);
+  closeOverlays("airport");
+  stopEditing(); stopPlacing(); stopImportMove(); map.pm.disableDraw(); selectBuilding(null); map.closePopup(); clearTimeout(xpTimer);
   S.importData = {}; S.impSel = null; S.libType = null; showImportEditor();
-  S.project = S.layout = null; S.ortho = []; S.xp = {}; S.group = ""; S.builtNote = "";
+  S.project = S.layout = null; S.ortho = []; S.xp = {}; S.group = ""; S.builtNote = ""; S.imported = false;
+  $("#icao").value = "";
   S.bLayers.clear(); S.impLayers.clear(); window.AB_forgetUndo();
   for (const g of [orthoGroup, layoutGroup, labelGroup, signGroup, pointGroup, buildingGroup, highlightGroup, xpGroup, importGroup]) g.clearLayers();
   for (const id of ["#b-list", "#b-stats", "#rwy-list", "#twy-list", "#runway-cards", "#point-list", "#suggest-notes", "#ap-set", "#scn-list", "#scn-installed", "#imp-list"]) if ($(id)) $(id).innerHTML = "";
@@ -1149,17 +1175,13 @@ async function closeAirport() {
   for (const [n, t] of [["airport", "Noch keiner geöffnet"], ["buildings", "Zeichnen, einsetzen, eigene Modelle"], ["layout", "Ansehen und beschriften"], ["lighting", "Runways, PAPI, Windsack"], ["surroundings", "Optional"], ["ap-import", "Noch nichts gemerkt"]]) stepInfo(n, t);
   NAV.step.airport = "airport"; NAV.view = "buildings";
   document.title = "Airportbuilder";
-  setDirty(false); drawAirports();
+  setDirty(false); drawAirports(); navDraw();
   logLine(`${icao} geschlossen.`);
   return true;
 }
 $("#open-form").addEventListener("submit", (e) => { e.preventDefault(); openAirport(false); });
 $("#btn-reload").addEventListener("click", () => openAirport(true));
-$("#btn-save").addEventListener("click", async () => {
-  if (!S.project) return;
-  await api("/api/save", { project: S.project });
-  setDirty(false); logLine("Projekt gespeichert.");
-});
+$("#btn-close-airport").addEventListener("click", async () => { if (await closeAirport()) go("airport"); });
 async function buildAirport() {
   if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
   stopEditing();
@@ -1182,6 +1204,7 @@ const airportChange = () => S.project && CH.list.find((c) => c.icao === S.projec
 function drawAirportBar() {
   const c = airportChange();
   for (const id of ["#btn-3d", "#btn-build", "#btn-save", "#ap-commit"]) $(id).disabled = !S.project;
+  $("#btn-close-airport").classList.toggle("hidden", !S.project);
   $("#btn-ap-import").disabled = !c;
   $("#ap-note").textContent = !S.project ? "Zuerst einen Flughafen öffnen." : S.builtNote || (c ? "Erzeugt, aber noch nicht importiert." : "Noch nicht erzeugt.");
 }
@@ -1194,6 +1217,7 @@ async function importAirport() {
   const c = airportChange();
   if (!c || !await importChange(c.id, c.groups.filter((g) => g.state === "erzeugt").map((g) => g.key), c.title)) return;
   S.builtNote = "Importiert. X-Plane zeigt es nach dem nächsten Start.";
+  S.imported = true;
   drawAirportBar(); loadAirports();
 }
 $("#btn-ap-import").addEventListener("click", importAirport);
@@ -1296,7 +1320,8 @@ function settingsInfo() {
   $("#set-extern-n").textContent = ext ? `${b} von ${ext} an` : "keine geladen";
   $("#setg-sources-sub").textContent = `${a + b} an`;
   $("#setg-xp-sub").textContent = $("#set-root").value ? ["Ordner eingetragen", $("#set-ortho").value && "Ortho-Verzeichnis", $("#set-backup").value && "Backup"].filter(Boolean).join(", ") : "X-Plane-Ordner fehlt noch";
-  $("#setg-photos-sub").textContent = [$("#set-photo-commons").checked && "Wikimedia Commons", $("#set-photo-openverse").checked && "Openverse"].filter(Boolean).join(", ") || "Aus";
+  $("#setg-photos-sub").textContent = [["commons", "Wikimedia Commons"], ["openverse", "Openverse"], ["panoramax", "Panoramax"], ["mapillary", "Mapillary"], ["geograph", "Geograph"]]
+    .filter(([k]) => $("#set-photo-" + k)?.checked).map(([, t]) => t).join(", ") || "Aus";
 }
 $("#tab-settings").addEventListener("change", settingsInfo);
 function fillSettings() {
@@ -1389,9 +1414,8 @@ $("#btn-settings").addEventListener("click", async () => {
   $("#set-status").textContent = d.xplane_ok ? "✓ X-Plane-Ordner gefunden, gespeichert." : "✗ Im angegebenen Ordner wurde kein X-Plane 12 gefunden.";
 });
 
-// ------------------------------------------------------------------ Neu starten, Beenden, Update: eine Rückfrage
+// ------------------------------------------------------------------ Bearbeitung beenden, Beenden, Update: eine Rückfrage
 const LEAVE = {
-  restart: { title: "Neu starten?", job: "Ein Neustart bricht den Auftrag ab.", word: "neu starten" },
   quit: { title: "Beenden?", job: "Beenden bricht den Auftrag ab.", word: "beenden" },
   update: { title: "Aktualisieren?", job: "Das Update bricht den Auftrag ab.", word: "aktualisieren" },
 };
@@ -1437,25 +1461,63 @@ const quitApp = () => leaveApp("quit", async (force) => {
   farewell("Airportbuilder wurde beendet. Dieser Tab kann geschlossen werden.");
   return { done: true };
 });
-// Im Browser auf das neue Programm warten (gleiche Adresse, neue Kennung) und die Seite neu laden
-async function awaitRestart(boot) {
-  for (let i = 0; i < 240; i++) {
-    await new Promise((ok) => { setTimeout(ok, 500); });
-    try {
-      if ((await (await fetch("/api/ping", { cache: "no-store" })).json()).boot !== boot) return location.reload();
-    } catch (_) { /* noch nicht da */ }
-  }
-  $(".farewell").textContent = "Der Neustart ist nicht zurückgekommen. Bitte den Airportbuilder neu starten.";
-}
 $("#btn-quit").addEventListener("click", quitApp);
-$("#btn-restart").addEventListener("click", () => leaveApp("restart", async (force) => {
-  const { boot } = await api("/api/ping");
-  const r = await api("/api/restart", { force });
-  if (r.busy) return r;
-  farewell("Airportbuilder startet neu …");
-  if (S.browserMode) awaitRestart(boot);
-  return { done: true };
-}));
+
+// „Bearbeitung beenden“: alle Reiter auf Anfang. Gespeicherte Stände, X-Plane und „Änderungen“ bleiben unberührt.
+// Ein laufender Auftrag wird erst nach Rückfrage abgebrochen. Ergebnis: true, wenn zurückgesetzt wurde.
+async function finishWork() {
+  if (leaving || $("#ask").open) return false;
+  leaving = true;
+  try {
+    const job = await api("/api/busy", {});
+    const unsaved = workUnsaved();
+    const lines = [...(job.busy ? [job.busy, "Das Beenden der Bearbeitung bricht den Auftrag ab.", job.keeps ? "Fertige Texturen bleiben erhalten." : ""] : []),
+      S.dirty && S.project ? `Der Flughafen ${S.project.icao} hat ungespeicherte Änderungen.` : "",
+      builderDirty() ? "Das Gebäude im Baukasten ist nicht gespeichert." : "",
+      texDirty() ? "Änderungen an einer Textur sind nicht gespeichert." : "",
+      ...unsaved.filter((a) => !(a === "airport" && S.dirty)).map((a) => `${WORK_TITLE[a]}: nicht gespeichert.`)].filter(Boolean);
+    let answer = "go";
+    if (lines.length) {
+      const buttons = [["", "Abbrechen"]];
+      if (unsaved.length || S.dirty || builderDirty() || texDirty()) {
+        buttons.push(["go", "Verwerfen und beenden", "danger"]);
+        // Ein Gebäude speichert man im Baukasten selbst, dort fehlt sonst zum Beispiel noch der Name
+        if (!builderDirty() && !texDirty()) buttons.push(["save", "Speichern und beenden", "primary"]);
+      } else buttons.push(["go", "Trotzdem beenden", "danger"]);
+      answer = await ask("Bearbeitung beenden?", lines.map((t) => `<p>${esc(t)}</p>`).join(""), buttons);
+      if (!answer) return false;
+    }
+    if (answer === "save") {
+      for (const area of unsaved) await workSave(area);
+      if (S.dirty && S.project) await workSave("airport");
+    }
+    if (job.busy && !await stopJobs()) return false;
+    await finishAll();
+    setDirty(false);
+    if (window.AB_photo) window.AB_photo.state.dirty = false;
+    logLine("Bearbeitung beendet. Alle Reiter stehen wieder am Anfang.");
+    return true;
+  } catch (e) {
+    logLine("FEHLER: " + e.message); $("#log").classList.remove("hidden");
+    return false;
+  } finally { leaving = false; }
+}
+// Laufende Aufträge anhalten und auf ihr Ende warten, höchstens 30 Sekunden
+async function stopJobs() {
+  busy(true, "Der Auftrag wird abgebrochen …");
+  try {
+    await api("/api/route/cancel", {});
+    await api("/api/auto_cancel", {}).catch(() => {});
+    const end = Date.now() + 30000;
+    let reason;
+    while ((reason = (await api("/api/busy", {})).busy)) {
+      if (Date.now() > end) { alert(`${reason} Bitte warten, bis das fertig ist.`); return false; }
+      await new Promise((ok) => { setTimeout(ok, 200); });
+    }
+    return true;
+  } finally { busy(false); }
+}
+$("#btn-finish").addEventListener("click", finishWork);
 // Das eigene Fenster fragt vor dem Schließen nur nach, wenn die Seite Ungespeichertes gemeldet hat
 let reported = false;
 function reportUnsaved() {

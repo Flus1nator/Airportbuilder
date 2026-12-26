@@ -225,17 +225,15 @@
     window.dispatchEvent(new Event("resize"));          // die 3D-Ansicht passt ihre Breite an
   }
 
-  // Die Einstellungen liegen unter dem Baukasten: ihn solange ausblenden, mit Knopf zurück.
+  // Die Einstellungen sind ein anderer Reiter: Der Baukasten wird geparkt, ein Knopf führt zurück.
   function toSettings() {
-    const opts = C.opts, editor = document.querySelector("#pb-root:not(.hidden)");
+    const opts = C.opts, editor = document.querySelector("#pb-root:not(.hidden)"), from = NAV.area;
     hide();
     if (editor) {
-      editor.classList.add("hidden");
       document.querySelector(".cl-return")?.remove();
       const ret = button("← Zurück zum Baukasten", "btn primary cl-return", () => {
         ret.remove();
-        editor.classList.remove("hidden");
-        window.dispatchEvent(new Event("resize"));
+        goArea(from);
         open(opts);
       }, "cl-return");
       document.body.append(ret);
@@ -274,6 +272,8 @@
     const use = button("Einsetzen", "btn accent", () => decide(true)), drop = button("Verwerfen", "btn", () => decide(false));
     use.dataset.use = drop.dataset.drop = p.id || "";
     row.append(use, drop);
+    // Auf Wunsch gleich einsetzen, aber nie mit Hinweis und nie über eine Änderung von Hand hinweg
+    if (S.settings?.claude_auto && !(p.notes || []).length && JSON.stringify(C.opts.getRecipe().bodies) === sentBodies) queueMicrotask(() => decide(true));
     return make("div", { className: "cl-card" }, [make("p", { textContent: p.summary }), row, state]);
   }
 
@@ -374,6 +374,19 @@
     show(false);
   }
 
+  // Der Baukasten wird mit seinem Reiter geparkt: Panel ausblenden, das Gespräch bleibt
+  function park() {
+    if (!C.root || C.root.classList.contains("hidden")) return false;
+    clearTimeout(C.poll);
+    C.root.classList.add("hidden");
+    document.body.classList.remove("cl-open");
+    return true;
+  }
+  function unpark() {
+    show(true);
+    if (C.way === "desktop") watch();
+  }
+
   // Der Baukasten schließt: Claude Desktop hat dann kein Gebäude mehr
   function close() {
     hide();
@@ -388,7 +401,7 @@
   function extensionHint() {
     if (!el("claude-ext-hint")) {
       el("claude-ways").after(make("div", { id: "claude-ext-hint", className: "muted small",
-        textContent: "Die Erweiterung speicherst du im Baukasten unter „Claude um Hilfe bitten“." }));
+        textContent: "Die Erweiterung speicherst du im Baukasten unter „Claude um Hilfe bitten“ oder im Fenster „Mit Claude“." }));
     }
     return el("claude-ext-hint");
   }
@@ -400,6 +413,7 @@
     el("setg-claude-sub").textContent = WAYS[way];
     el("claude-key-box").classList.toggle("hidden", way !== "api");
     extensionHint().classList.toggle("hidden", way !== "desktop");
+    if (el("claude-auto")) el("claude-auto").checked = !!S.settings?.claude_auto;
   }
 
   async function chooseWay(e) {
@@ -441,6 +455,11 @@
   function wire() {
     if (!el("set-claude")) return;
     for (const r of document.querySelectorAll('input[name="claude-way"]')) r.addEventListener("change", chooseWay);
+    el("claude-auto").addEventListener("change", async (e) => {
+      try { S.settings = (await api("/api/settings", { claude_auto: e.target.checked })).settings; }
+      catch (ex) { alert(ex.message); }
+      showWay();
+    });
     el("set-claude").addEventListener("change", save);
     el("set-claude-test").addEventListener("click", async () => {
       if (await (el("set-claude").value.trim() ? save() : saving) === false) return;
@@ -457,7 +476,7 @@
     settings();
   }
 
-  window.AB_claude = { open, close, settings, sent: () => C.sent, reported: () => C.seen };
+  window.AB_claude = { WAYS, chosenWay, open, close, park, unpark, settings, sent: () => C.sent, reported: () => C.seen };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
   else wire();
 })();

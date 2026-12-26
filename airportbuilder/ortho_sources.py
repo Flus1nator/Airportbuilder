@@ -12,26 +12,61 @@ import math
 import re
 import threading
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
+from itertools import islice
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image, ImageFilter
 
 from . import __version__
-from .net import urlopen
-from .ortho_grid import tile_lat, tile_lon, tile_xy
+from .net import Session, urlopen
+from .ortho_grid import TILE_BYTES, tile_lat, tile_lon, tile_xy
 from .safefile import keep
 
-THREADS = 12                    # gleichzeitige Abrufe, damit die Dienste nicht überlastet werden
+if TYPE_CHECKING:
+    from .ortho_fetch import Pace
+
+THREADS = 12                    # gleichzeitige Abrufe für Vorschau und Prüfung, damit die Dienste nicht überlastet werden
+LOADERS = 24                    # beim Erzeugen; wie viele davon wirklich arbeiten, bestimmt ortho_fetch.Pace
 BLOCK = 8                       # WMS-Dienste liefern so viele Kacheln je Richtung in einem Abruf
 PAUSE_S = 120                   # so lange wird ein ausgefallener Dienst nicht erneut gefragt
+MAX_WAIT_S = 3600.0             # längere Angaben eines Dienstes gelten als Stunde
+SHORT_S = 10                    # länger wartet eine Vorschau nicht auf einen überlasteten Dienst
+PLAIN, EXTERN, WMS = (30, 4), (20, 3), (90, 3)      # Wartezeit in Sekunden und Versuche je Art der Quelle
 MERCATOR = 20037508.342789244
 WORLD = (-85.0, -180.0, 85.0, 180.0)
+
+
+class Cancelled(Exception):
+    """Der Auftrag wurde angehalten."""
+
+
+class Unreachable(RuntimeError):
+    """Der Dienst antwortet nicht. wait: So viele Sekunden will er selbst in Ruhe gelassen werden, busy: 429 oder 503."""
+
+    def __init__(self, text: str, wait: float = 0.0, busy: bool = False) -> None:
+        super().__init__(text)
+        self.wait, self.busy = wait, busy
+
+
+def retry_after(value: str | None) -> float | None:
+    """Kopfzeile Retry-After in Sekunden, dort steht eine Zahl oder ein Zeitpunkt."""
+    if not value:
+        return None
+    try:
+        return min(MAX_WAIT_S, max(0.0, float(value)))
+    except ValueError:
+        pass
+    try:
+        return min(MAX_WAIT_S, max(0.0, parsedate_to_datetime(value).timestamp() - time.time()))
+    except (ValueError, OverflowError):
+        return None
 
 
 @dataclass(frozen=True)
@@ -176,6 +211,24 @@ def _jpeg(im: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+def enlarged(up: bytes, x: int, y: int) -> bytes:
+    """Bildkachel aus dem passenden Viertel der nächstgröberen Stufe."""
+    im = Image.open(io.BytesIO(up)).convert("RGB")
+    w, h = im.width // 2, im.height // 2
+    return _jpeg(im.crop((x % 2 * w, y % 2 * h, x % 2 * w + w, y % 2 * h + h)).resize((256, 256), Image.BICUBIC))
+
+
+def block_url(src: Source, z: int, bx: int, by: int, n: int = BLOCK) -> str:
+    """Abfrage eines WMS-Dienstes nach n x n Bildkacheln."""
+    size = 2 * MERCATOR / 2 ** z
+    w, top = bx * size - MERCATOR, MERCATOR - by * size
+    query = urllib.parse.urlencode({
+        "SERVICE": "WMS", "VERSION": "1.1.1", "REQUEST": "GetMap", "LAYERS": src.layer, "STYLES": "",
+        "SRS": "EPSG:3857", "BBOX": f"{w:.4f},{top - n * size:.4f},{w + n * size:.4f},{top:.4f}",
+        "WIDTH": n * 256, "HEIGHT": n * 256, "FORMAT": "image/jpeg"})
+    return f"{src.url}?{query}"
+
+
 def _inside(src: Source, lat: float, lon: float) -> float:
     """Wie weit der Ort vom Rand des Gebiets entfernt ist: Die wahrscheinlichste Quelle wird zuerst gefragt."""
     return max(min((lat - s) / (n - s), (n - lat) / (n - s), (lon - w) / (e - w), (e - lon) / (e - w)) for s, w, n, e in src.areas)
@@ -227,6 +280,10 @@ class TileStore:
     def __init__(self, folder: Path) -> None:
         self.folder = Path(folder)
         self.pool = ThreadPoolExecutor(THREADS, thread_name_prefix="kachel")
+        self.loaders = ThreadPoolExecutor(LOADERS, thread_name_prefix="lader")
+        self.raters = ThreadPoolExecutor(8, thread_name_prefix="messen")        # Einstufung der Quellen (ortho_rate)
+        self.session = Session()
+        self.paces: dict[str, "Pace"] = {}                  # Tempo je Quelle (ortho_fetch), gilt über Aufträge hinweg
         self.failed = 0
         self.outages: set[Source] = set()                   # ausgefallene Quellen, die keine Teile haben
         self._lock = threading.Lock()
@@ -237,6 +294,30 @@ class TileStore:
     def try_again(self) -> None:
         """Der Nutzer startet selbst einen neuen Versuch: auch ausgefallene Dienste sofort wieder fragen."""
         self._down.clear()
+
+    def paused(self, src: Source) -> str:
+        """Meldung, solange ein ausgefallener Dienst nicht gefragt wird; sonst leer."""
+        until, why = self._down.get(src.key, (0.0, ""))
+        return why if time.monotonic() < until else ""
+
+    def probe(self, src: Source, z: int, x: int, y: int, timeout: float) -> bytes | None:
+        """Ein kleines Bild zum Messen: ein Versuch, am Zwischenspeicher vorbei. None, wenn der Dienst dort keines hat."""
+        url = block_url(src, z, x, y, 1) if src.layer else tile_url(src, z, x, y)
+        try:
+            r = self.session.get(url, {"User-Agent": f"Airportbuilder/{__version__}"}, timeout)
+        except OSError as ex:
+            raise Unreachable("nicht erreichbar") from ex
+        if r.status in (429, 503):
+            raise Unreachable("Der Dienst ist überlastet", retry_after(r.headers.get("Retry-After")) or 0.0, busy=True)
+        if r.status in (204, 400, 404) or (r.headers.get("X-VE-Tile-Info") or "") == "no-tile":
+            return None
+        if r.status != 200:
+            raise Unreachable(f"antwortet mit Fehler {r.status}")
+        try:
+            Image.open(io.BytesIO(r.data)).verify()
+        except (OSError, SyntaxError, ValueError) as ex:
+            raise Unreachable("die Antwort ist kein Bild") from ex
+        return r.data
 
     def failures(self, points: list[tuple[float, float]], src: Source | None) -> list[str]:
         """Gerade nicht erreichbare Dienste, deretwegen an diesen Stellen Bilder fehlen."""
@@ -254,6 +335,21 @@ class TileStore:
                     out.append(p.title)
                     break
         return out
+
+    def tile_bytes(self, src: Source, zl: int) -> int:
+        """Mittlere Größe einer Bildkachel aus höchstens 64 vorhandenen, sonst ein Erfahrungswert."""
+        sizes: list[int] = []
+        for p in src.parts or (src,):
+            for f in islice((self.folder / p.key / str(zl)).glob("*/*.jpg"), 2000):
+                try:
+                    size = f.stat().st_size
+                except OSError:                             # wird gerade aufgeräumt
+                    continue
+                if size:                                    # leer: Dienst hat dort kein Bild
+                    sizes.append(size)
+                if len(sizes) == 64:
+                    return round(sum(sizes) / 64)
+        return round(sum(sizes) / len(sizes)) if sizes else TILE_BYTES
 
     def path(self, src: Source, z: int, x: int, y: int) -> Path:
         return self.folder / src.key / str(z) / str(x) / f"{y}.jpg"
@@ -274,12 +370,16 @@ class TileStore:
         return data
 
     def _plain(self, src: Source, z: int, x: int, y: int) -> bytes | None:
+        return self.request(src, tile_url(src, z, x, y))
+
+    def request(self, src: Source, url: str, *how) -> bytes | None:
+        """Abruf bei diesem Dienst. Fällt er aus, wird er eine Weile nicht mehr gefragt. how: wie bei _fetch."""
         self._ask(src)
         try:
-            return self._fetch(tile_url(src, z, x, y))
+            return self._fetch(url, *how)
         except RuntimeError as ex:
             why = f"{src.title}: {ex}"
-            self._down[src.key] = time.monotonic() + PAUSE_S, why
+            self._down[src.key] = time.monotonic() + max(PAUSE_S, getattr(ex, "wait", 0.0)), why
             raise RuntimeError(why) from ex
 
     def _ask(self, src: Source) -> None:
@@ -290,21 +390,11 @@ class TileStore:
 
     def _external(self, src: Source, z: int, x: int, y: int) -> bytes | None:
         """Kachel eines Anbieters aus der Anbieterdatei. Endet dort die Auflösung, wird die nächstgröbere Stufe vergrößert."""
-        self._ask(src)
-        try:
-            data = self._fetch(tile_url(src, z, x, y), 20, 3)
-        except RuntimeError as ex:
-            why = f"{src.title}: {ex}"
-            self._down[src.key] = time.monotonic() + PAUSE_S, why
-            raise RuntimeError(why) from ex
+        data = self.request(src, tile_url(src, z, x, y), *EXTERN)
         if data or z <= src.min_zl:
             return data
         up = self.get(src, z - 1, x // 2, y // 2)
-        if not up:
-            return None
-        im = Image.open(io.BytesIO(up)).convert("RGB")
-        w, h = im.width // 2, im.height // 2
-        return _jpeg(im.crop((x % 2 * w, y % 2 * h, x % 2 * w + w, y % 2 * h + h)).resize((256, 256), Image.BICUBIC))
+        return enlarged(up, x, y) if up else None
 
     @staticmethod
     def _keep(p: Path, data: bytes | None) -> None:
@@ -331,29 +421,16 @@ class TileStore:
                 return p.read_bytes() or None           # ein anderer Abruf war schneller
             except OSError:
                 pass
-            self._ask(src)
-            size = 2 * MERCATOR / 2 ** z
-            w, n = bx * size - MERCATOR, MERCATOR - by * size
-            query = urllib.parse.urlencode({
-                "SERVICE": "WMS", "VERSION": "1.1.1", "REQUEST": "GetMap", "LAYERS": src.layer, "STYLES": "",
-                "SRS": "EPSG:3857", "BBOX": f"{w:.4f},{n - BLOCK * size:.4f},{w + BLOCK * size:.4f},{n:.4f}",
-                "WIDTH": BLOCK * 256, "HEIGHT": BLOCK * 256, "FORMAT": "image/jpeg"})
-            try:
-                data = self._fetch(f"{src.url}?{query}", 90, 3)
-            except RuntimeError as ex:
-                why = f"{src.title}: {ex}"
-                self._down[src.key] = time.monotonic() + PAUSE_S, why
-                raise RuntimeError(why) from ex
-            block = Image.open(io.BytesIO(data)).convert("RGB") if data else None
-            mine = None
-            for i in range(BLOCK * BLOCK):
-                dx, dy = i % BLOCK, i // BLOCK
-                one = block.crop((dx * 256, dy * 256, dx * 256 + 256, dy * 256 + 256)) if block else None
-                raw = _jpeg(one) if one is not None and not blank(one) else None
-                self._keep(self.path(src, z, bx + dx, by + dy), raw)
-                if (bx + dx, by + dy) == (x, y):
-                    mine = raw
-            return mine
+            self.keep_block(src, z, bx, by, self.request(src, block_url(src, z, bx, by), *WMS))
+            return p.read_bytes() or None
+
+    def keep_block(self, src: Source, z: int, bx: int, by: int, data: bytes | None) -> None:
+        """Einen Block in einzelne Bildkacheln zerlegen und ablegen."""
+        block = Image.open(io.BytesIO(data)).convert("RGB") if data else None
+        for i in range(BLOCK * BLOCK):
+            dx, dy = i % BLOCK, i // BLOCK
+            one = block.crop((dx * 256, dy * 256, dx * 256 + 256, dy * 256 + 256)) if block else None
+            self._keep(self.path(src, z, bx + dx, by + dy), _jpeg(one) if one is not None and not blank(one) else None)
 
     def _combined(self, src: Source, z: int, x: int, y: int) -> bytes | None:
         """Kachel aus mehreren Quellen: Was der ersten fehlt (jenseits der Landesgrenze), ergänzt die nächste."""
@@ -362,7 +439,9 @@ class TileStore:
         area = (math.floor(lat * 10), math.floor(lon * 10))
         last = self._last.get(area)
         lead = src.parts[0].extern                          # Quellen aus der Anbieterdatei füllen nur Lücken, außer sie sind bevorzugt
-        parts = sorted((p for p in src.parts if p.covers(s, w, n, e)), key=lambda p: (p.extern != lead, p.key != last, -_inside(p, lat, lon)))
+        # Schon Geladenes zuerst: Sonst wechselte nach einer gefüllten Lücke der ganze Rest zur anderen Quelle
+        parts = sorted((p for p in src.parts if p.covers(s, w, n, e)),
+                       key=lambda p: (p.extern != lead, not self.path(p, z, x, y).is_file(), p.key != last, -_inside(p, lat, lon)))
         owner = max(parts, key=lambda p: (p.extern == lead, _inside(p, lat, lon)), default=None)
         out, gaps, error = None, None, None
         for p in parts:
@@ -398,26 +477,57 @@ class TileStore:
         out[gaps] = 0
         return _jpeg(Image.fromarray(out))
 
-    def _fetch(self, url: str, timeout: float = 30, attempts: int = 4) -> bytes | None:
-        req = urllib.request.Request(url, headers={"User-Agent": f"Airportbuilder/{__version__}"})
+    def _fetch(self, url: str, timeout: float = 30, attempts: int = 4, pace: "Pace | None" = None,
+               stop: threading.Event | None = None) -> bytes | None:
+        """Ein Bild; None, wenn der Dienst dort keines hat. Mit pace richtet sich das Tempo nach den Antworten des Dienstes."""
+        error, wait = "", 0.0
         for attempt in range(attempts):
+            if attempt:
+                rest = max(1.5 * attempt, min(wait, SHORT_S))
+                if stop is None:
+                    time.sleep(rest)
+                else:
+                    stop.wait(rest)
+            wait = 0.0
+            if pace is not None:
+                pace.enter(stop)
+            elif stop is not None and stop.is_set():
+                raise Cancelled
             try:
-                with urlopen(req, timeout=timeout) as r:
-                    if (r.headers.get("X-VE-Tile-Info") or "") == "no-tile":       # Bing: Hinweisbild statt Luftbild
-                        return None
-                    data = r.read(30_000_000)
-                Image.open(io.BytesIO(data)).verify()
-                return data
-            except urllib.error.HTTPError as ex:
-                if ex.code in (204, 400, 404):
-                    return None
-                error: Exception = ex
-            except (OSError, SyntaxError, ValueError) as ex:    # Netz weg, abgebrochen oder kein Bild
-                error = ex
-            time.sleep(1.5 * (attempt + 1))
+                began = time.monotonic()
+                try:
+                    r = self.session.get(url, {"User-Agent": f"Airportbuilder/{__version__}"}, timeout)
+                except OSError as ex:                       # Netz weg oder abgebrochen
+                    error = str(ex)
+                    if pace is not None and isinstance(ex, TimeoutError):
+                        pace.busy(None)
+                    continue
+                if r.status in (429, 503):
+                    error, wait = "Der Dienst ist überlastet", retry_after(r.headers.get("Retry-After")) or 0.0
+                    if pace is not None:
+                        pace.busy(wait or None)
+                    if wait > (PAUSE_S if pace is not None else SHORT_S):       # so lange wartet niemand
+                        break
+                    continue
+                none = r.status in (204, 400, 404) or (r.headers.get("X-VE-Tile-Info") or "") == "no-tile"    # Bing: Hinweisbild statt Luftbild
+                if not none:
+                    if r.status != 200:
+                        error = f"Fehler {r.status}"
+                        continue
+                    try:
+                        Image.open(io.BytesIO(r.data)).verify()
+                    except (OSError, SyntaxError, ValueError):
+                        error = "Die Antwort ist kein Bild"
+                        continue
+                if pace is not None:
+                    pace.ok((time.monotonic() - began) * 1000)
+                return None if none else r.data
+            finally:
+                if pace is not None:
+                    pace.leave()
         with self._lock:
             self.failed += 1
-        raise RuntimeError(f"Luftbilddienst nicht erreichbar: {error}")
+        raise Unreachable(f"Luftbilddienst nicht erreichbar: {error}", wait)
 
     def mosaic(self, src: Source, z: int, x: int, y: int, n: int, stop: threading.Event | None = None,
                lost: list[str] | None = None) -> Image.Image:
@@ -444,14 +554,14 @@ class TileStore:
         return out
 
 
-def capture_date(src: Source, lat: float, lon: float) -> str:
+def capture_date(src: Source, lat: float, lon: float, timeout: float = 20) -> str:
     """Aufnahmemonat laut Dienst, z. B. "2024-05"; leer, wenn er keinen nennt."""
     if not src.info_url:
         return ""
     d = 0.0005
     url = src.info_url.format(bbox=f"{lon - d:.6f},{lat - d:.6f},{lon + d:.6f},{lat + d:.6f}")
     try:
-        with urlopen(urllib.request.Request(url, headers={"User-Agent": f"Airportbuilder/{__version__}"}), timeout=20) as r:
+        with urlopen(urllib.request.Request(url, headers={"User-Agent": f"Airportbuilder/{__version__}"}), timeout=timeout) as r:
             m = re.search(r"FECHA\s*=\s*'([\d-]+)'", r.read(20000).decode("utf-8", "replace"))
     except OSError:
         return ""

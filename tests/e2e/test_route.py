@@ -312,7 +312,7 @@ def test_orthos_around_an_airport(ui):
     ui.click("#btn-airport-ortho")
     ui.idle()
     assert ui.text("#rt-title") == "Umgebung LEXX" and "5 km" in ui.text("#rt-info")
-    assert ui.page.evaluate("S.project") is None and not ui.page.locator("#rt-edit").is_visible()
+    assert ui.page.evaluate("S.project.icao") == "LEXX" and not ui.page.locator("#rt-edit").is_visible()
     ui.step("route-quality")
     assert not ui.page.locator("#rt-width").is_visible()
 
@@ -347,3 +347,43 @@ def test_airfields_on_the_map_become_points(ui, app):
         ui.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     ui.idle()
     assert ui.names() == ["LEXX", "LEXY", "LEXZ", "LEXX"] and ui.text("#rt-draw") == "Einzeichnen"
+
+
+def _popup(ui, mark, end: str) -> None:
+    """Steckbrief eines Flughafens auf der Karte öffnen und „from“ oder „to“ wählen."""
+    box = mark.bounding_box()
+    ui.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    ui.idle()
+    ui.page.locator(f'.ap-pop [data-end="{end}"]').last.click()
+    ui.page.locator(".leaflet-popup").wait_for(state="detached")     # beim Ausblenden läge er noch über den nächsten Marken
+    ui.idle()
+
+
+def _marks(ui):
+    """Die Flugplätze auf der Karte, von Süden nach Norden."""
+    ui.view(39.6, 2.515, 10)
+    marks = ui.page.locator(".leaflet-marker-icon:has(.ap)")
+    marks.first.wait_for()
+    order = sorted(range(marks.count()), key=lambda i: -marks.nth(i).bounding_box()["y"])
+    return [marks.nth(i) for i in order]
+
+
+def test_popup_fills_start_and_destination(ui, app):
+    more_airfields(app)
+    ui.open()
+    south, middle, _ = _marks(ui)
+    _popup(ui, south, "from")
+    assert ui.page.locator("#rt-from").input_value() == "LEXX" and ui.route() is None
+    assert ui.page.evaluate("NAV.area") == "airport"       # erst beim zweiten Klick wird gewechselt
+    _popup(ui, middle, "to")
+    assert ui.page.evaluate("NAV.area") == "route" and ui.names() == ["LEXX", "LEXY"] and ui.points().count() == 2
+
+
+def test_popup_passes_the_identifier_without_icao(ui, app):
+    apt = app.root / "Global Scenery" / "Global Airports" / "Earth nav data" / "apt.dat"
+    extra = AIRPORT.rpartition("99\n")[0].replace("1302 icao_code LEXX\n", "").replace("LEXX", "XAB1").replace("39.52", "39.60")
+    apt.write_text(apt.read_text(encoding="utf-8").rpartition("99\n")[0] + extra + "99\n", encoding="utf-8")
+    ui.open()
+    _, north = _marks(ui)
+    _popup(ui, north, "to")
+    assert ui.page.locator("#rt-to").input_value() == "XAB1"

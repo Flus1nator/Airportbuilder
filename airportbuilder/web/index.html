@@ -20,9 +20,10 @@
     <button type="button" data-area="orthos">Orthos</button>
     <button type="button" data-area="landmarks">Landmarken</button>
     <button type="button" data-area="route">Route</button>
+    <button type="button" data-area="tools">Tools</button>
   </nav>
   <div class="top-actions">
-    <button type="button" id="btn-restart" class="btn" title="Airportbuilder beenden und neu starten">Neu starten</button>
+    <button type="button" id="btn-finish" class="btn" title="Alle Reiter auf Anfang setzen. Gespeicherte Stände und X-Plane bleiben, wie sie sind.">Bearbeitung beenden</button>
     <button type="button" data-area="changes" class="btn">Änderungen <span id="ch-badge" class="badge hidden" title="Erzeugt, aber noch nicht importiert"></span></button>
     <button type="button" data-area="settings" class="btn">Einstellungen</button>
     <button id="btn-quit" class="btn hidden" title="Airportbuilder beenden">Beenden</button>
@@ -47,9 +48,51 @@
   <div id="map-hint" class="map-hint hidden"></div>
   <details id="map-legend" class="map-legend" open><summary>Legende</summary><div id="map-legend-rows"></div></details>
 
+  <section id="pt-view" class="pt-view hidden" aria-labelledby="pt-title">
+    <div class="pt-head"><h2 id="pt-title">Deepdive</h2><button type="button" id="pt-dive-close" class="btn tiny" aria-label="Paket schließen">✕</button></div>
+    <div class="action-row"><button type="button" id="pt-check" class="btn">Prüfen</button><button type="button" id="pt-update" class="btn">Aktualisieren …</button><button type="button" id="pt-split" class="btn">Gruppe aufteilen …</button></div>
+    <div id="pt-newer-box" class="hidden"><div class="row"><input id="pt-newer" class="grow" type="text" placeholder="Neue Fassung: Ordner oder ZIP" aria-label="Neue Fassung" spellcheck="false"><button type="button" id="pt-newer-go" class="btn">Vorbereiten</button></div>
+      <button type="button" id="pt-newer-zip" class="btn tiny">ZIP auswählen</button><input id="pt-newer-file" type="file" accept=".zip" class="hidden"></div>
+    <div id="pt-notes" class="muted small"></div>
+    <ul id="pt-tree" class="pt-tree"></ul>
+  </section>
+
+  <section id="ct-root" class="ct-root hidden" role="dialog" aria-labelledby="ct-title" tabindex="-1">
+    <header class="ct-head"><h2 id="ct-title">Mit Claude</h2><span id="ct-way" class="pill"></span><button type="button" id="ct-settings" class="cl-link">in den Einstellungen ändern</button><button type="button" id="ct-close" class="btn tiny" aria-label="Fenster schließen">✕</button></header>
+    <div class="ct-cols">
+      <div class="ct-left">
+        <div id="ct-log" class="ct-log" role="log"></div>
+        <label for="ct-wish">Auftrag</label><textarea id="ct-wish" rows="3" maxlength="8000"></textarea>
+        <div class="muted">Das bekommt Claude mit</div><div id="ct-parts"></div>
+        <button type="button" id="ct-start" class="btn primary wide">Auftrag starten</button>
+        <div id="ct-prompt-box" class="hidden"><label for="ct-prompt">Dieser Text geht an Claude. Du kannst ihn ändern.</label><textarea id="ct-prompt" rows="9" spellcheck="false"></textarea>
+          <div class="action-row"><button type="button" id="ct-copy" class="btn primary">Kopieren</button><button type="button" id="ct-images" class="btn">Bilder speichern</button></div>
+          <label for="ct-answer">Antwort von Claude</label><textarea id="ct-answer" rows="4" placeholder="Antwort hier einfügen (Strg+V)"></textarea>
+          <button type="button" id="ct-read" class="btn wide">Antwort einlesen</button></div>
+        <div id="ct-desktop-box" class="hidden"><ol class="cl-steps small"><li>Beim ersten Mal und nach einem Update des Airportbuilders: die Erweiterung speichern.<br><button type="button" id="ct-ext" class="btn tiny">Erweiterung speichern</button></li>
+          <li>Danach in Claude Desktop unter Einstellungen → Erweiterungen → Erweiterte Einstellungen auf „Erweiterung installieren“ klicken und Airportbuilder.mcpb wählen.</li>
+          <li>In Claude Desktop schreiben: „Lies den Auftrag im Airportbuilder und erledige ihn.“</li></ol></div>
+        <div id="ct-note" class="muted small"></div>
+      </div>
+      <div class="ct-right">
+        <div><b>Ergebnis</b> <span id="ct-count" class="muted" role="status"></span></div>
+        <progress id="ct-bar" class="ct-bar hidden" max="1" value="0" aria-label="Fortschritt"></progress>
+        <div id="ct-problem" class="ct-problem hidden" role="alert"></div>
+        <button type="button" id="ct-more" class="btn wide hidden">Weiterarbeiten lassen</button>
+        <ul id="ct-list" class="ct-list"></ul>
+        <details id="ct-bad" class="hidden"><summary></summary><ul class="small"></ul></details>
+        <div id="ct-shot" class="ct-shot hidden"><img id="ct-img" alt=""></div>
+      </div>
+    </div>
+    <footer class="ct-foot"><span class="muted small grow" id="ct-usage"></span><button type="button" id="ct-undo" class="btn hidden">Rückgängig</button><button type="button" id="ct-stop" class="btn">Abbrechen</button><button type="button" id="ct-take" class="btn primary" disabled>Übernehmen</button></footer>
+  </section>
+
   <aside class="sidebar">
     <section class="area" id="area-airport">
-      <header class="area-head"><h2>Flughafen bearbeiten</h2><div class="muted small" id="sub-airport">Noch kein Flughafen geöffnet</div></header>
+      <header class="area-head"><div class="work-banner hidden" data-banner="airport" role="status"></div>
+        <div class="area-title"><h2>Flughafen bearbeiten</h2><button type="button" id="btn-save" class="btn" data-save="airport" disabled>Speichern</button></div><div class="muted small" id="sub-airport">Noch kein Flughafen geöffnet</div>
+        <div class="area-acts"><button type="button" id="btn-close-airport" class="btn hidden">Flughafen schließen</button><button type="button" class="btn primary" data-task="airport" disabled>Mit Claude</button></div>
+        <button type="button" class="btn wide hidden" data-restore="airport">Letzten Stand öffnen</button></header>
       <div class="steps">
         <section class="step" id="step-airport">
           <div class="step-row"><button type="button" class="step-no" data-done="airport" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="airport" aria-expanded="false" aria-controls="body-airport"><span class="step-title">Flughafen wählen</span><span class="step-sub muted small">Noch keiner geöffnet</span></button></h3></div>
@@ -281,7 +324,7 @@
         </section>
       </div>
       <div class="foot">
-        <div class="row foot-note"><span id="ap-note" class="small grow" role="status"></span><span id="dirty" class="muted small"></span><button id="btn-save" class="btn tiny hidden">Speichern</button></div>
+        <div class="row foot-note"><span id="ap-note" class="small grow" role="status"></span><span id="dirty" class="muted small"></span></div>
         <div class="action-row">
           <button id="btn-3d" class="btn" title="So sieht X-Plane das Projekt: Facades, Objekte und importierte Modelle in 3D">3D-Vorschau</button>
           <button id="btn-build" class="btn accent" title="Erzeugt die Szenerie. In X-Plane kommt sie erst mit dem Import.">Erzeugen</button>
@@ -290,7 +333,10 @@
       </div>
     </section>
     <section class="area" id="area-orthos">
-      <header class="area-head"><h2>Orthos</h2><div class="muted small" id="sub-orthos">Kacheln und Detailstufe</div></header>
+      <header class="area-head"><div class="work-banner hidden" data-banner="orthos" role="status"></div>
+        <div class="area-title"><h2>Orthos</h2><button type="button" class="btn" data-save="orthos" disabled>Speichern</button></div><div class="muted small" id="sub-orthos">Kacheln und Detailstufe</div>
+        <div class="area-acts"><button type="button" class="btn primary" data-task="orthos" disabled>Mit Claude</button></div>
+        <button type="button" class="btn wide hidden" data-restore="orthos">Letzten Stand öffnen</button></header>
       <div class="steps">
         <section class="step" id="step-tiles">
           <div class="step-row"><button type="button" class="step-no" data-done="tiles" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="tiles" aria-expanded="false" aria-controls="body-tiles"><span class="step-title">Kacheln wählen</span><span class="step-sub muted small">Auf der Karte anklicken</span></button></h3></div>
@@ -329,8 +375,13 @@
                 <label>Detailstufe <select id="ot-zl"><option value="19">Sehr hoch, ZL19</option><option value="18" selected>Hoch, ZL18</option><option value="17">ZL17</option><option value="16">Mittel, ZL16</option><option value="15">ZL15</option><option value="14">Niedrig, ZL14</option></select></label>
                 <label>Bereich <select id="ot-area"><option value="fine">nur feinste Flächen</option><option value="all">ganze Kachel</option></select></label>
               </div>
+              <div class="muted small" id="or-source-label">Bildquelle, Stern = Favorit</div>
+              <div id="or-sources" class="or-sources" role="radiogroup" aria-labelledby="or-source-label"></div>
+              <div id="or-source-note" class="muted small" role="status"></div>
               <label class="check"><input id="ot-with-lm" type="checkbox"> Landmarken in diesen Kacheln mit erzeugen</label>
               <div class="muted small">Aus: Es entstehen nur Orthos. An: Nach den Orthos erscheint die Auswahl der Landmarken.</div>
+              <label class="check"><input id="or-ahead" type="checkbox" checked> Schon während der Vorschau laden</label>
+              <div class="muted small">Nach „Prüfen“ entstehen die Texturen bereits im Hintergrund. Aus: Vorgearbeitetes wird gelöscht.</div>
               <button type="button" id="ot-lm" class="btn wide">Vorhandene Landmarken prüfen</button>
               <div id="ot-lm-info" class="small"></div>
             </div>
@@ -356,13 +407,35 @@
       </div>
     </section>
     <section class="area" id="area-landmarks">
-      <header class="area-head"><h2>Landmarken</h2><div class="muted small">Ohne Flughafen, für den Rahmen auf der Karte</div></header>
+      <header class="area-head"><div class="work-banner hidden" data-banner="landmarks" role="status"></div>
+        <div class="area-title"><h2>Landmarken</h2><button type="button" class="btn" data-save="landmarks" disabled>Speichern</button></div><div class="muted small">Ohne Flughafen, für den Rahmen auf der Karte</div>
+        <div class="area-acts"><button type="button" class="btn primary" data-task="landmarks" disabled>Mit Claude</button></div>
+        <button type="button" class="btn wide hidden" data-restore="landmarks">Letzten Stand öffnen</button></header>
       <div class="steps" id="tab-landmarks">
+        <div class="acts lm-top"><button type="button" id="lm-import-scn" class="btn" aria-expanded="false" aria-controls="li-card">Szenerie importieren …</button></div>
+        <div id="li-card" class="card hidden">
+          <div class="card-title">Szenerie importieren<button type="button" id="li-close" class="btn tiny">Schließen</button></div>
+          <p class="muted small">Ordner oder ZIP einer Szenerie für X-Plane, MSFS oder FSX. Die Quelle bleibt unverändert.</p>
+          <label class="small" for="li-path">Ordner oder ZIP</label>
+          <input id="li-path" type="text" spellcheck="false">
+          <div class="row wrap"><button type="button" class="btn tiny browse hidden" data-for="li-path">Ordner wählen …</button>
+            <button type="button" id="li-zip" class="btn tiny">ZIP wählen …</button><input id="li-file" type="file" accept=".zip" class="hidden">
+            <button type="button" id="li-scan" class="btn tiny primary">Szenerie lesen</button></div>
+          <div id="li-found" class="hidden">
+            <div id="li-notes" class="small muted"></div>
+            <div class="row"><b id="li-title" class="grow"></b><button type="button" id="li-all" class="btn tiny">Alle</button><button type="button" id="li-none" class="btn tiny">Keine</button></div>
+            <ul id="li-list" class="list lm-list lm-long"></ul>
+            <p class="muted small">Ein fertiges fremdes Modell wird nicht in Baukörper zerlegt. Du kannst es verschieben, drehen, skalieren, neu texturieren oder durch ein eigenes ersetzen.</p>
+            <button type="button" id="li-take" class="btn wide accent">Übernehmen</button>
+          </div>
+        </div>
         <section class="step" id="step-lm-area">
           <div class="step-row"><button type="button" class="step-no" data-done="lm-area" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="lm-area" aria-expanded="false" aria-controls="body-lm-area"><span class="step-title">Bereich untersuchen</span><span class="step-sub muted small">Rahmen auf der Karte festlegen</span></button></h3></div>
           <div class="step-body" id="body-lm-area">
-            <p class="muted small">Wonach soll gesucht werden?</p>
-            <div id="lm-cats" class="chips" role="group" aria-label="Suchen nach"></div>
+            <details id="lm-filter" class="card">
+              <summary>Gruppen filtern <span id="lm-filter-n" class="pill"></span></summary>
+              <div id="lm-cats" class="chips" role="group" aria-label="Suchen nach"></div>
+            </details>
             <p class="small"><span id="lm-size" class="pill"></span> <span id="lm-where" class="muted"></span></p>
             <div class="acts"><button type="button" id="lm-add" class="btn" title="Ein beliebiges Bauwerk auf der Karte anklicken"></button>
               <button type="button" id="lm-scan" class="btn primary">Bereich untersuchen</button></div>
@@ -384,7 +457,8 @@
           <div class="step-row"><button type="button" class="step-no" data-done="lm-check" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="lm-check" aria-expanded="false" aria-controls="body-lm-check"><span class="step-title">Prüfen, was sich bauen lässt</span><span class="step-sub muted small">Noch nicht geprüft</span></button></h3></div>
           <div class="step-body" id="body-lm-check">
             <div id="lm-can"><p class="muted small">Die Prüfung sucht Umrisse, Höhen und freie Fotos zu jedem ausgewählten Fund.</p></div>
-            <div class="acts"><button type="button" id="lm-build" class="btn accent">Ausgewählte erzeugen</button></div>
+            <button type="button" id="lm-build" class="btn wide accent">Ausgewählte erzeugen lokal</button>
+            <button type="button" id="lm-claude" class="btn wide primary" disabled>Ausgewählte erzeugen Claude</button>
           </div>
         </section>
         <section class="step" id="step-lm-view">
@@ -393,23 +467,47 @@
             <ul id="lm-made" class="list lm-list"></ul>
             <div class="acts"><button type="button" id="lm-3d" class="btn">3D-Vorschau</button><button type="button" id="lm-change" class="btn primary">Landmarke ändern</button>
               <button type="button" id="lm-photos" class="btn">Aus Fotos bauen</button><button type="button" class="btn" data-go="lm-import">Weiter zum Import</button></div>
+            <div id="lm-foreign" class="card hidden">
+              <div class="card-title">Übernommenes Modell</div>
+              <div class="row wrap"><label>Kurs (°) <input id="lm-f-heading" type="number" min="0" max="360" step="1"></label>
+                <label>Maßstab (%) <input id="lm-f-scale" type="number" min="10" max="1000" step="1"></label></div>
+              <div class="acts"><button type="button" id="lm-f-move" class="btn">Auf der Karte verschieben</button>
+                <button type="button" id="lm-f-texture" class="btn">Textur ändern</button></div>
+            </div>
             <button type="button" id="lm-clear" class="btn wide danger" disabled>Liste leeren</button>
           </div>
         </section>
         <section class="step" id="step-lm-import">
           <div class="step-row"><button type="button" class="step-no" data-done="lm-import" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="lm-import" aria-expanded="false" aria-controls="body-lm-import"><span class="step-title">Speichern und importieren</span><span class="step-sub muted small">Das ganze Landmarkenset auf einmal</span></button></h3></div>
           <div class="step-body" id="body-lm-import">
+            <div id="lm-mode" class="lm-mode" role="radiogroup" aria-label="Wie importieren?">
+              <label class="check"><input type="radio" name="lm-mode" value="single"> <span>einzeln importieren<br><span class="muted small">je Landmarke ein Eintrag</span></span></label>
+              <label class="check"><input type="radio" name="lm-mode" value="group"> <span>als Gruppe importieren<br><span class="muted small">ein Eintrag, ein Marker, zusammen bearbeiten</span></span></label>
+              <label class="check hidden" id="lm-mode-keep"><input type="radio" name="lm-mode" value="keep"> <span>Gruppen beibehalten<br><span class="muted small">wie im Schritt „Ansehen und verbessern“</span></span></label>
+            </div>
+            <input id="lm-gname" type="text" maxlength="80" class="hidden" aria-label="Name der Gruppe" placeholder="Name der Gruppe">
             <div id="lm-set"></div>
+            <button type="button" id="lm-more" class="btn wide" aria-expanded="false" aria-controls="lm-more-box">+ Weitere Objekte aus Ordner oder ZIP</button>
+            <div id="lm-more-box" class="card hidden">
+              <label class="small" for="lm-more-path">Ordner oder ZIP</label>
+              <input id="lm-more-path" type="text" spellcheck="false">
+              <div class="row wrap"><button type="button" class="btn tiny browse hidden" data-for="lm-more-path">Ordner wählen …</button>
+                <button type="button" id="lm-more-zip" class="btn tiny">ZIP wählen …</button><input id="lm-more-file" type="file" accept=".zip" class="hidden">
+                <button type="button" id="lm-more-add" class="btn tiny primary">Hinzufügen</button></div>
+            </div>
             <div class="card"><label class="check"><input id="lm-to-lib" type="checkbox" checked> <span>In die Bibliothek übernehmen <span class="muted">(Kategorie Landmarken)</span></span></label>
               <label class="check"><input id="lm-to-xp" type="checkbox" checked> <span>In X-Plane importieren <span class="muted">(Ordner b_Airportbuilder_Landmarken)</span></span></label></div>
-            <div class="acts"><button type="button" id="lm-commit" class="btn accent">Landmarkenset übernehmen</button></div>
+            <div class="acts"><button type="button" id="lm-set-3d" class="btn">Ansehen in 3D</button><button type="button" id="lm-commit" class="btn accent">Landmarkenset übernehmen</button></div>
           </div>
         </section>
       </div>
       <div class="foot"><div id="lm-note" class="small" role="status"></div></div>
     </section>
     <section class="area" id="area-route">
-      <header class="area-head"><h2>Anpassung entlang der Route</h2><div class="muted small" id="sub-route">Noch keine Route</div></header>
+      <header class="area-head"><div class="work-banner hidden" data-banner="route" role="status"></div>
+        <div class="area-title"><h2>Anpassung entlang der Route</h2><button type="button" class="btn" data-save="route" disabled>Speichern</button></div><div class="muted small" id="sub-route">Noch keine Route</div>
+        <div class="area-acts"><button type="button" class="btn primary" data-task="route" disabled>Mit Claude</button></div>
+        <button type="button" class="btn wide hidden" data-restore="route">Letzten Stand öffnen</button></header>
       <div class="steps">
         <section class="step" id="step-route-plan">
           <div class="step-row"><button type="button" class="step-no" data-done="route-plan" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="route-plan" aria-expanded="false" aria-controls="body-route-plan"><span class="step-title">Route planen</span><span class="step-sub muted small">Start und Ziel, Karte, Datei oder SimBrief</span></button></h3></div>
@@ -512,16 +610,61 @@
         </div>
       </div>
     </section>
+    <section class="area" id="area-tools">
+      <header class="area-head"><div class="work-banner hidden" data-banner="tools" role="status"></div>
+        <div class="area-title"><h2>Tools</h2><button type="button" class="btn" data-save="tools" disabled>Speichern</button></div><div class="muted small">Vorhandene Szeneriepakete bearbeiten</div>
+        <button type="button" class="btn wide hidden" data-restore="tools">Letzten Stand öffnen</button></header>
+      <div class="steps" id="tab-tools">
+        <section class="step" id="step-pt-check">
+          <div class="step-row"><button type="button" class="step-no" data-done="pt-check" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-check" aria-expanded="false" aria-controls="body-pt-check"><span class="step-title">Szenerien prüfen</span><span class="step-sub muted small">Reihenfolge, doppelte und fehlende Pakete</span></button></h3></div>
+          <div class="step-body" id="body-pt-check">
+            <div id="si-info" class="muted small">Prüft die scenery_packs.ini auf falsche Reihenfolge, doppelte und fehlende Pakete.</div>
+            <button id="si-check" class="btn wide">Szenerie-Check starten</button>
+            <ul id="si-list" class="rt-tiles"></ul>
+            <button id="si-fix" class="btn primary wide hidden">Korrektur übernehmen</button>
+          </div>
+        </section>
+        <section class="step" id="step-pt-list">
+          <div class="step-row"><button type="button" class="step-no" data-done="pt-list" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-list" aria-expanded="false" aria-controls="body-pt-list"><span class="step-title">Pakete ein- und ausschalten</span><span class="step-sub muted small">scenery_packs.ini</span></button></h3></div>
+          <div class="step-body" id="body-pt-list">
+            <input id="pt-filter" type="search" placeholder="Pakete filtern" aria-label="Pakete filtern">
+            <ul id="pt-list" class="list lm-list pt-list"></ul>
+            <div id="pt-list-info" class="muted small"></div>
+            <button type="button" id="pt-list-reset" class="btn tiny hidden">Liste zurücksetzen</button>
+          </div>
+        </section>
+        <section class="step" id="step-pt-merge">
+          <div class="step-row"><button type="button" class="step-no" data-done="pt-merge" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-merge" aria-expanded="false" aria-controls="body-pt-merge"><span class="step-title">Pakete zusammenführen</span><span class="step-sub muted small">ZIP oder Ordner</span></button></h3></div>
+          <div class="step-body" id="body-pt-merge">
+            <select id="pt-merge-pick" aria-label="Paket aus X-Plane hinzufügen"></select>
+            <div class="row"><input id="pt-source" class="grow" type="text" placeholder="Ordner oder ZIP" aria-label="Ordner oder ZIP" spellcheck="false"><button type="button" id="pt-source-add" class="btn">Hinzufügen</button></div>
+            <button type="button" id="pt-source-zip" class="btn wide">+ ZIP auswählen</button><input id="pt-source-file" type="file" accept=".zip" class="hidden">
+            <ul id="pt-sources" class="list lm-list"></ul>
+            <label class="check"><input type="radio" name="pt-to" id="pt-to-set" checked> in mein Landmarken-Set</label>
+            <label class="check"><input type="radio" name="pt-to" id="pt-to-new"> als neues Paket</label>
+            <input id="pt-name" class="hidden" type="text" maxlength="60" placeholder="Name des neuen Pakets" aria-label="Name des neuen Pakets">
+            <button type="button" id="pt-merge" class="btn accent wide" disabled>Zusammenführen</button>
+            <div class="muted small">Die Quellen werden ausgeschaltet, nicht gelöscht.</div>
+          </div>
+        </section>
+        <section class="step" id="step-pt-dive">
+          <div class="step-row"><button type="button" class="step-no" data-done="pt-dive" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-dive" aria-expanded="false" aria-controls="body-pt-dive"><span class="step-title">Deepdive</span><span class="step-sub muted small">Paket öffnen und einzeln bearbeiten</span></button></h3></div>
+          <div class="step-body" id="body-pt-dive">
+            <div class="row"><input id="pt-dive-path" class="grow" type="text" placeholder="Ordner oder ZIP" aria-label="Paket zum Öffnen" spellcheck="false"><button type="button" id="pt-dive-open" class="btn">Öffnen</button></div>
+            <button type="button" id="pt-dive-zip" class="btn wide">ZIP auswählen</button><input id="pt-dive-file" type="file" accept=".zip" class="hidden">
+            <div class="muted small">Oder in Schritt 2 auf den Namen eines Pakets klicken.</div>
+          </div>
+        </section>
+      </div>
+      <div class="foot">
+        <b id="pt-count">0 Änderungen vorgemerkt</b>
+        <div class="muted small">Jede lässt sich unter „Änderungen“ zurücknehmen.</div>
+        <button type="button" id="pt-apply" class="btn accent wide" disabled>Übernehmen</button>
+      </div>
+    </section>
     <section class="area" id="area-changes">
       <header class="area-head"><h2>Änderungen</h2><div class="muted small">Importieren, rückgängig machen, ins Backup verschieben</div></header>
       <div class="steps plain" id="tab-changes">
-      <div class="card">
-        <div class="card-title">Reihenfolge der Szenerien</div>
-        <div id="si-info" class="muted small">Prüft die scenery_packs.ini auf falsche Reihenfolge, doppelte und fehlende Pakete.</div>
-        <button id="si-check" class="btn wide">Szenerie-Check starten</button>
-        <ul id="si-list" class="rt-tiles"></ul>
-        <button id="si-fix" class="btn primary wide hidden">Korrektur übernehmen</button>
-      </div>
       <p id="ch-empty" class="muted small hidden">Hier steht später alles, was der Airportbuilder erzeugt und in X-Plane geändert hat.</p>
       <div id="ch-list"></div>
       <div class="acts"><button type="button" id="ch-archive-go" class="btn" disabled>Markierte archivieren</button></div>
@@ -575,15 +718,17 @@
             <div class="muted small">Google, Bing und Esri untersagen in ihren Bedingungen das Speichern der Bilder und können den Abruf sperren. Einschalten geschieht auf eigene Verantwortung. Solche Orthos und die Anbieterdatei bitte nicht weitergeben.</div>
           </details>
           <label>Bevorzugte Quelle, wo es mehrere gibt <select id="set-source"></select></label>
-          <div class="muted small">Automatisch nimmt die Quelle mit den meisten Bildern in der Kachel. An Landesgrenzen ergänzen sich die eingeschalteten Quellen. Weitere Anbieter füllen nur Lücken, außer einer davon ist hier bevorzugt.</div>
+          <div class="muted small">Automatisch nimmt die Quelle mit den meisten Bildern in der Kachel. An Landesgrenzen ergänzen sich die eingeschalteten Quellen. Weitere Anbieter füllen nur Lücken, außer einer davon ist hier bevorzugt. Dieselbe Wahl wie der Stern bei den Orthos, Schritt 2.</div>
         </div></details>
         <details class="setg" id="setg-claude"><summary>Claude<small id="setg-claude-sub">Noch kein Schlüssel hinterlegt</small></summary><div>
-        <p class="muted small">So kommt „Claude um Hilfe bitten“ zu Claude. Es gilt immer genau ein Weg.</p>
+        <p class="muted small">So kommen „Claude um Hilfe bitten“ und „Mit Claude“ zu Claude. Es gilt immer genau ein Weg.</p>
         <div id="claude-ways" role="radiogroup" aria-label="Weg zu Claude">
           <label class="radio"><input type="radio" name="claude-way" value="prompt" checked><span><b>Prompt kopieren</b><span class="muted">Ohne Schlüssel. Du siehst den Text vorher und fügst ihn selbst bei Claude ein.</span></span></label>
-          <label class="radio"><input type="radio" name="claude-way" value="desktop"><span><b>Claude Desktop</b><span class="muted">Du schreibst in Claude Desktop, der Vorschlag erscheint im Baukasten. Für Windows und macOS.</span></span></label>
-          <label class="radio"><input type="radio" name="claude-way" value="api"><span><b>API-Schlüssel</b><span class="muted">Chat direkt im Baukasten. Abrechnung bei Anthropic nach Nutzung.</span></span></label>
+          <label class="radio"><input type="radio" name="claude-way" value="desktop"><span><b>Claude Desktop</b><span class="muted">Du schreibst in Claude Desktop, das Ergebnis erscheint hier im Programm. Für Windows und macOS.</span></span></label>
+          <label class="radio"><input type="radio" name="claude-way" value="api"><span><b>API-Schlüssel</b><span class="muted">Claude arbeitet direkt im Programm. Abrechnung bei Anthropic nach Nutzung.</span></span></label>
         </div>
+        <label class="check"><input id="claude-auto" type="checkbox"> Geprüfte Vorschläge sofort einsetzen</label>
+        <p class="muted small">Vorschläge mit einem Hinweis wartet das Programm trotzdem ab. Jeder eingesetzte Vorschlag lässt sich mit „Rückgängig“ zurücknehmen.</p>
         <div id="claude-key-box">
         <p class="muted small">Dafür braucht das Programm deinen eigenen API-Schlüssel von Anthropic. Er bleibt auf diesem Rechner und wird nur zum Abruf bei Anthropic verwendet. Abgerechnet wird dort nach Nutzung, unabhängig von einem Claude-Abo.</p>
         <label for="set-claude">API-Schlüssel</label>
@@ -597,6 +742,19 @@
         <p class="muted small">Hier sucht das Programm nach frei lizenzierten Fotos für Gebäude und Landmarken. Urheber und Lizenz werden mitgespeichert.</p>
         <label class="check"><input id="set-photo-commons" type="checkbox"> Wikimedia Commons</label>
         <label class="check"><input id="set-photo-openverse" type="checkbox"> Openverse</label>
+        <label class="check"><input id="set-photo-panoramax" type="checkbox"> Panoramax <span class="muted small">(Aufnahmen vom Boden)</span></label>
+        <label class="check"><input id="set-photo-mapillary" type="checkbox"> Mapillary <span class="muted small">(Aufnahmen vom Boden)</span></label>
+        <label for="set-key-mapillary">Zugriffsschlüssel für Mapillary (Client Token)</label>
+        <div class="turn"><input id="set-key-mapillary" type="password" autocomplete="off" spellcheck="false">
+          <button type="button" id="set-key-mapillary-clear" class="btn hidden">Entfernen</button></div>
+        <div id="set-key-mapillary-status" class="small" role="status"></div>
+        <div class="muted small">Kostenlos unter <a href="#" data-ext="https://www.mapillary.com/developer">mapillary.com/developer</a>.</div>
+        <label class="check"><input id="set-photo-geograph" type="checkbox"> Geograph <span class="muted small">(Großbritannien und Irland)</span></label>
+        <label for="set-key-geograph">API-Schlüssel für Geograph</label>
+        <div class="turn"><input id="set-key-geograph" type="password" autocomplete="off" spellcheck="false">
+          <button type="button" id="set-key-geograph-clear" class="btn hidden">Entfernen</button></div>
+        <div id="set-key-geograph-status" class="small" role="status"></div>
+        <div class="muted small">Kostenlos unter <a href="#" data-ext="https://www.geograph.org.uk/get-api-key.php">geograph.org.uk</a>.</div>
         </div></details>
         <details class="setg" id="setg-buildings"><summary>Flughäfen und Gebäude<small id="setg-buildings-sub">Suchrand, Gebäudedaten</small></summary><div>
         <label>Suchrand um den Airport (m) <input id="set-margin" type="number" min="0" max="3000" step="50"></label>
@@ -872,6 +1030,8 @@
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/geoman/leaflet-geoman.min.js"></script>
 <script src="/static/nav.js"></script>
+<script src="/static/overlay.js"></script>
+<script src="/static/workstate.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/legend.js"></script>
 <script src="/static/airports.js"></script>
@@ -887,8 +1047,13 @@
 <script src="/static/photos.js"></script>
 <script src="/static/drafts.js"></script>
 <script src="/static/landmarks.js"></script>
+<script src="/static/lmgroups.js"></script>
+<script src="/static/packtools.js"></script>
 <script src="/static/region.js"></script>
 <script src="/static/claude.js"></script>
+<script src="/static/claude_task.js"></script>
+<script src="/static/claude_airport.js"></script>
+<script src="/static/claude_map.js"></script>
 <script type="module" src="/static/viewer.js"></script>
 <script type="module" src="/static/fotobau.js"></script>
 <script type="module" src="/static/autobau.js"></script>

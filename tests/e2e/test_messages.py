@@ -111,7 +111,7 @@ def test_scenery_search_says_why_a_source_is_missing(app, ui):
 def test_start_waits_for_all_scripts(ui):
     """Antwortet der Server, bevor alle Skripte geladen sind, fehlten dem Start deren Funktionen (auf langsamen Rechnern)."""
     held = []
-    ui.page.route("**/static/library.js", held.append)
+    ui.page.route("**/static/library.js", lambda r: held.append(r))
     with ui.page.expect_request("**/static/library.js"), ui.page.expect_response(lambda r: "/api/state" in r.url):
         ui.page.goto(ui.url, wait_until="commit")
     ui.page.wait_for_function("() => window.__ab.pending === 0", polling=50)        # die Antwort ist verarbeitet

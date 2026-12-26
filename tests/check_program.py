@@ -10,7 +10,6 @@ import io
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -20,9 +19,14 @@ import zipfile
 from pathlib import Path
 
 from airportbuilder import instance, tools
+from airportbuilder.dsf import tile_relpath
+from airportbuilder.ortho_plan import DDS_ALPHA, DDS_OPAQUE
+from airportbuilder.ortho_sources import SOURCES
 
 from . import check_dsftool, check_window
 from .dsf_fixture import make_xplane
+from .e2e.world import _terrain
+from .tile_server import TileServer
 
 
 def real_tools(root: Path) -> Path:
@@ -37,6 +41,34 @@ def real_tools(root: Path) -> Path:
             (source / tools.file_name(t)).write_bytes(z.read(f"tools/{tools.file_name(t)}"))
             (source / tools.file_name(t)).chmod(0o755)
     return source
+
+
+def check_orthos(call, log, root: Path, tool: Path, tmp: Path) -> None:
+    """Eine Ortho-Kachel über die Rechenprozesse der fertigen exe, Bilder vom eigenen Rechner. call(Adresse, Daten), log() -> Zeilen."""
+    tile = (50, 8)
+    check_dsftool.write(tool, _terrain(*tile).replace("-32768.0", "100.0"), root / "Global Scenery/X-Plane 12 Global Scenery" / tile_relpath(tile), tmp)
+    server = TileServer()
+    try:
+        entry = {"key": "UEBUNG", "title": "Übung", "url": f"{server.url}/UEBUNG/{{z}}/{{x}}/{{y}}.jpg"}
+        call("/api/providers", {"file": json.dumps({"airportbuilder_anbieter": 1, "anbieter": [entry]})})
+        call("/api/settings", {"ortho_sources": {**{s.key: False for s in SOURCES}, "UEBUNG": True}})
+        call("/api/tiles/ahead", {"on": False})
+        plan = call("/api/tiles/plan", {"tiles": [{"tile": "+50+008", "zl": 15, "all": True}]})
+        assert plan["total"]["textures"] > 1, plan["tiles"]
+        call("/api/route/build", {"version": plan["version"]})
+        end = time.monotonic() + 300
+        while not (job := call("/api/route/status", {}))["finished"]:
+            assert time.monotonic() < end, job
+            time.sleep(.5)
+        assert not job["error"] and not job["result"]["warnings"], (job, log())
+        assert not any("Rechenprozess" in line for line in log()), log()       # sonst rechnete das Programm selbst
+        change = next(c for c in call("/api/changes", {})["changes"] if c["id"] == job["result"]["change"])
+        made = [f.stat().st_size for f in Path(change["folder"]).rglob("*.dds")]
+        assert len(made) == plan["total"]["textures"] and set(made) <= {DDS_OPAQUE, DDS_ALPHA}, made
+        assert len(list(Path(change["folder"]).rglob("*.dsf"))) == 1
+        print(f"Orthos: {len(made)} Texturen über eigene Rechenprozesse, {server.requests} Abrufe über {server.connections} Verbindungen")
+    finally:
+        server.close()
 
 
 def main() -> None:
@@ -117,7 +149,7 @@ def main() -> None:
         assert len(keys) == 2 and keys[0] == keys[1], "Adresse hat sich geändert"
         print(f"Adresse: zweimal Port {instance.PORT} mit demselben Schlüssel")
 
-        # „Neu starten“, dreimal mit offener Verbindung: gleiche Adresse, neues Programm, das alte ist beendet
+        # Dreimal starten und beenden: gleiche Adresse, jedes Mal ein neues Programm. Das letzte läuft für die Prüfung weiter
         def ping() -> str | None:
             return (instance.running(instance.PORT) or {}).get("boot")
 
@@ -127,6 +159,12 @@ def main() -> None:
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10 if body is None else 300) as r:
                 return json.loads(r.read())
 
+        def log() -> list[str]:
+            token = next(json.loads(f.read_text(encoding="utf-8"))["token"] for f in tmp.glob("*/**/Airportbuilder/session.json"))
+            req = urllib.request.Request(f"http://127.0.0.1:{instance.PORT}/api/log", headers={"X-Token": token})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as r:
+                return json.loads(r.read())["lines"]
+
         def until(check, what: str):
             end = time.monotonic() + 90
             while not (found := check()):
@@ -134,28 +172,27 @@ def main() -> None:
                 time.sleep(.2)
             return found
 
-        p = subprocess.Popen([str(app / exe.name)], env={**env, **quiet})
+        p = None
         try:
-            boots = [until(ping, "Programm antwortet nicht")]
+            boots = []
             for n in range(3):
-                page = socket.create_connection(("127.0.0.1", instance.PORT))
-                page.sendall(f"GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1:{instance.PORT}\r\n\r\n".encode())
-                assert post("/api/restart") == {"restart": True}
-                boots.append(until(lambda: (b := ping()) not in (None, *boots) and b, f"Neustart {n + 1} kam nicht zurück"))
-                page.close()
-                if n == 0:                                  # weitere Prozesse kennen wir nicht: Sie haben den Port freigegeben
-                    assert p.wait(60) == 0, "Das alte Programm läuft noch"
+                p = subprocess.Popen([str(app / exe.name)], env={**env, **quiet})
+                boots.append(until(lambda: (b := ping()) not in (None, *boots) and b, f"Start {n + 1} antwortet nicht"))
+                if n < 2:
+                    assert post("/api/quit") == {"quit": True}
+                    assert p.wait(60) == 0, "Das Programm läuft noch"
             xp_tool, scratch = source / tools.file_name("DSFTool"), tmp / "dsf"
             scratch.mkdir()
             check_dsftool.prepare(root, xp_tool, scratch)
             check_dsftool.check(post, root, xp_tool, scratch)
+            check_orthos(post, log, root, xp_tool, scratch)
             post("/api/quit")
             until(lambda: instance.free(instance.PORT), "Programm beendet sich nicht")
         finally:
-            if instance.running(instance.PORT):         # nach einem Fehler läuft sonst das neu gestartete weiter
+            if instance.running(instance.PORT):         # nach einem Fehler läuft es sonst weiter
                 post("/api/quit")
             p.poll() is None and p.kill()
-        print(f"Neustart: dreimal auf Port {instance.PORT}")
+        print(f"Start und Ende: dreimal auf Port {instance.PORT}")
 
         if "--window" in sys.argv:
             app = tmp / "programm 2"

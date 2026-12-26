@@ -1,7 +1,8 @@
-"""Fotos eines Bauwerks in freien Bildarchiven suchen (Wikimedia Commons, Openverse), ohne Schlüssel.
+"""Fotos eines Bauwerks in freien Bildarchiven suchen: Wikimedia Commons, Openverse und Panoramax ohne Schlüssel,
+Mapillary und Geograph mit eigenem kostenlosem Schlüssel.
 
-Nur Lizenzen, die eine Bearbeitung zu Texturen erlauben (CC BY, CC BY-SA, CC0, gemeinfrei). Der Browser nennt
-zum Laden nur die Kennung eines Treffers; die Adresse dazu stammt immer aus dem Zwischenspeicher der Suche."""
+Nur Lizenzen, die eine Bearbeitung zu Texturen erlauben (CC BY, CC BY-SA, CC0, gemeinfrei, Licence Ouverte). Der Browser
+nennt zum Laden nur die Kennung eines Treffers; die Adresse dazu stammt immer aus dem Zwischenspeicher der Suche."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Callable
 
 from .net import reason, ssl_context, urlopen
 from .osm import USER_AGENT
+from .settings import save_settings
 
 if TYPE_CHECKING:
     from .phototex import PhotoStore
@@ -32,8 +34,17 @@ if TYPE_CHECKING:
 Log = Callable[[str], None]
 COMMONS = "https://commons.wikimedia.org/w/api.php"
 OPENVERSE = "https://api.openverse.org/v1/images/"
-SOURCES = ("commons", "openverse")
-NAMES = {"commons": "Wikimedia Commons", "openverse": "Openverse"}
+PANORAMAX = "https://api.panoramax.xyz/api/search"
+MAPILLARY = "https://graph.mapillary.com/images"
+GEOGRAPH = "https://api.geograph.org.uk/syndicator.php"
+GEOGRAPH_PHOTO = "https://api.geograph.org.uk/api/photo/"
+SOURCES = ("commons", "openverse", "panoramax", "mapillary", "geograph")
+TEXT_SOURCES = ("commons", "openverse")     # Vorgabe von search(): finden auch ohne Standort und Schlüssel
+NAMES = {"commons": "Wikimedia Commons", "openverse": "Openverse", "panoramax": "Panoramax", "mapillary": "Mapillary",
+         "geograph": "Geograph"}
+KEYED = {"mapillary": "mapillary_key", "geograph": "geograph_key"}       # Name der Einstellung mit dem Schlüssel
+_KEY_FORM = {"mapillary": r"[A-Za-z0-9|_-]{20,300}", "geograph": r"[A-Za-z0-9._-]{4,80}"}    # alles andere käme nicht in eine Adresse
+_BRITAIN = (49.0, -11.0, 61.0, 2.2)          # Geograph deckt nur Großbritannien und Irland ab: Süd, West, Nord, Ost
 HOSTS = {"upload.wikimedia.org", "thumb.wikimedia.org", "commons.wikimedia.org", "api.openverse.org", "live.staticflickr.com"}
 TIMEOUT, MAX_WAIT, KEEP_S = 15, 5, 7 * 86400
 MIN_SIDE, MAX_SIDE, MAX_BYTES, MAX_JSON = 800, 2400, 40_000_000, 10_000_000
@@ -84,18 +95,20 @@ def _reason(ex: Exception) -> str:
     return reason(ex)
 
 
-def _json(source: str, base: str, params: dict, cache: Path, log: Log) -> dict:
-    """JSON-Antwort, sieben Tage lang aus dem Zwischenspeicher."""
+def _json(source: str, base: str, params: dict, cache: Path, log: Log, headers: dict | None = None,
+          keep: float = KEEP_S) -> dict:
+    """JSON-Antwort, sieben Tage lang aus dem Zwischenspeicher. Ins Protokoll kommt nur der Rechnername, nie die
+    Adresse: Sie kann einen Schlüssel enthalten."""
     url = f"{base}?{urllib.parse.urlencode(params)}"
     f = cache / "fotosuche" / f"suche_{hashlib.sha1(url.encode()).hexdigest()[:20]}.json"
     try:
-        if time.time() - f.stat().st_mtime < KEEP_S:
+        if time.time() - f.stat().st_mtime < keep:
             return json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
 
     def ask() -> bytes:
-        with urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=TIMEOUT) as r:
+        with urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})}), timeout=TIMEOUT) as r:
             return r.read(MAX_JSON)
 
     try:
@@ -103,8 +116,11 @@ def _json(source: str, base: str, params: dict, cache: Path, log: Log) -> dict:
         if not isinstance(d, dict):
             raise ValueError("unerwartete Antwort")
     except (OSError, ValueError) as ex:
-        log(f"  {urllib.parse.urlsplit(base).hostname} {_reason(ex)}")
-        raise _Down(f"{NAMES[source]} {_reason(ex)}") from ex
+        why = _reason(ex)
+        if source in KEYED and isinstance(ex, urllib.error.HTTPError) and ex.code in (401, 403):
+            why = "lehnt den Schlüssel ab. Bitte in den Einstellungen unter „Fotosuche“ prüfen."
+        log(f"  {urllib.parse.urlsplit(base).hostname} {why}")
+        raise _Down(f"{NAMES[source]} {why}") from ex
     if "error" not in d:                        # Fehlermeldungen der Schnittstelle nicht aufheben
         _store(f, d)
     return d
@@ -216,20 +232,150 @@ def _openverse(query: str, cache: Path, log: Log) -> list[dict]:
     return out
 
 
+# ------------------------------------------------------------------ Aufnahmen vom Boden (nur mit Standort)
+
+# Nur diese Lizenzen: Panoramax verlangt, das Feld je Bild zu prüfen
+_PANORAMAX_LICENSES = {"CC-BY-SA-4.0": ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
+                       "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+                       "CC0-1.0": ("CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+                       "etalab-2.0": ("Licence Ouverte 2.0", "https://www.etalab.gouv.fr/licence-ouverte-open-licence/")}
+
+
+def _panoramax(lat: float, lon: float, cache: Path, log: Log) -> list[dict]:
+    """Bilder, die auf den Ort gerichtet sind. 360°-Bilder taugen nicht als Fassade und bleiben weg."""
+    d = _json("panoramax", PANORAMAX, {"place_position": f"{lon:.5f},{lat:.5f}", "place_distance": "5-150",
+                                       "place_fov_tolerance": "60", "filter": "field_of_view<360", "limit": "20"}, cache, log)
+    out = []
+    for f in d.get("features") or []:
+        p, assets = f.get("properties") or {}, f.get("assets") or {}
+        lic = _PANORAMAX_LICENSES.get(str(p.get("license") or ""))
+        lens = p.get("pers:interior_orientation") or {}
+        url = str((assets.get("sd") or assets.get("hd") or {}).get("href") or "")
+        ident = str(f.get("id") or "")
+        if not lic or not url.startswith("https://") or not ident or (lens.get("field_of_view") or 0) >= 360:
+            continue
+        size = lens.get("sensor_array_dimensions") or [0, 0]
+        w, h = int(size[0] or 0), int(size[1] or 0)
+        if w and h and max(w, h) < MIN_SIDE:
+            continue
+        if assets.get("sd") and w > 2048:           # die Standardgröße ist immer 2048 Punkte breit
+            w, h = 2048, round(h * 2048 / w)
+        author = ", ".join(_plain(x.get("name"), 80) for x in f.get("providers") or [] if x.get("name"))
+        out.append(_photo("panoramax", f"Aufnahme vom {_plain(p.get('datetime'), 10)} ({ident[:8]})", author[:120], lic[0], lic[1],
+                          "https://explore.panoramax.fr/#focus=pic&pic=" + urllib.parse.quote(ident), url,
+                          str((assets.get("thumb") or {}).get("href") or ""), w, h))
+    return out
+
+
+def _off_target(item: dict, lat: float, lon: float) -> float:
+    """Winkel zwischen Blickrichtung und Ziel in Grad; unbekannt zählt als quer."""
+    try:
+        x, y = item["computed_geometry"]["coordinates"][:2]
+        to = math.degrees(math.atan2((lon - x) * math.cos(math.radians(lat)), lat - y))
+        return abs((to - float(item["compass_angle"]) + 180) % 360 - 180)
+    except (KeyError, TypeError, ValueError):
+        return 90.0
+
+
+def _mapillary(lat: float, lon: float, token: str, cache: Path, log: Log) -> list[dict]:
+    """Aufnahmen rund 130 m um den Ort. Alle Bilder stehen unter CC BY-SA (Nutzungsbedingungen 3b)."""
+    dlat = 0.0012
+    dlon = dlat / max(0.1, math.cos(math.radians(lat)))
+    d = _json("mapillary", MAPILLARY, {
+        "bbox": f"{lon - dlon:.5f},{lat - dlat:.5f},{lon + dlon:.5f},{lat + dlat:.5f}", "limit": "100",
+        "fields": "id,thumb_256_url,thumb_2048_url,creator,captured_at,is_pano,width,height,computed_geometry,compass_angle"},
+        cache, log, headers={"Authorization": "OAuth " + token}, keep=86400)     # die Bildadressen verfallen
+    out = []
+    for r in sorted(d.get("data") or [], key=lambda r: _off_target(r, lat, lon)):
+        url, ident = str(r.get("thumb_2048_url") or ""), str(r.get("id") or "")
+        w, h = int(r.get("width") or 0), int(r.get("height") or 0)
+        if r.get("is_pano") or not ident.isdigit() or not url.startswith("https://") or (w and h and max(w, h) < MIN_SIDE):
+            continue
+        if max(w, h) > 2048:
+            w, h = round(w * 2048 / max(w, h)), round(h * 2048 / max(w, h))
+        user = _plain((r.get("creator") or {}).get("username"), 60)
+        author = f"{user} (mapillary.com/app/user/{urllib.parse.quote(user)})" if user else ""
+        out.append(_photo("mapillary", f"Mapillary-Bild {ident}", author, "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/",
+                          f"https://www.mapillary.com/app/?pKey={ident}&focus=photo", url, str(r.get("thumb_256_url") or ""), w, h))
+    return out[:20]
+
+
+def _geograph(query: str, lat: float | None, lon: float | None, key: str, cache: Path, log: Log) -> list[dict]:
+    """Die Suche nennt nur Vorschaubilder; die Adresse des Bildes kommt aus der Einzelabfrage je Treffer."""
+    if lat is not None and lon is not None:
+        if not (_BRITAIN[0] <= lat <= _BRITAIN[2] and _BRITAIN[1] <= lon <= _BRITAIN[3]):
+            return []
+        where = {"location": f"{lat:.5f},{lon:.5f}", "distance": "1"}
+    elif query:
+        where = {"text": query}
+    else:
+        return []
+    d = _json("geograph", GEOGRAPH, {"key": key, "format": "JSON", "perpage": "8", **where}, cache, log)
+    if "error" in d:
+        raise _Down("Geograph hat die Anfrage abgelehnt. Bitte den Schlüssel in den Einstellungen prüfen.")
+    ids = [i for i in (str(x.get("guid") or "") for x in d.get("items") or []) if i.isdigit()][:8]
+    lost: list[str] = []
+
+    def one(ident: str) -> dict | None:
+        try:
+            x = _json("geograph", f"{GEOGRAPH_PHOTO}{ident}/{urllib.parse.quote(key)}", {"output": "json"}, cache, log)
+        except _Down as ex:                 # ein einzelnes Bild darf die übrigen nicht mitreißen
+            lost.append(str(ex))
+            return None
+        server, image, small = (str(x.get(k) or "") for k in ("imgserver", "image", "thumbnail"))
+        url = server + image
+        host = urllib.parse.urlsplit(url).hostname or ""
+        if not image or not url.startswith("https://") or not host.endswith(".geograph.org.uk"):
+            return None
+        size = x.get("sizeinfo") or [0, 0]
+        return _photo("geograph", _plain(x.get("title")) or f"Geograph-Bild {ident}", _plain(x.get("realname"), 120), "CC BY-SA 2.0",
+                      "https://creativecommons.org/licenses/by-sa/2.0/", f"https://www.geograph.org.uk/photo/{ident}",
+                      url, server + small, int(size[0] or 0), int(size[1] or 0))
+
+    with ThreadPoolExecutor(4) as pool:
+        out = [p for p in pool.map(one, ids) if p]
+    if lost and not out:
+        raise _Down(lost[0])
+    return out
+
+
 # ------------------------------------------------------------------ Suchen
 
-def search(query: str, lat: float | None = None, lon: float | None = None, *, cache: Path, sources=SOURCES,
-           commons_category: str = "", limit: int = 30, log: Log = _quiet) -> dict:
-    """Treffer: erst Kategorie und nahe Umgebung, dann die Textsuche (beide Quellen im Wechsel)."""
+def enabled(settings: dict) -> list[str]:
+    """Eingeschaltete Quellen. Ohne eigene Wahl sind alle an, die mit Schlüssel erst, wenn einer eingetragen ist."""
+    chosen = settings.get("photo_sources") or {}
+    return [s for s in SOURCES if chosen.get(s, s not in KEYED or bool(settings.get(KEYED[s])))]
+
+
+def search(query: str, lat: float | None = None, lon: float | None = None, *, cache: Path, sources=TEXT_SOURCES,
+           commons_category: str = "", limit: int = 30, log: Log = _quiet, keys: dict | None = None) -> dict:
+    """Treffer: erst Kategorie und nahe Umgebung, dann die Textsuche (beide Quellen im Wechsel). Aufnahmen vom Boden
+    stehen im Wechsel dazwischen, damit die vielen Treffer von Commons sie nicht verdrängen."""
     query = " ".join(str(query or "").split())[:200]
     category = re.sub(r"^(category|kategorie):", "", str(commons_category or "").strip(), flags=re.I).strip()
     near: list[dict] = []
     text: dict[str, list] = {}
     errors: list[str] = []
-    failed = 0
+    street: list[list[dict]] = []
+    failed = asked = 0
+    here = lat is not None and lon is not None
     wanted = [s for s in SOURCES if s in sources]
     for source in wanted:
+        key = str((keys or {}).get(source) or "")
+        if source in KEYED and not key:
+            errors.append(f"{NAMES[source]}: Schlüssel fehlt. In den Einstellungen unter „Fotosuche“ eintragen.")
+            continue
+        if source in ("panoramax", "mapillary") and not here:
+            if all(s in ("panoramax", "mapillary") for s in wanted):
+                errors.append(f"{NAMES[source]} sucht nur mit einem Standort.")
+            continue
+        asked += 1
         try:
+            if source in ("panoramax", "mapillary", "geograph"):
+                street.append(_panoramax(lat, lon, cache, log) if source == "panoramax"
+                              else _mapillary(lat, lon, key, cache, log) if source == "mapillary"
+                              else _geograph(query, lat, lon, key, cache, log))
+                continue
             if source == "openverse":
                 if query:
                     text[source] = _openverse(query, cache, log)
@@ -246,16 +392,19 @@ def search(query: str, lat: float | None = None, lon: float | None = None, *, ca
         except _Down as ex:
             errors.append(str(ex))
             failed += 1
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError):     # eine Quelle darf die anderen nicht mitreißen
+            errors.append(f"{NAMES[source]} hat eine unverständliche Antwort geschickt.")
+            failed += 1
     mixed = [p for row in zip_longest(*text.values()) for p in row if p]
     photos, seen = [], set()
-    for p in near + mixed:
+    for p in (p for row in zip_longest(near + mixed, *street) for p in row if p):
         same = (p["title"].casefold(), p["author"].casefold(), p["w"], p["h"])
         if p["id"] in seen or (p["w"] and same in seen):
             continue
         seen |= {p["id"], same}
         photos.append(p)
     photos = photos[:max(0, limit)]
-    if not photos and wanted and failed == len(wanted):
+    if not photos and asked and failed == asked:
         raise ValueError("Die Fotosuche ist gerade nicht möglich. " + " ".join(errors))
     for p in photos:                            # nur diese Adressen darf fetch() später laden
         _store(cache / "fotosuche" / "treffer" / f"{p['id']}.json", p)
@@ -306,7 +455,7 @@ def fetch(photo: str | dict, store: "PhotoStore", cache: Path) -> dict:
         raise ValueError("Dieses Foto ist nicht mehr bekannt. Bitte noch einmal suchen.") from ex
     url, title = hit["url"], hit["title"]
     hosts = set(HOSTS)
-    if hit["source"] == "openverse":            # Openverse verweist auf viele Archive
+    if hit["source"] != "commons":              # Openverse verweist auf viele Archive, Panoramax auf viele Server
         hosts.add(urllib.parse.urlsplit(url).hostname)
     _check_url(url, hosts)
 
@@ -350,17 +499,41 @@ def _coord(v, limit: float) -> float | None:
     return out
 
 
+def keys_state(settings: dict) -> dict:
+    """Was die Oberfläche über die Schlüssel erfährt: ob einer da ist und bei langen die letzten vier Zeichen."""
+    out = {}
+    for source, name in KEYED.items():
+        key = str(settings.get(name) or "")
+        out[source] = {"set": bool(key), "hint": "…" + key[-4:] if len(key) >= 12 else ""}
+    return out
+
+
+def api_photo_key(st: "AppState", body: dict) -> dict:
+    """Schlüssel speichern (key) oder entfernen (clear); ohne beides nur der Stand. Der Schlüssel geht nie zurück."""
+    name = KEYED.get(str(body.get("source") or ""))
+    if name and body.get("clear"):
+        st.settings.pop(name, None)
+        save_settings(st.settings)
+    elif name and body.get("key") is not None:
+        source, key = str(body["source"]), str(body["key"]).strip()
+        if not re.fullmatch(_KEY_FORM[source], key):
+            raise ValueError(f"Das sieht nicht wie ein Schlüssel für {NAMES[source]} aus. Bitte den ganzen Schlüssel ohne Leerzeichen einfügen.")
+        st.settings[name] = key
+        st.settings["photo_sources"] = {**(st.settings.get("photo_sources") or {}), source: True}
+        save_settings(st.settings)
+    return {"keys": keys_state(st.settings), "sources": {s: s in enabled(st.settings) for s in SOURCES}}
+
+
 def api_photo_search(st: "AppState", body: dict) -> dict:
-    chosen = st.settings.get("photo_sources") or {}
-    sources = [s for s in SOURCES if chosen.get(s, True)]
+    sources = enabled(st.settings)
     if not sources:
-        raise ValueError("Beide Fotoquellen sind abgeschaltet. Bitte in den Einstellungen mindestens eine einschalten.")
+        raise ValueError("Alle Fotoquellen sind abgeschaltet. Bitte in den Einstellungen mindestens eine einschalten.")
     query, category = str(body.get("query") or "").strip(), str(body.get("category") or "").strip()
     lat, lon = _coord(body.get("lat"), 90), _coord(body.get("lon"), 180)
     if not query and not category and (lat is None or lon is None):
         raise ValueError("Bitte einen Suchbegriff eingeben.")
     return search(query, lat, lon, cache=st.cache_dir, sources=sources, commons_category=category,
-                  log=getattr(st, "log", _quiet))
+                  log=getattr(st, "log", _quiet), keys={s: st.settings.get(n) for s, n in KEYED.items()})
 
 
 def api_photo_fetch(st: "AppState", body: dict) -> dict:
@@ -382,4 +555,4 @@ def api_photo_fetch(st: "AppState", body: dict) -> dict:
     return {"photos": [d for d in done if isinstance(d, dict)], "errors": [d for d in done if isinstance(d, str)]}
 
 
-ROUTES = {"/api/photo_search": api_photo_search, "/api/photo_fetch": api_photo_fetch}
+ROUTES = {"/api/photo_search": api_photo_search, "/api/photo_fetch": api_photo_fetch, "/api/photo_key": api_photo_key}

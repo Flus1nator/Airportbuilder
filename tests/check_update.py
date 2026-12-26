@@ -1,8 +1,8 @@
-"""Update vom echten 0.13.0 auf das gerade gebaute Programm (läuft im Release-Workflow).
+"""Update vom echten 0.14.1 auf das gerade gebaute Programm (läuft im Release-Workflow).
 
-    python -m tests.check_update dist/Airportbuilder/Airportbuilder.exe [Paket von 0.13.0]
+    python -m tests.check_update dist/Airportbuilder/Airportbuilder.exe [Paket von 0.14.1]
 
-Der Quellcode von 0.13.0 legt einen Stand an: Projekt, Bibliothek, Backup-Ordner, eine importierte und eine nur erzeugte
+Der Quellcode von 0.14.1 legt einen Stand an: Projekt, Bibliothek, Backup-Ordner, eine importierte und eine nur erzeugte
 Änderung. Danach ersetzt das neue Programm das veröffentlichte Paket wie im Betrieb und muss alles wiederfinden.
 Eine Kopie des neuen Programms mit niedrigerer Versionsnummer reicht nicht: Sie kennt die neuen Datenformate schon."""
 import hashlib
@@ -24,7 +24,7 @@ from . import check_dsftool
 from .check_program import real_tools
 from .dsf_fixture import make_xplane
 
-OLD = "0.13.0"
+OLD = "0.14.1"
 SITE = "https://github.com/Flus1nator/Airportbuilder"
 INI = "I\n1000 Version\nSCENERY\n\nSCENERY_PACK Custom Scenery/WED/\n"
 
@@ -33,7 +33,7 @@ DRIVER = '''
 import json, sys, time, urllib.request
 from airportbuilder import __version__
 from airportbuilder.server import start_server
-assert __version__ == "0.13.0", __version__
+assert __version__ == "0.14.1", __version__
 srv, st, url = start_server()
 def call(path, body):
     r = urllib.request.Request(url.split("/?")[0] + path, json.dumps(body).encode(), {"X-Token": st.token})
@@ -41,7 +41,7 @@ def call(path, body):
         return json.loads(a.read())
 project = json.loads(sys.argv[1])
 call("/api/save", {"project": project})
-item = call("/api/library_add", {"project": project, "target": {"building": project["buildings"][0]["id"]}, "name": "Halle aus 0.13.0"})["item"]
+item = call("/api/library_add", {"project": project, "target": {"building": project["buildings"][0]["id"]}, "name": "Halle aus 0.14.1"})["item"]
 done = call("/api/build", {"project": project})["change"]
 call("/api/changes/import", {"id": done["id"], "groups": ["airport"]})
 while not (s := call("/api/changes/status", {}))["finished"]:
@@ -76,7 +76,7 @@ def main() -> None:
         (config / "settings.json").write_text(json.dumps({"xplane_root": str(root), "backup_dir": str(back), "margin_m": 555}), encoding="utf-8")
         before = files(root)
 
-        # 1. Stand von 0.13.0 mit dessen eigenem Quellcode anlegen
+        # 1. Stand von 0.14.1 mit dessen eigenem Quellcode anlegen
         with zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(f"{SITE}/archive/refs/tags/v{OLD}.zip", timeout=120).read())) as z:
             z.extractall(tmp / "quelle")
         source = next((tmp / "quelle").iterdir())
@@ -87,7 +87,7 @@ def main() -> None:
                            encoding="utf-8", timeout=300)
         assert "ERGEBNIS" in r.stdout, r.stdout[-2000:] + r.stderr[-3000:]
         old = json.loads(r.stdout.rsplit("ERGEBNIS", 1)[1])
-        assert files(root) != before, "0.13.0 hat nichts importiert"
+        assert files(root) != before, "0.14.1 hat nichts importiert"
 
         # 2. Veröffentlichtes Paket starten und wie im Betrieb durch das neue Programm ersetzen
         if len(sys.argv) > 2:
@@ -106,7 +106,7 @@ def main() -> None:
         running = subprocess.Popen([str(app / exe.name)], env=env)
         try:
             time.sleep(8)
-            assert running.poll() is None, "0.13.0 startet nicht"
+            assert running.poll() is None, "0.14.1 startet nicht"
             new = tmp / "neu" / "Airportbuilder"
             shutil.copytree(exe.parent, new, symlinks=True)
             swap = subprocess.Popen([str(new / exe.name), "--finish-update", str(app), str(running.pid)], env=env)
@@ -145,7 +145,7 @@ def main() -> None:
             groups = {c["id"]: {g["key"]: g["state"] for g in c["groups"]} for c in call("/api/changes", {})["changes"]}
             assert groups.get(old["active"]) == {"airport": "importiert"} and list(groups.get(old["ready"], {})) == ["landmarks"], groups
 
-            # Was unter 0.13.0 erzeugt wurde, lässt sich jetzt importieren, und beides restlos zurücknehmen
+            # Was unter 0.14.1 erzeugt wurde, lässt sich jetzt importieren, und beides restlos zurücknehmen
             call("/api/changes/import", {"id": old["ready"], "groups": ["landmarks"]})
             finish()
             for ident, group, mode in ((old["ready"], "landmarks", "delete"), (old["active"], "airport", "backup")):

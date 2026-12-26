@@ -20,7 +20,7 @@ from airportbuilder import changes, landmarks, server, settings, userlib
 from airportbuilder.server import start_server
 
 from . import ledger as books
-from .fakenet import FakeNet, shut_out
+from .fakenet import FakeNet, settle, shut_out
 from .ui_base import WAIT, BaseUi
 from .world import install_tools, make_root, quiet_catalog
 
@@ -173,7 +173,7 @@ def world(tmp_path, monkeypatch, net) -> Path:
         monkeypatch.setattr(settings, "broken_file", None)
     quiet_catalog(monkeypatch)
     root = make_root(tmp_path, net.marks)
-    settings.save_settings({"xplane_root": str(root)})
+    settings.save_settings({"xplane_root": str(root), "ortho_ahead": False})
     return root
 
 
@@ -193,6 +193,7 @@ def app(world, net):
     for t in left:
         t.join(max(0, end - time.monotonic()))
     assert not [t.name for t in left if t.is_alive()], "Nebenthreads laufen nach dem Test weiter"
+    settle(a.state)
 
 
 # ------------------------------------------------------------------ Browser

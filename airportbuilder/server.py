@@ -31,17 +31,22 @@ from .geo import expand_bbox
 from .geo import centroid, point_in_ring
 from .imports import load_import_data, new_import, object_edit, replacement_category
 from . import airports, objmap
+from .landmark_group_api import ROUTES as LANDMARK_GROUP_ROUTES
 from .landmarks_api import ROUTES as LANDMARK_ROUTES
+from .packtools_api import ROUTES as PACK_ROUTES
 from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import changes, changes_api, claude_api, instance, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api
+from . import changes, changes_api, claude_api, instance, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api, workstate
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
 from .claude_prompt import ROUTES as CLAUDE_PROMPT_ROUTES
 from .claude_desktop import ROUTES as CLAUDE_DESKTOP_ROUTES
+from .claude_tasks import ROUTES as CLAUDE_TASK_ROUTES
+from .claude_airport import ROUTES as CLAUDE_AIRPORT_ROUTES      # meldet auch die Auftragsart an
+from . import claude_landmarks, claude_routes  # noqa: F401  (melden ihre Auftragsarten an)
 from .subtypes import SUBTYPES, for_ui
 from .scene import MeshStore, TextureStore, base_scene, building_scene
 from .imagery import dds_to_jpeg, find_textures, texture_preview
@@ -56,8 +61,10 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 
 class AppState:
     def __init__(self) -> None:
-        self.token = instance.token()        # bleibt über Neustarts gleich
+        self.token = instance.token()        # bleibt über Programmstarts gleich
         self.boot = secrets.token_hex(8)     # je Start neu, sichtbar in /api/ping
+        self._settled: set[str] = set()     # X-Plane-Ordner, deren unterbrochene Eingriffe schon geprüft sind
+        self._settle_lock = threading.RLock()
         self.browser_mode = False            # Oberfläche läuft im Standardbrowser (kein eigenes Fenster)
         self.pick_folder = None              # Ordnerauswahl des eigenen Fensters (app.py)
         self.quit_event = threading.Event()  # "Beenden" im Browser-Modus
@@ -83,8 +90,8 @@ class AppState:
         self.landmark_choices: dict[str, dict] = {}   # zuletzt gefundene OSM-Gebäude (landmarks_api)
         self.unsaved = False                 # die Seite meldet Ungespeichertes: Fenster nicht ohne Rückfrage schließen
         self.moved = False                   # läuft auf einem Ausweichport
-        self.elsewhere = False               # läuft auf einem anderen Port als beim letzten Mal
         self.task = None                     # laufender Import oder Rückbau (changes_api.Task)
+        self.claude_tasks: dict[str, dict] = {}   # Aufträge „Mit Claude“ (claude_tasks)
         self.auto = None                     # laufende Erzeugung aus Fotos (auto_api.Job)
         if broken_file:
             self.log(f"Die Einstellungen waren beschädigt. Es gelten wieder die Vorgaben; "
@@ -102,7 +109,19 @@ class AppState:
         r = self.settings.get("xplane_root")
         if not r or not is_xplane_root(r):
             raise ValueError("Bitte zuerst den X-Plane-12-Ordner in den Einstellungen wählen.")
+        self._settle(str(r))
         return Path(r)
+
+    def _settle(self, root: str) -> None:
+        """Vor dem ersten Zugriff auf eine X-Plane-Installation: einen durch Absturz unterbrochenen Eingriff zurücknehmen."""
+        with self._settle_lock:
+            if root in self._settled:
+                return
+            self._settled.add(root)
+            try:
+                changes.settle_packs(Path(root), self.log, self.settings)
+            except Exception as ex:  # noqa: BLE001 - darf den Start nicht verhindern
+                self.log(f"Unterbrochene Eingriffe ließen sich nicht prüfen: {ex}")
 
     def library(self) -> FacadeLibrary:
         if self._lib is None or self._lib_root != str(self.root):
@@ -220,9 +239,11 @@ def api_settings(st: AppState, body: dict) -> dict:
     new = dict(st.settings)
     for k in ("xplane_root", "dsftool", "exclude_autogen", "use_nrw", "margin_m", "only_inside_aerodrome",
               "check_updates", "openaip_key", "ortho_dir", "work_dir", "backup_dir", "backup_on", "simbrief_user",
-              "ortho_sources", "ortho_source", "photo_sources", "port", "claude_way"):
+              "ortho_sources", "ortho_source", "photo_sources", "port", "claude_way", "claude_auto"):
         if k in body:
             new[k] = body[k]
+    if isinstance(body.get("photo_sources"), dict):      # nur die genannten Quellen ändern, die übrigen bleiben
+        new["photo_sources"] = {**(st.settings.get("photo_sources") or {}), **body["photo_sources"]}
     root = body.get("xplane_root")
     if root and root != st.settings.get("xplane_root") and not is_xplane_root(root):
         raise ValueError("Das ist kein X-Plane-12-Ordner. Der bisherige Ordner bleibt eingestellt.")
@@ -454,6 +475,8 @@ def api_base_choice(st: AppState, body: dict) -> dict:
 def api_base_restore(st: AppState, body: dict) -> dict:
     """Von uns geändertes Custom-Scenery-Paket in den Originalzustand zurückversetzen."""
     folder = pack_folder(st.root, body["icao"], body["pack"])
+    if title := changes.edited_by(folder):
+        raise ValueError(f"An „{folder.name}“ hat auch der Reiter „Tools“ etwas geändert („{title}“). Bitte diese Änderung zuerst unter „Änderungen“ rückgängig machen.")
     done = custompack.restore(folder)
     if done:
         st.log(f"„{folder.name}“ ist wieder im Originalzustand.")
@@ -643,7 +666,7 @@ def api_update_check(st: AppState, body: dict) -> dict:
     return update.check()
 
 
-# ------------------------------------------------------------------ Neu starten, Beenden, Update
+# ------------------------------------------------------------------ Beenden, Update
 
 def busy_reason(st: AppState) -> str | None:
     """Was ein Beenden gerade abbrechen würde, sonst None."""
@@ -677,7 +700,7 @@ def _leave(st: AppState) -> None:
 
 
 def api_busy(st: AppState, body: dict) -> dict:
-    """Für die Rückfrage vor Neustart, Beenden und Update. keeps: Fertiges bleibt beim Abbruch erhalten."""
+    """Für die Rückfrage vor „Bearbeitung beenden“, Beenden und Update. keeps: Fertiges bleibt beim Abbruch erhalten."""
     job = st.orthos.job
     return {"busy": busy_reason(st), "keeps": job is not None and not job.finished}
 
@@ -685,18 +708,6 @@ def api_busy(st: AppState, body: dict) -> dict:
 def api_unsaved(st: AppState, body: dict) -> dict:
     st.unsaved = bool(body.get("dirty"))
     return {}
-
-
-def api_restart(st: AppState, body: dict) -> dict:
-    from . import update
-    if refused := _refusal(st, body):
-        return refused
-    try:
-        update._spawn(instance.restart_command(), instance.restart_folder())
-    except OSError as ex:
-        raise ValueError(f"Neustart nicht möglich: {ex}. Bitte den Airportbuilder beenden und neu öffnen.") from ex
-    _leave(st)
-    return {"restart": True}
 
 
 def api_update_install(st: AppState, body: dict) -> dict:
@@ -753,15 +764,17 @@ POST_ROUTES = {
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
     **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES, **ortho_api.ROUTES,
-    **LANDMARK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES, **route_api.ROUTES,
+    **LANDMARK_ROUTES, **LANDMARK_GROUP_ROUTES, **PACK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES, **route_api.ROUTES,
     **region.ROUTES, **photo_search.ROUTES, **refine.ROUTES, **claude_api.ROUTES, **CLAUDE_PROMPT_ROUTES, **CLAUDE_DESKTOP_ROUTES,
+    **CLAUDE_TASK_ROUTES, **CLAUDE_AIRPORT_ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
-    "/api/restart": api_restart, "/api/busy": api_busy, "/api/unsaved": api_unsaved,
+    "/api/busy": api_busy, "/api/unsaved": api_unsaved,
     "/api/tools_check": api_tools_check, "/api/tools_download": api_tools_download,
     "/api/providers": api_providers,
     "/api/update_check": api_update_check, "/api/update_install": api_update_install, "/api/open_url": api_open_url,
+    **workstate.ROUTES,
 }
 
 

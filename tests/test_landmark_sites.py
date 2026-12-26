@@ -320,3 +320,64 @@ def test_photo_without_a_building_gives_no_colours(tmp_path):
     im.save(tmp_path / "fleck.png")
     assert landmark_sites.palette([tmp_path / "fleck.png"]) is None
     assert landmark_sites.palette([tmp_path / "himmel.png"]) is None and landmark_sites.palette([]) is None
+
+
+# ------------------------------------------------------------------ Kirchen, Heliports, Sehenswürdigkeiten
+
+def test_church_has_a_nave_with_gable_roof_and_a_tower_at_the_west_end():
+    """Umriss 40 × 16 m in Ostrichtung, Höhe 48 m aus der Karte: Sie meint die Turmspitze."""
+    near = [block(0, 0, 40, 16, 1, building="church", height="48")]
+    recipe, notes = landmark_sites.church(entry(osm="way/1"), near)
+    (nave,), (tower,), (spire,) = named(recipe, "Kirchenschiff"), [b for b in recipe["bodies"] if b["name"] == "Turm"], named(recipe, "Turmspitze")
+    assert (nave["l"], nave["w"], nave["rot"], nave["roof"]["type"]) == (m(40), m(16), 0, "gable")
+    assert tower["x"] == m(-15.6) and top(spire) == pytest.approx(48, abs=.05)
+    assert notes[-1] == "Turmhöhe 48 m aus der Karte"
+    photomodel.build(photomodel.check(recipe))
+
+
+def test_church_without_height_says_that_the_tower_is_a_guess():
+    recipe, notes = landmark_sites.church(entry(osm="way/1"), [block(0, 0, 16, 40, 1, building="chapel")])
+    (nave,), (tower,) = named(recipe, "Kirchenschiff"), [b for b in recipe["bodies"] if b["name"] == "Turm"]
+    assert (nave["l"], nave["rot"]) == (m(40), -90.0) and tower["y"] == m(-15.6)            # Nord-Süd: Turm am Südende
+    assert notes[-1] == "Turmhöhe 26 m geschätzt"
+
+
+def test_church_takes_the_height_of_the_mapped_tower():
+    near = [block(0, 0, 40, 16, 1, building="church", height="20"),
+            block(-18, 0, 6, 6, 2, **{"building:part": "tower", "height": "60"})]
+    recipe, notes = landmark_sites.church(entry(osm="way/1"), near)
+    (tower,), (spire,) = [b for b in recipe["bodies"] if b["name"] == "Turm"], named(recipe, "Turmspitze")
+    assert (tower["x"], tower["l"]) == (m(-18), m(6)) and top(spire) == pytest.approx(60, abs=.05)
+    assert notes[-1] == "Turmhöhe 60 m aus der Karte"
+
+
+def test_heliport_is_a_pad_with_an_h_and_a_windsock():
+    recipe, notes = landmark_sites.heliport(entry(osm="node/1"), [node(0, 0, 1, aeroway="helipad")])
+    (pad,), bars, (sock,) = named(recipe, "Heliportplatte"), named(recipe, "H-Balken"), [b for b in recipe["bodies"] if b["name"] == "Windsack"]
+    assert (pad["l"], pad["w"]) == (22.0, 22.0) and len(bars) == 3 and sock["z"] == 5.2
+    assert "Größe geschätzt" in notes[0] and "kein Startplatz" in notes[1]
+    photomodel.build(photomodel.check(recipe))
+
+
+def test_castle_grounds_give_the_buildings_inside():
+    near = [block(0, 0, 200, 100, 1, historic="castle"), block(-50, 0, 40, 20, 2, building="yes", height="15"),
+            block(50, 0, 10, 10, 3, building="yes"), block(300, 0, 20, 20, 4, building="yes")]
+    recipe, notes = landmark_sites.attraction(entry(osm="way/1"), near)
+    assert len(recipe["bodies"]) == 2 and notes[:2] == ["2 Bauteile nach OpenStreetMap", "1 Höhen geschätzt"]
+    photomodel.build(photomodel.check(recipe))
+
+
+@pytest.mark.parametrize("make,why", [(landmark_sites.church, "keinen Umriss der Kirche"), (landmark_sites.heliport, "keinen Landeplatz"),
+                                      (landmark_sites.attraction, "keinen Gebäudeumriss")])
+def test_new_kinds_explain_an_empty_map(make, why):
+    with pytest.raises(ValueError, match=why):
+        make(entry(), [])
+
+
+def test_what_does_not_fit_is_counted():
+    """50 Tanks: höchstens 44 Bauten, der Rest steht mit seiner Zahl in den Hinweisen."""
+    near = [node(i * 5 - 125, 0, i + 2, man_made="storage_tank", height=str(10 + i)) for i in range(50)]
+    recipe, notes = landmark_sites.works(entry(), near)
+    assert landmark_sites.MAX_PARTS == 44 and photomodel.MAX_BODIES == 60
+    assert len(recipe["bodies"]) == 44 and notes[-1] == "6 weitere Bauten fehlen, die auffälligsten haben Vorrang"
+    assert min(b["h"] for b in recipe["bodies"]) == 16.0                                  # die niedrigsten fehlen

@@ -1,7 +1,8 @@
 /* Vorhandene Ortho-Kacheln auf der Karte: aktiv, inaktiv, im Backup, eigene und fremde. Auswählen, schalten, aktualisieren. */
 "use strict";
 
-const OT = { tiles: [], sel: new Set(), layer: L.layerGroup(), loaded: false, info: new Map(), look: new Map(), hint: "" };
+const OT = { tiles: [], sel: new Set(), layer: L.layerGroup(), loaded: false, info: new Map(), look: new Map(), hint: "",
+  pick: null, star: undefined, rates: null, rated: "", planning: false };      // pick: gewählte Bildquelle, null = der Stern
 const OT_STATE = { aktiv: ["rt-new", "aktiv"], verdeckt: ["rt-old", "verdeckt"], inaktiv: ["ch-back", "inaktiv"], backup: ["ch-back", "im Backup"], erzeugt: ["ch-ready", "noch nicht importiert"] };
 const otOn = (t) => t.state === "aktiv" || t.state === "verdeckt";
 const otTab = () => inArea("orthos") || inArea("route");       // entlang der Route nur zur Ansicht
@@ -92,6 +93,7 @@ function drawSelection() {
   $("#ot-clear").disabled = !ids.length;
   $("#ot-list").innerHTML = ids.map(otEntry).join("");
   $("#ot-lm-info").innerHTML = ids.map((id) => OT.info.get(id)).filter(Boolean).join("");
+  otRate();
 }
 $("#ot-show").addEventListener("change", drawTiles);
 $("#ot-list").addEventListener("click", async (e) => {
@@ -140,19 +142,102 @@ async function deactivate(t) {
   if (await followTask(start, `„${t.pack}“ wird ins Backup verschoben …`)) loadTiles();
 }
 
+// ------------------------------------------------------------------ Bildquelle in Schritt 2
+const OT_LEVEL = { gut: "free", mittel: "pay", schlecht: "excluded" };          // vorhandene Farben, das Wort steht immer dabei
+const otStar = () => S.settings?.ortho_source || "";                            // "" = Automatisch
+const otSource = () => OT.pick ?? otStar();
+
+// Einstufung holen, sobald Schritt 2 offen ist. Gleiche Kacheln, Stufe und Quellen fragen nicht noch einmal
+async function otRate() {
+  if (!at("scope") || !S.settings || RT.running) return;
+  const all = [...OT.sel].sort();
+  if (all.some((id) => OT.look.get(id)?.pending)) return;          // die Auskunft zur Kachel zeichnet danach neu
+  const ids = all.filter((id) => !otReason(id)).slice(0, 6), zl = Number($("#ot-zl").value);
+  const sig = JSON.stringify([ids, zl, S.settings.ortho_sources || {}, (S.orthoSources || []).map((q) => q.key)]);
+  if (sig === OT.rated) return;
+  OT.rated = sig; OT.rates = null;
+  const note = (text) => { $("#or-source-note").textContent = text; drawSources(); };
+  if (!ids.length) return note(all.length ? "Für die gewählten Kacheln fehlen Gelände oder Luftbilder." : "Erst eine Kachel wählen, dann werden die Quellen geprüft.");
+  note("Bildquellen werden geprüft …");
+  let items;
+  try { items = (await api("/api/ortho_rate", { tiles: ids, zl })).items; }
+  catch (x) {
+    if (OT.rated === sig) { OT.rated = ""; OT.rates = []; note(`Die Bildquellen lassen sich gerade nicht prüfen: ${x.message}`); }
+    return;
+  }
+  if (OT.rated !== sig) return;                                    // inzwischen anders gewählt
+  OT.rates = items;
+  note(items.length ? "" : "Für diese Gegend ist keine Bildquelle eingeschaltet.");
+}
+function drawSources() {
+  const box = $("#or-sources"), items = OT.rates || [];
+  const best = ["gut", "mittel", "schlecht"].find((l) => items.some((q) => q.level === l));
+  const rows = [{ key: "", title: "Automatisch", why: "nimmt die Quelle mit den meisten Bildern", level: best }, ...items];
+  // Deckt die gewählte Quelle diese Kacheln nicht ab, nimmt die Prüfung eine andere: dann gilt „Automatisch“
+  const chosen = OT.rates && !rows.some((q) => q.key === otSource()) ? "" : otSource();
+  const tabbed = rows.some((q) => q.key === chosen) ? chosen : "";
+  const had = box.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
+  box.innerHTML = rows.map((q) => {
+    const star = q.key === otStar(), on = q.key === chosen;
+    return `<div class="or-src${on ? " on" : ""}"><button type="button" class="or-star" data-star="${esc(q.key)}" aria-pressed="${star}" aria-label="Favorit: ${esc(q.title)}" title="Als Favorit merken">${star ? "★" : "☆"}</button>
+      <button type="button" class="or-pick" role="radio" aria-checked="${on}" tabindex="${q.key === tabbed ? 0 : -1}" data-pick="${esc(q.key)}"><span><b>${esc(q.title)}</b><span class="muted small">${esc(q.why)}</span></span>${q.level ? `<span class="pill ${OT_LEVEL[q.level]}">${q.level}</span>` : ""}</button></div>`;
+  }).join("");
+  if (had) [...box.querySelectorAll("button")].find((b) => b.dataset.pick === had.pick && b.dataset.star === had.star)?.focus();
+}
+// Andere Quelle: Vorarbeiten des alten Plans anhalten und neu prüfen. Größe und Vorschau kommen aus dem neuen Plan
+async function otPick(key) {
+  if (OT.planning || RT.running || key === otSource()) return;
+  OT.pick = key;
+  drawSources();
+  if (!tilePlan()) return;
+  OT.planning = true;
+  try { clearPlan(); await planTiles(true); } finally { OT.planning = false; }
+  [...$("#or-sources").querySelectorAll("[data-pick]")].find((b) => b.dataset.pick === key)?.focus();
+}
+// Stern: die Lieblingsquelle, auch nach dem Neustart. Ein zweiter Klick gibt ihn an „Automatisch“ zurück
+async function otSetStar(key) {
+  const next = key === otStar() ? "" : key;
+  OT.pick = otSource();                                            // der Stern wählt nicht um
+  try { await api("/api/ortho_star", { key: next }); } catch (x) { alert(x.message); return; }
+  S.settings.ortho_source = OT.star = next;
+  $("#set-source").value = next;                                   // sonst schriebe „Übernehmen“ den alten Wert zurück
+  drawSources();
+}
+$("#or-sources").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.star !== undefined) otSetStar(b.dataset.star); else otPick(b.dataset.pick);
+});
+// Pfeiltasten wandern durch die Liste, Leertaste oder Eingabe wählt
+$("#or-sources").addEventListener("keydown", (e) => {
+  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+  if (!step || e.target.dataset.pick === undefined) return;
+  e.preventDefault();
+  const all = [...$("#or-sources").querySelectorAll("[data-pick]")];
+  all[(all.indexOf(e.target) + step + all.length) % all.length].focus();
+});
+
 // ------------------------------------------------------------------ Aktualisieren
-async function planTiles() {
+// stay: nur neu prüfen, der Nutzer bleibt in Schritt 2
+async function planTiles(stay) {
   if (!OT.sel.size || [...OT.sel].some(otReason)) return;
   const zl = Number($("#ot-zl").value), all = $("#ot-area").value === "all";
   const tiles = [...OT.sel].map((id) => ({ tile: id, zl, all, folder: otMain(id)?.folder }));
-  const d = await withBusy("Kacheln und Bildquellen werden geprüft …", () => api("/api/tiles/plan", { tiles }));
+  const d = await withBusy("Kacheln und Bildquellen werden geprüft …", () => api("/api/tiles/plan", { tiles, source: otSource() }));
   if (!d) return;
-  showPlan(d); go("make");
+  showPlan(d);
+  if (stay === true) return;
+  go("make");
   if (withLandmarks()) checkTileLandmarks();
 }
 // Neue Detailstufe, anderer Bereich oder andere Auswahl: Der alte Plan gilt nicht mehr
-for (const id of ["#ot-zl", "#ot-area"]) $(id).addEventListener("change", () => { if (tilePlan()) clearPlan(); drawScope(); });
+for (const id of ["#ot-zl", "#ot-area"]) $(id).addEventListener("change", () => { if (tilePlan()) clearPlan(); drawScope(); otRate(); });
 $("#ot-with-lm").addEventListener("change", () => drawScope());
+// Texturen entstehen schon, während die Vorschau zu sehen ist. Aus: Vorgearbeitetes wird gelöscht
+$("#or-ahead")?.addEventListener("change", async (e) => {
+  try { await api("/api/tiles/ahead", { on: e.target.checked }); S.settings.ortho_ahead = e.target.checked; }
+  catch (x) { e.target.checked = !e.target.checked; alert(x.message); }
+});
 const regionMarks = () => (typeof RG === "undefined" ? 0 : RG.marks.size);         // region.js lädt später
 const withLandmarks = () => !regionMarks() && $("#ot-with-lm").checked;            // einzeln angekreuzte gehen vor
 function drawScope() { stepInfo("scope", `${$("#ot-zl").selectedOptions[0].textContent}, ${regionMarks() || withLandmarks() ? "mit Landmarken" : "nur Orthos"}`); }
@@ -164,7 +249,7 @@ function drawOrthoBar() {
   const head = [n && `${n} ${n === 1 ? "Kachel" : "Kacheln"}`, marks && `${marks} ${marks === 1 ? "Landmarke" : "Landmarken"}`].filter(Boolean).join(", ");
   const sub = blocked ? "Kacheln ohne Gelände oder Luftbilder zuerst abwählen." : (RT.jobTiles && RT.msg) || (!n && !p ? (marks ? "Nur Landmarken: direkt „Erzeugen“." : "Eine Kachel auf der Karte anklicken.")
     : !p ? "„Prüfen“ zeigt Bildquelle und Datenmenge." : !t.textures ? "Geprüft: Hier gibt es nichts zu erzeugen." : tight ? "Geprüft: Der Speicherplatz reicht nicht."
-      : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}.`);
+      : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${dataSize(t)}.`);
   $("#or-note").innerHTML = busy ? "" : `<b>${head ? `${head} ausgewählt` : "Noch nichts ausgewählt."}</b><div class="muted">${esc(sub)}</div>`;
   $("#or-actions").classList.toggle("hidden", !!busy);
   $("#or-plan").disabled = !n || blocked || !!busy;
@@ -173,7 +258,7 @@ function drawOrthoBar() {
   $("#ot-with-lm").closest("label").classList.toggle("hidden", !!marks);
   if (typeof RG !== "undefined") rgSync();
   $("#ot-none").classList.toggle("hidden", !!p);
-  stepInfo("make", busy ? "Wird erzeugt …" : RT.jobTiles && RT.built ? "Erzeugt, noch nicht importiert" : p ? `${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}` : "Noch nicht geprüft", !!(RT.jobTiles && RT.built));
+  stepInfo("make", busy ? "Wird erzeugt …" : RT.jobTiles && RT.built ? "Erzeugt, noch nicht importiert" : p ? `${t.textures.toLocaleString("de")} Texturen, rund ${dataSize(t)}` : "Noch nicht geprüft", !!(RT.jobTiles && RT.built));
 }
 $("#or-plan").addEventListener("click", planTiles);
 $("#or-build").addEventListener("click", () => (tilePlan() ? build(false, true) : rgBuildOnly()));
@@ -204,8 +289,15 @@ let otWas = false;
 window.addEventListener("ab-nav", () => {
   const on = otTab();
   OT.hint = "";
-  if (on && !otWas) { OT.look.clear(); loadTiles(); } else drawTiles();      // Einstellungen können sich geändert haben: neu fragen
+  if ($("#or-ahead")) $("#or-ahead").checked = S.settings?.ortho_ahead !== false;
+  if (S.settings) {
+    if (OT.star !== undefined && OT.star !== otStar()) { OT.pick = null; if (tilePlan()) clearPlan(); }      // in den Einstellungen geändert
+    OT.star = otStar();
+  }
+  if (on && !otWas) { OT.look.clear(); OT.rated = ""; loadTiles(); } else drawTiles();      // Einstellungen können sich geändert haben: neu fragen
   otWas = on;
+  drawSources();
+  otRate();
 });
 window.addEventListener("ab-changes", () => { if (OT.loaded) loadTiles(); });
 // Nach dem Erzeugen: Landmarken der gewählten Kacheln zur Auswahl stellen, sie kommen in dieselbe Änderung
@@ -214,3 +306,27 @@ function tileLandmarks(change, ids) {
   const pick = (i, f) => f(...boxes.map((b) => b[i]));
   return lmScan({ bbox: [pick(0, Math.min), pick(1, Math.min), pick(2, Math.max), pick(3, Math.max)] }, "In den neuen Ortho-Kacheln", change);
 }
+
+// ------------------------------------------------------------------ Zwischenstand des Reiters „Orthos“
+const otKey = () => (OT.sel.size ? JSON.stringify([[...OT.sel].sort(), $("#ot-zl").value, $("#ot-area").value, otSource()]) : "");
+registerArea("orthos", {
+  ready: () => OT.sel.size > 0,
+  key: otKey,
+  phase: () => (!OT.sel.size ? "leer" : OT.made?.key === otKey() ? changePhase(OT.made.id) : "offen"),
+  dump: () => ({ tiles: [...OT.sel], zl: $("#ot-zl").value, area: $("#ot-area").value, source: otSource(),
+    lm: $("#ot-with-lm").checked, change: OT.made?.key === otKey() ? OT.made.id : "", step: NAV.step.orthos }),
+  load(d) {
+    OT.sel = new Set(d?.tiles); OT.info.clear(); OT.look.clear(); OT.made = null; OT.hint = "";
+    if (tilePlan()) clearPlan();
+    Object.assign(RT, { jobTiles: null, built: "", msg: "", wantLandmarks: false, autoImport: false });
+    Object.assign(RG, { data: null, built: false }); RG.marks.clear(); RG.pins.clear(); RG.layer.clearLayers();
+    rgDraw(); $("#rg-notes").innerHTML = ""; $("#rg-sum").innerHTML = "";
+    for (const id of ["#ot-zl", "#ot-area"]) $(id).value = ($(id).querySelector("option[selected]") || $(id).options[0]).value;
+    if (d) { $("#ot-zl").value = d.zl; $("#ot-area").value = d.area; }
+    OT.pick = d ? d.source : null;
+    $("#ot-with-lm").checked = d ? d.lm : $("#ot-with-lm").defaultChecked;
+    resetSteps("orthos"); NAV.step.orthos = d?.step || "tiles";
+    drawScope(); if (OT.loaded) tileSummary(); drawTiles(); navDraw();
+    if (d?.change) OT.made = { id: d.change, key: otKey() };
+  },
+});

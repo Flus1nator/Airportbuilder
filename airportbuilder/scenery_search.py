@@ -13,6 +13,7 @@ die Liste; kostenlose stehen immer oben."""
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -25,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__
+from . import __version__, safefile
 from .net import reason, urlopen
 
 UA = f"Airportbuilder/{__version__}"
@@ -227,6 +228,84 @@ def manual_links(icao: str, airport_name: str) -> list[dict]:
         {"title": "Aerosoft (Payware)", "free": False,
          "url": f"https://www.aerosoft.com/de/search?search={qn}"},
     ]
+
+
+# ------------------------------------------------------------------ Fertige Szenerien zu einer Landmarke
+
+# Wörter, die nur die Art des Bauwerks nennen (in der Schreibweise von _norm). Allein damit wird nicht gesucht.
+_KINDS = {"schleuse", "leuchtturm", "windmuhle", "muhle", "wasserturm", "schornstein", "kuhlturm", "sendeturm", "aussichtsturm",
+          "gebaude", "hafen", "kraftwerk", "anlage", "heliport", "hubschrauberlandeplatz", "kirche", "kapelle", "dom", "munster",
+          "burg", "schloss", "stadion", "arena", "werk", "turm", "brucke", "rathaus", "denkmal", "industriepark", "gelande",
+          "sankt", "saint", "lighthouse", "tower",
+          "der", "die", "das", "des", "den", "dem", "von", "vom", "zum", "zur", "auf", "bei", "und", "the"}
+
+
+_DIRECTIONS = {"nord", "sud", "ost", "west", "alt", "alte", "alter", "neu", "neue", "neuer", "gross", "klein"}
+
+
+def _own_words(name: str) -> list[str]:
+    """Die Wörter, die genau dieses Bauwerk bezeichnen. Bleibt nur eine Himmelsrichtung oder Ähnliches, zählt der
+    ganze Name: „Nord“ allein träfe alles Mögliche."""
+    words = [w for w in re.split(r"[^\w]+", name) if len(_norm(w)) >= 3]
+    own = [w for w in words if _norm(w) not in _KINDS]
+    return words if own and all(_norm(w) in _DIRECTIONS for w in own) else own
+
+
+def landmark_links(query: str) -> list[dict]:
+    """Seiten ohne offene Abfrage: nur als Suchlinks."""
+    q = urllib.parse.quote(query)
+    return [
+        {"title": "X-Plane.to", "url": f"https://x-plane.to/search/{q}"},
+        {"title": "flightsim.to", "url": f"https://flightsim.to/search/{q}?simulator=x-plane-12"},
+        {"title": "X-Plane.org", "url": f"https://forums.x-plane.org/search/?q={q}&type=downloads_file"},
+    ]
+
+
+def _shop(words: list[str]) -> list[dict]:
+    s = _get("https://secure.simmarket.com/advanced_search_result.php?keywords=" + urllib.parse.quote(" ".join(words)))
+    out = []
+    for li in re.split(r'data-product-grid-item="', s)[1:]:
+        nm = re.search(r'data-product-card-name><a href="([^"]+)"[^>]*>([^<]+)', li)
+        if not nm:
+            continue
+        title = html.unescape(nm.group(2)).strip()
+        sims = [html.unescape(x).strip() for x in re.findall(r'data-product-simulator-chip>([^<]+)', li)]
+        xplane = any("x-plane" in x.lower() or x.upper().startswith("XP") for x in sims) or re.search(r"x-?plane", title, re.I)
+        if not xplane or NOT_SCENERY.search(title) or not all(re.search(rf"\b{_norm(w)}\b", _norm(title)) for w in words):
+            continue
+        href = nm.group(1)
+        price = re.search(r"(€\s*[\d.,]+|[\d.,]+\s*€|\$\s*[\d.,]+)", li)
+        out.append({"source": "simMarket", "title": title, "price": price.group(1).replace(" ", "") if price else None,
+                    "url": href if href.startswith("https://") else "https://secure.simmarket.com/" + href.lstrip("/")})
+    return out
+
+
+def search_landmark(name: str, region: str, cache_dir: Path, log) -> dict:
+    """Fertige Szenerien zu einem Bauwerk: {results, links}. Dazu error, wenn der Shop nicht antwortete, und
+    skipped, wenn der Name nur die Art nennt („Schleuse“) und eine Suche nichts Passendes fände."""
+    name = " ".join(str(name or "").split())[:80]
+    words = _own_words(name)
+    query = name if words else " ".join(f"{name} {region or ''}".split())
+    out: dict = {"results": [], "links": landmark_links(query)}
+    if not words:
+        return {**out, "skipped": True}
+    cp = Path(cache_dir) / "scenery_search" / f"lm_{hashlib.sha1(' '.join(words).casefold().encode()).hexdigest()[:16]}.json"
+    try:
+        if time.time() - cp.stat().st_mtime < CACHE_HOURS * 3600:
+            return {**out, "results": json.loads(cp.read_text(encoding="utf-8"))}
+    except (OSError, ValueError):
+        pass
+    try:
+        out["results"] = _shop(words)
+    except Exception as ex:  # noqa: BLE001 – der Shop darf ausfallen, die Links bleiben
+        out["error"] = f"simMarket {reason(ex)}"
+        log(f"Szenerie-Suche: {out['error']}")
+        return out
+    try:
+        safefile.write_json(cp, out["results"])
+    except OSError:
+        pass
+    return out
 
 
 # ------------------------------------------------------------------ Bewertung

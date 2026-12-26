@@ -26,7 +26,7 @@ function drawAirports() {
   if (!AP.data || !map.hasLayer(AP.group)) return;
   const z = map.getZoom(), box = map.getBounds().pad(0.1), keys = AP.data.keys;
   const hits = AP.data.airports.filter((a) => z >= AP_ZOOM[keys[a[5]]] && box.contains([a[3], a[4]])
-    && !(S.project && a[0] === S.project.icao && z >= 13));      // der geöffnete Airport ist ohnehin sichtbar
+    && !(S.project && !airportAway() && a[0] === S.project.icao && z >= 13));      // der geöffnete Airport ist ohnehin sichtbar
   hits.sort((a, b) => a[5] - b[5]);
   for (const a of hits.slice(0, AP_MAX)) {
     const key = keys[a[5]], big = a[5] <= 1, size = (big ? 20 : 15) + (z >= 9 ? 3 : 0);
@@ -42,6 +42,7 @@ function drawAirports() {
   }
 }
 map.on("moveend", drawAirports);
+window.addEventListener("ab-nav", drawAirports);
 map.on("overlayadd", (e) => { if (e.layer === AP.group) drawAirports(); });
 
 const legend = L.control({ position: "bottomright" });
@@ -85,10 +86,13 @@ async function showAirport(a) {
       ${row("Tower", p.tower ? esc(p.tower) + " MHz" : "")}
       ${row("Installiert", packs.join("<br>"))}
       <dt>Verfügbar bei</dt><dd data-scn class="muted">wird gesucht …</dd></dl>
-    <button class="btn primary" data-open-ap>${isOpen ? "Bereits geöffnet: zum Airport" : `${esc(p.icao || p.id)} öffnen`}</button>`;
+    <div class="ap-ends"><button type="button" class="btn" data-end="from">Start</button><button type="button" class="btn" data-end="to">Ziel</button></div>
+    <button class="btn primary wide" data-open-ap>${isOpen ? "Bereits geöffnet: zum Airport" : `${esc(p.icao || p.id)} öffnen`}</button>`;
+  // Start oder Ziel für den Routenplaner, ohne ICAO-Code mit der Kennung von X-Plane
+  el.querySelectorAll("[data-end]").forEach((b) => b.addEventListener("click", () => { map.closePopup(); routeEnd(b.dataset.end, p.icao || p.id); }));
   el.querySelector("[data-open-ap]").addEventListener("click", () => {
     map.closePopup();
-    if (isOpen) { map.setView(S.layout.center, 15); return; }
+    if (isOpen) { goArea("airport"); map.setView(S.layout.center, 15); return; }
     $("#icao").value = p.id;
     openAirport(false);
   });
@@ -142,3 +146,27 @@ function hintBriefly(text) {
   clearTimeout(briefTimer);
   briefTimer = setTimeout(() => { if (h.textContent === text) h.classList.add("hidden"); }, 5000);
 }
+
+// ------------------------------------------------------------------ Zwischenstand des Reiters „Flughafen“
+registerArea("airport", {
+  ready: () => !!S.project,
+  key: () => S.project?.icao || "",
+  phase: () => (!S.project ? "leer" : airportChange() ? "erzeugt" : S.imported ? "importiert" : "offen"),
+  async save() {
+    await api("/api/save", { project: S.project });
+    setDirty(false); logLine("Projekt gespeichert.");
+  },
+  dump: () => ({ icao: S.project.icao, step: NAV.step.airport, view: NAV.view, imported: !!S.imported }),
+  async load(d) {
+    if (!d) {
+      await closeAirport({ discard: true });
+      resetSteps("airport"); NAV.step.airport = "airport"; NAV.view = "buildings"; navDraw();
+      return;
+    }
+    $("#icao").value = d.icao;
+    await openAirport(false);
+    if (S.project?.icao !== d.icao) return;              // die Meldung zeigt openAirport
+    NAV.view = d.view || "buildings"; NAV.step.airport = d.step ?? "buildings"; S.imported = !!d.imported;
+    navDraw();
+  },
+});

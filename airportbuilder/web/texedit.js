@@ -127,6 +127,7 @@ function teStatus(t) { $("#te-status").textContent = t || ""; }
 
 // Einzelnes Bild bearbeiten (Gebäude aus Fotos): done bekommt die fertige Zeichenfläche
 window.AB_retouch = async (image, done) => {
+  if (!texFree()) return;
   TE.no++;
   Object.assign(TE, { target: null, custom: done, tex: null, sel: null,
     info: { name: image.name, textures: [{ key: "", name: image.name, label: "", ...image, uv: [], canvas: null, undo: [], redo: [], box: null }] } });
@@ -136,11 +137,12 @@ window.AB_retouch = async (image, done) => {
   $("#te-save").textContent = "Übernehmen";
   const top = document.querySelector(".topbar"), foot = document.querySelector(".logbar");
   $("#texedit").style.top = top.offsetHeight + "px"; $("#texedit").style.bottom = foot.offsetHeight + "px";
-  $("#texedit").classList.remove("hidden");
+  $("#texedit").classList.remove("hidden"); texOverlay();
   await showTexture(0);
 };
 
 window.AB_texture = async (target, hit) => {
+  if (!texFree()) return;
   TE.custom = null; $("#te-name-row").classList.remove("hidden");
   const no = ++TE.no;
   let d;
@@ -161,7 +163,7 @@ window.AB_texture = async (target, hit) => {
   if (target.library) $("#te-save").textContent = "Als neues Modell speichern";
   const top = document.querySelector(".topbar"), foot = document.querySelector(".logbar");
   $("#texedit").style.top = top.offsetHeight + "px"; $("#texedit").style.bottom = foot.offsetHeight + "px";
-  $("#texedit").classList.remove("hidden");
+  $("#texedit").classList.remove("hidden"); texOverlay();
   teStatus("");
   const i = hit ? d.textures.findIndex((t) => t.key === hit.tex) : -1;
   await showTexture(Math.max(0, i));
@@ -253,9 +255,9 @@ function commitChange(t, x, y, before) {
   const after = t.canvas.getContext("2d").getImageData(x, y, before.width, before.height);
   t.undo.push({ x, y, before, after });
   if (t.undo.length > 40) t.undo.shift();
-  t.redo = []; touch(t, x, y, before);
+  t.redo = []; teTouch(t, x, y, before);
 }
-function touch(t, x, y, img) {
+function teTouch(t, x, y, img) {
   const b = t.box || [x, y, x, y];
   t.box = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x + img.width), Math.max(b[3], y + img.height)];
 }
@@ -265,7 +267,7 @@ function stepHistory(from, to, key) {
   t.canvas.getContext("2d").putImageData(c[key], c.x, c.y);
   t[to].push(c); TE.lastRemove = null;
   if (from === "undo" && !t.undo.length) t.box = null;
-  if (from === "redo") touch(t, c.x, c.y, c.after);
+  if (from === "redo") teTouch(t, c.x, c.y, c.after);
   teDraw();
 }
 $("#te-undo").addEventListener("click", () => stepHistory("undo", "redo", "before"));
@@ -423,7 +425,12 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ------------------------------------------------------------------ Schließen und Speichern
+const texDirty = () => !!TE.info?.textures.some((t) => t.box);
+const texFree = () => overlayReplace($("#texedit"), texDirty(), "Im Textur-Editor liegen noch nicht gespeicherte Änderungen. Verwerfen?");
+// Gehört zu dem Reiter, aus dem sie geöffnet wurde
+const texOverlay = () => registerOverlay(NAV.area, { root: $("#texedit"), resume: teDraw, drop: closeTexture });
 function closeTexture() {
+  dropOverlay($("#texedit"));
   $("#texedit").classList.add("hidden");
   TE.tex = TE.info = null; TE.no++;
 }

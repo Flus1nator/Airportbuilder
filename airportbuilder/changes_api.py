@@ -100,10 +100,12 @@ def api_import(st: "AppState", body: dict) -> dict:
     c = _load(st, body)
     names = _groups(c, body)
     _conflicts(st, c, names)
+    from . import ortho_api
 
     def work(t: Task) -> None:
         t.total = sum(c["groups"][g]["size"] for g in names)
         t.notes = changes.import_groups(c, names, st.settings, st.root, st.log, changes.Mover(t.add))
+        ortho_api.free_after_import(st, c, names)
     return start(st, f"„{c['title']}“ importieren", work)
 
 

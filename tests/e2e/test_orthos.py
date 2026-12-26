@@ -3,8 +3,9 @@ import threading
 
 import pytest
 
-from airportbuilder import ortho_api, ortho_sources, server
+from airportbuilder import ortho_api, ortho_build, ortho_rate, ortho_sources, server, settings
 from airportbuilder.dsf import tile_relpath
+from airportbuilder.ortho_grid import Cell
 
 from .world import FOREIGN, _decode
 
@@ -109,6 +110,8 @@ def test_reason_is_shown_at_once(ui, lat, lon, text):
     ui.area("orthos")
     ui.click_map(lat, lon)
     assert text in ui.text("#ot-list") and ui.page.locator("#or-plan").is_disabled()
+    ui.step("scope")
+    ui.page.locator("#or-source-note", has_text="Für die gewählten Kacheln fehlen Gelände oder Luftbilder.").wait_for()
     assert ui.text("#or-note").endswith(BLOCKED)
     ui.click_map(39.5, 3.5)                                 # eine gute Kachel dazu: die Sperre bleibt
     assert ui.page.locator("#or-plan").is_disabled()
@@ -205,3 +208,101 @@ def test_build_and_import_exactly_one_tile(app, ui):
     text = _decode((pack / tile_relpath((39, 3))).read_bytes())
     assert "sim/south 39" in text and "sim/west 3" in text
     assert list((pack / "textures").glob("*.dds"))
+
+
+def test_size_is_the_same_everywhere(ui, monkeypatch):
+    """0.14.1 nannte einmal den Platz und einmal den Download, beide ohne Zusatz."""
+    real = ortho_api.summary
+    monkeypatch.setattr(ortho_api, "summary", lambda *_: real([Cell(16, 16 * i, 0) for i in range(690)]))
+    monkeypatch.setattr(ortho_build, "free_mb", lambda _: 100_000)
+    texts = ui.ortho_size_texts()
+    assert len(texts) == 4 and set(texts) == {"7,7 GB auf der Festplatte, 2,2 GB Download"}
+
+
+def test_textures_are_prepared_while_the_preview_is_shown(app, ui):
+    ui.area("orthos")
+    ui.type_tile("+39+003")
+    ui.step("scope")
+    ui.pick("#ot-zl", "14")
+    ui.check("#or-ahead", True)                             # in den Tests sonst aus, damit kein Auftrag schon halb fertig ist
+    ui.idle()
+    ui.click("#or-plan")
+    ui.idle()
+    early, run = app.root / "Output" / "Airportbuilder" / "_vorab", app.state.orthos.ahead
+    run.thread.join(30)
+    assert run.done == run.total > 0 and len(list(early.rglob("*.dds"))) == run.total
+    ui.click("#or-build")
+    ui.job_done()
+    assert not early.exists() and "schon während der Vorschau fertig" in ui.text("#log")
+
+
+def test_other_choice_ends_the_preparation_and_the_switch_cleans_up(app, ui):
+    ui.area("orthos")
+    ui.type_tile("+39+003")
+    ui.step("scope")
+    ui.check("#or-ahead", True)
+    ui.click("#or-plan")
+    ui.idle()
+    run = app.state.orthos.ahead
+    ui.step("scope")
+    ui.pick("#ot-zl", "15")                                 # der Plan verfällt
+    ui.idle()
+    assert not run.thread.is_alive()
+    ui.check("#or-ahead", False)
+    ui.idle()
+    assert not (app.root / "Output" / "Airportbuilder" / "_vorab").exists()
+    assert app.state.settings["ortho_ahead"] is False
+
+
+def _two_sources(app, ui, monkeypatch):
+    """PNOA und ein nachgebildeter eigener Anbieter, der nur bis ZL15 reicht."""
+    monkeypatch.setattr(ortho_rate, "capture_date", lambda *_: "")      # sonst hinge die Farbe vom heutigen Datum ab
+    ui.net._hosts["luftbild.example"] = "luftbilder"
+    app.state.settings.update(ortho_providers=[{"key": "UEBUNG", "title": "Eigene Quelle", "max_zl": 15,
+                                                "url": "https://luftbild.example/{z}/{x}/{y}.jpg"}],
+                              ortho_provider_origin="eigene", ortho_sources={"UEBUNG": True})
+    ui.open()
+    ui.area("orthos")
+    ui.type_tile("+39+003")
+    ui.step("scope")
+    ui.pick("#ot-zl", "16")
+    ui.idle()
+
+
+def _source(ui, key):
+    return ui.page.locator(f'#or-sources [data-pick="{key}"]')
+
+
+def test_new_source_reloads_preview_and_size(app, ui, monkeypatch):
+    _two_sources(app, ui, monkeypatch)
+    assert "gut" in _source(ui, "PNOA").text_content() and "mittel" in _source(ui, "UEBUNG").text_content()
+    assert _source(ui, "").get_attribute("aria-checked") == "true"
+    ui.click("#or-plan")
+    ui.idle()
+    first = ui.page.evaluate("RT.plan.version")
+    assert "PNOA" in ui.text("#rt-tiles")
+    ui.step("scope")
+    _source(ui, "UEBUNG").focus()
+    _source(ui, "UEBUNG").press("Enter")                    # mit der Tastatur
+    ui.idle()
+    assert ui.page.evaluate("RT.plan.version") != first and "Eigene Quelle" in ui.text("#rt-tiles")
+    assert "auf der Festplatte" in ui.text("#or-note") and ui.page.locator("#body-scope").is_visible()
+
+
+def test_star_survives_a_reload_and_is_the_setting(app, ui, monkeypatch):
+    _two_sources(app, ui, monkeypatch)
+    ui.click('#or-sources [data-star="UEBUNG"]')
+    ui.idle()
+    assert settings.load_settings()["ortho_source"] == "UEBUNG" and ui.page.locator("#set-source").input_value() == "UEBUNG"
+    assert _source(ui, "").get_attribute("aria-checked") == "true"       # der Stern wählt nicht um
+    ui.open()
+    ui.area("orthos")
+    ui.type_tile("+39+003")
+    ui.step("scope")
+    ui.idle()
+    assert ui.page.locator('#or-sources [data-star="UEBUNG"]').get_attribute("aria-pressed") == "true"
+    assert _source(ui, "UEBUNG").get_attribute("aria-checked") == "true"
+    ui.click('#or-sources [data-star=""]')                  # auch „Automatisch“ lässt sich merken
+    ui.idle()
+    assert settings.load_settings()["ortho_source"] == ""
+    assert ui.page.locator('#or-sources [data-star=""]').get_attribute("aria-pressed") == "true"

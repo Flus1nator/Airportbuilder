@@ -5,6 +5,7 @@ import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { geometry } from "./viewer.js";
 import { createKit, footprint, wallGroups, bbox, toWorld, outlineOk, applyOutline } from "./kit3d.js";
 import { showFrame } from "./frames.js";
+import { applyRange, fitDistance, followShadow, GROUND, MAX_DISTANCE } from "./view3d.js";
 
 const MATS = { putz: "Putz", farbe: "Glatte Farbe", trapez: "Trapezblech", well: "Wellblech / Welleternit", ziegel: "Ziegelmauerwerk",
   beton: "Beton", holz: "Holzbretter", glas: "Glas", pappe: "Dachpappe", dachziegel: "Dachziegel" };
@@ -584,21 +585,22 @@ el("fotos").addEventListener("click", () => setSplit(el("mid").dataset.split ===
 
 // ------------------------------------------------------------------ 3D-Ansicht
 function init3D() {
-  G.renderer = new THREE.WebGLRenderer({ antialias: true });
+  G.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
   G.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   G.renderer.toneMapping = THREE.ACESFilmicToneMapping;
   G.renderer.shadowMap.enabled = true;
   el("3d").appendChild(G.renderer.domElement);
   G.scene = new THREE.Scene(); G.scene.background = new THREE.Color("#9fb7cf");
-  G.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 3000);
+  G.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1);              // die Sichtweite setzt applyRange
   G.controls = new OrbitControls(G.camera, G.renderer.domElement);
+  applyRange(G.scene, G.camera, G.controls);
   G.controls.maxPolarAngle = Math.PI * 0.52;
   G.scene.add(new THREE.HemisphereLight("#dfe9f5", "#7d8378", 1.5));
   const sun = new THREE.DirectionalLight("#fff4e0", 2.1);
   sun.position.set(-40, 70, 55); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
   Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 260 });
-  G.scene.add(sun);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: "#77796f", roughness: 1 }));
+  G.scene.add(sun); G.sun = sun;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(GROUND, GROUND), new THREE.MeshStandardMaterial({ color: "#77796f", roughness: 1 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -0.03; floor.receiveShadow = true;
   const lines = new THREE.GridHelper(100, 20, "#5d6058", "#6a6d64"); lines.position.y = -0.01;
   G.model = new THREE.Group();
@@ -622,7 +624,7 @@ function init3D() {
   new ResizeObserver(resize).observe(el("3d"));
   new ResizeObserver(() => { P.view = null; drawPane(); }).observe(canvas.parentElement);
 }
-function loop() { G.raf = requestAnimationFrame(loop); const moved = G.controls.update(); G.kit.update(); showFrame(G, moved); }
+function loop() { G.raf = requestAnimationFrame(loop); const moved = G.controls.update(); G.kit.update(); followShadow(G.sun, G.camera, G.controls); showFrame(G, moved); }
 function resize() {
   if (el("root").classList.contains("hidden") || !G.renderer) return;
   const w = el("3d").clientWidth, h = el("3d").clientHeight;
@@ -642,7 +644,12 @@ function frame(top = false) {
   const [w, d, h] = P.scene.size, [cx, cy] = P.scene.center, v = G.camera.fov * Math.PI / 360, a = Math.min(v, Math.atan(Math.tan(v) * G.camera.aspect));
   const dist = Math.max(8, Math.hypot(w, d, h) / 2 / Math.sin(a)), dir = top ? new THREE.Vector3(0, 1, 0.001) : new THREE.Vector3(0.38, 0.5, 0.78);
   G.controls.target.set(cx, top ? 0 : h * 0.4, -cy);
-  G.camera.position.copy(G.controls.target).addScaledVector(dir.normalize(), top ? dist + h : dist);
+  let away = top ? dist + h : dist;
+  if (away > MAX_DISTANCE) {                    // die Kugel ums Modell passt nicht mehr: genau nach den Ecken rechnen
+    const box = new THREE.Box3(new THREE.Vector3(cx - w / 2, 0, -cy - d / 2), new THREE.Vector3(cx + w / 2, h, -cy + d / 2));
+    away = fitDistance(box, G.controls.target, dir, G.camera);
+  }
+  G.camera.position.copy(G.controls.target).addScaledVector(dir.normalize(), away);
   G.controls.update();
 }
 window.addEventListener("resize", resize);
@@ -690,7 +697,26 @@ async function refresh(framed = false) {
 }
 
 // ------------------------------------------------------------------ Öffnen, Schließen, Speichern
+// Übernommenes fremdes Modell durchscheinend an seiner Stelle, als Vorlage zum Nachbauen
+async function showShadow(id) {
+  if (G.shadow) { G.scene.remove(G.shadow); G.shadow.traverse((m) => { m.geometry?.dispose(); m.material?.dispose(); }); G.shadow = null; }
+  if (!id || !P.recipe.site) return;
+  const recipe = P.recipe;
+  let d;
+  try { d = await api("/api/landmarks_mesh", { id, plain: true, original: true }); } catch (e) { return say(e.message); }
+  if (P.recipe !== recipe && P.ctx.shadow !== id) return;                 // inzwischen ist etwas anderes offen
+  const s = recipe.site, [mx, my] = metersPerDeg(s.lat), a = (s.heading || 0) * Math.PI / 180, group = new THREE.Group();
+  const e = (d.lon - s.lon) * mx, n = (d.lat - s.lat) * my;
+  for (const p of [d, ...(d.more || [])]) group.add(new THREE.Mesh(geometry(p.mesh), new THREE.MeshBasicMaterial({ color: "#8fb7ff", transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })));
+  group.position.set(e * Math.cos(a) - n * Math.sin(a), 0, -(e * Math.sin(a) + n * Math.cos(a)));
+  group.rotation.y = -((d.heading || 0) - (s.heading || 0)) * Math.PI / 180;
+  group.scale.setScalar(d.scale || 1);
+  G.shadow = group;
+  G.scene.add(group);
+}
 async function open(d, id = null, ctx = {}, fromLibrary = false) {
+  // Ein Baukasten aus einem anderen Reiter kann noch ungespeichert geparkt sein
+  if (!overlayReplace(el("root"), P.dirty, "Im Baukasten liegt noch ein Gebäude mit nicht gespeicherten Änderungen. Verwerfen?")) return false;
   if (!G.renderer) init3D();
   G.kit.cancel();
   Object.assign(P, { recipe: d.recipe, id, ctx, fromLibrary, neighbors: d.neighbors || [], scene: null, body: d.recipe.bodies[0].id, face: null,
@@ -709,9 +735,11 @@ async function open(d, id = null, ctx = {}, fromLibrary = false) {
   watchPanel(true);
   for (const m of [...G.model.children]) { G.model.remove(m); m.geometry.dispose(); m.material.dispose(); }
   if (P.recipe.photos[0]) showPhoto(P.recipe.photos[0].id);
-  renderPanels(); buttons(); resize();
-  if (!G.raf) loop();
+  renderPanels(); buttons();
+  wake();
+  registerOverlay(NAV.area, { root, suspend: park, resume, drop: close });
   G.kit.sync();
+  showShadow(ctx.shadow);
   await refresh(true);
 }
 // Platz für die Claude-Leiste (.cl-root) rechts, damit der Editor bedienbar bleibt
@@ -730,9 +758,33 @@ function watchPanel(on) {
   panelWatch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
   fit();
 }
-function close() {
+function wake() {
+  gpuWake(G.renderer, () => {
+    if (el("root").classList.contains("hidden")) return;
+    resize(); G.drawn = null;
+    if (!G.raf) loop();
+  });
+}
+// Beim Reiterwechsel geparkt (overlay.js): Vorlage, Rückgängig und Claude-Gespräch bleiben, nur das Zeichnen ruht
+function park() {
   G.kit.cancel();
+  P.claudeOpen = !!window.AB_claude?.park();
+  watchPanel(false);
+  cancelAnimationFrame(G.raf); G.raf = 0;
+  gpuPark(G.renderer);
+}
+function resume() {
+  document.querySelector(".cl-return")?.remove();
+  watchPanel(true);
+  if (P.claudeOpen) window.AB_claude.unpark();
+  wake();
+  P.view = null; drawPane();
+}
+function close() {
+  dropOverlay(el("root"));
+  G.kit?.cancel();
   window.AB_claude?.close();
+  document.querySelector(".cl-return")?.remove();
   watchPanel(false);
   el("root").classList.add("hidden");
   cancelAnimationFrame(G.raf); G.raf = 0; P.no++; P.dirty = false;
@@ -774,6 +826,7 @@ async function save() {
   if (!P.recipe.name) { el("name").focus(); alert("Bitte oben einen Namen eingeben."); return null; }
   busy(true, "Modell und Texturen werden geschrieben …");
   try {
+    if (P.ctx.write) { const item = await P.ctx.write(P.recipe); P.dirty = false; return item; }      // eine Landmarken-Gruppe verteilt der Server selbst
     const d = await api("/api/photo_save", { recipe: P.recipe, id: P.id, draft: !!P.ctx.draft });
     P.id = d.item.id; P.dirty = false;
     await loadLibrary();
@@ -867,6 +920,6 @@ window.AB_photo = {
       await open(d, id, ctx, true);
     } catch (e) { alert(e.message); }
   },
-  async adopt(d, ctx) { await open(d, d.id || null, ctx); P.dirty = !ctx?.back; },     // Vorlage aus der automatischen Erzeugung
+  async adopt(d, ctx) { if (await open(d, d.id || null, ctx) !== false) P.dirty = !ctx?.back; },     // Vorlage aus der automatischen Erzeugung
   state: P,
 };

@@ -93,3 +93,36 @@ class ClaudeUi(BaseUi):
 
     def value(self, selector: str) -> str:
         return self.page.locator(selector).input_value()
+
+    # -------------------------------------------------------------- Auftragsfenster „Mit Claude“
+
+    def task_open(self, area: str) -> None:
+        self.area(area)
+        self.click(f'[data-task="{area}"]')
+        self.page.locator("#ct-root:not(.hidden) #ct-start:not([disabled])").wait_for(timeout=WAIT * 1000)
+        self.idle()
+
+    def task_start(self, wish: str) -> None:
+        self.page.locator("#ct-wish").fill(wish)
+        self.click("#ct-start")
+        self.idle()
+
+    def task_read(self, answer: str) -> None:
+        self.page.locator("#ct-answer").fill(answer)
+        self.click("#ct-read")
+        self.idle()
+
+    def task_names(self) -> list[str]:
+        return self.page.locator("#ct-list .ct-name").all_text_contents()
+
+    def task_wait(self, count: int) -> None:
+        self.page.wait_for_function("(n) => document.querySelectorAll('#ct-list li').length === n", arg=count, timeout=WAIT * 1000)
+        self.idle()
+
+    def task_take(self) -> None:
+        self.click("#ct-take")
+        self.idle()
+
+    def task_undo(self) -> None:
+        self.click("#ct-undo")
+        self.idle()

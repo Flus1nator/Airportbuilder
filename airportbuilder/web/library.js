@@ -88,7 +88,7 @@ map.on("mousemove", (e) => { S.mouse = e.latlng; });
 $("#be-copy").addEventListener("click", () => S.selected && copyTarget({ building: S.selected }, true));
 $("#btn-paste").addEventListener("click", pasteClip);
 document.addEventListener("keydown", (e) => {
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || !$("#viewer").classList.contains("hidden")
+  if (airportAway() || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || !$("#viewer").classList.contains("hidden")
     || !$("#texedit").classList.contains("hidden")) return;
   const key = e.key.toLowerCase();
   if (e.ctrlKey || e.metaKey) {

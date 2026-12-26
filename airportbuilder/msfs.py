@@ -8,6 +8,8 @@ Eigene Modelle werden zu X-Plane-OBJ8-Dateien, ihre DDS-Texturen zu PNG. Platzie
 MSFS-Bibliotheksobjekten (Modelle, die nur im MSFS selbst liegen) lassen sich nicht übertragen
 und werden nur gezählt. Verschlüsselte Marketplace-Pakete lassen sich nicht lesen.
 
+FSX-Szenerien haben denselben BGL-Aufbau, ihre Modelle (RIFF/MDLX) liest ``fsx.py``.
+
 Koordinaten: MSFS-Modelle sind linkshändig (x Osten, y oben, z Norden), X-Plane-OBJ ist
 rechtshändig (x Osten, y oben, z Süden). Umgerechnet wird mit z -> -z.
 """
@@ -38,22 +40,34 @@ REC_LIBRARY_OBJECT = 0x0B
 
 # ------------------------------------------------------------------ BGL
 
-def _subsections(d: bytes) -> Iterator[tuple[int, int, int, int]]:
-    """(Abschnittstyp, Anzahl Einträge, Datenoffset, Datengröße) aller Unterabschnitte."""
-    if len(d) < 0x38 or struct.unpack_from("<I", d, 0)[0] != 0x19920201:
+def _subsections(d: bytes, cut: list[int] | None = None) -> Iterator[tuple[int, int, int, int]]:
+    """(Abschnittstyp, Anzahl Einträge, Datenoffset, Datengröße) aller Unterabschnitte.
+
+    In cut landen Stellen, an denen die Datei vor ihrem angekündigten Ende aufhört."""
+    cut = [] if cut is None else cut
+    if len(d) < 0x38:
+        cut.append(len(d))
+        return
+    if struct.unpack_from("<I", d, 0)[0] != 0x19920201:
         return
     n = struct.unpack_from("<I", d, 0x14)[0]
     for i in range(n):
         if 0x38 + 20 * (i + 1) > len(d):
+            cut.append(len(d))
             return
         typ, _, cnt, off, tot = struct.unpack_from("<IIIII", d, 0x38 + 20 * i)
         if cnt == 0:
             continue
         esz = tot // cnt
-        if esz not in (16, 20) or off + tot > len(d):
+        if off + tot > len(d):
+            cut.append(off)
+            continue
+        if esz not in (16, 20):
             continue
         for k in range(cnt):
             v = struct.unpack_from("<%dI" % (esz // 4), d, off + esz * k)
+            if v[-2] + v[-1] > len(d):
+                cut.append(v[-2])
             yield typ, v[-3], v[-2], v[-1]
 
 
@@ -63,6 +77,7 @@ class MsfsModel:
     name: str
     glb: bytes
     source: str
+    mdl: bytes = b""           # FSX-Modell (MDLX), dann ist glb leer
 
 
 @dataclass
@@ -85,6 +100,16 @@ class MsfsPackage:
     other_records: int = 0
     has_airport: bool = False
     encrypted: int = 0
+    old_models: dict[str, str] = field(default_factory=dict)   # GUID -> Name (FS2004 und älter)
+    old_files: list[str] = field(default_factory=list)         # BGL-Dateien im Aufbau bis FS2002
+    damaged: list[str] = field(default_factory=list)           # abgeschnittene BGL-Dateien
+    manifest: bool = False                                     # manifest.json gibt es nur bei MSFS
+
+    @property
+    def simulator(self) -> str:
+        if any(m.mdl for m in self.models.values()) or not (self.models or self.manifest):
+            return "FSX"
+        return "MSFS"
 
 
 def _parse_model_blob(blob: bytes) -> tuple[str, bytes | None]:
@@ -104,22 +129,39 @@ def _parse_model_blob(blob: bytes) -> tuple[str, bytes | None]:
 
 
 def parse_bgl(d: bytes, source: str, pkg: MsfsPackage) -> None:
-    for typ, cnt, doff, dsz in _subsections(d):
+    from . import fsx
+
+    cut: list[int] = []
+    for typ, cnt, doff, dsz in _subsections(d, cut):
         if typ == SECTION_MODELS:
             for k in range(cnt):
                 p = doff + 24 * k
                 if p + 24 > len(d):
+                    cut.append(p)
                     break
                 guid = str(uuid.UUID(bytes_le=d[p:p + 16]))
                 mo, ms = struct.unpack_from("<II", d, p + 16)
-                name, glb = _parse_model_blob(d[doff + mo: doff + mo + ms])
+                blob = d[doff + mo: doff + mo + ms]
+                if len(blob) < ms:
+                    cut.append(doff + mo)
+                if fsx.is_mdlx(blob):
+                    pkg.models[guid] = MsfsModel(guid, fsx.model_name(blob) or Path(source).stem, b"",
+                                                 source, mdl=blob)
+                    continue
+                if fsx.is_old_model(blob):
+                    pkg.old_models[guid] = Path(source).stem
+                    continue
+                name, glb = _parse_model_blob(blob)
                 if glb:
                     pkg.models[guid] = MsfsModel(guid, name or Path(source).stem, glb, source)
         elif typ == SECTION_OBJECTS:
-            p, end = doff, doff + dsz
+            p, end = doff, min(doff + dsz, len(d))
             while p + 4 <= end:
                 rid, rsz = struct.unpack_from("<HH", d, p)
                 if rsz < 4:
+                    break
+                if p + rsz > end:
+                    cut.append(p)
                     break
                 rec = d[p:p + rsz]
                 if rid == REC_LIBRARY_OBJECT and rsz >= 60:
@@ -136,6 +178,8 @@ def parse_bgl(d: bytes, source: str, pkg: MsfsPackage) -> None:
                 p += rsz
         elif typ == SECTION_AIRPORT:
             pkg.has_airport = True
+    if cut:
+        pkg.damaged.append(source)
 
 
 def _iter_files(path: Path) -> Iterator[tuple[str, Callable[[], bytes]]]:
@@ -151,13 +195,16 @@ def _iter_files(path: Path) -> Iterator[tuple[str, Callable[[], bytes]]]:
 
 
 def read_package(path: str | Path) -> MsfsPackage:
-    """MSFS-Paket (Ordner oder ZIP) einlesen."""
+    """MSFS-Paket oder FSX-Szenerie (Ordner oder ZIP) einlesen."""
+    from . import fsx
+
     path = Path(path)
     pkg = MsfsPackage(title=path.stem)
     for name, read in _iter_files(path):
         low = name.lower().replace("\\", "/")
         base = low.rsplit("/", 1)[-1]
         if base == "manifest.json":
+            pkg.manifest = True
             try:
                 pkg.title = json.loads(read()).get("title") or pkg.title
             except (ValueError, AttributeError):
@@ -165,10 +212,13 @@ def read_package(path: str | Path) -> MsfsPackage:
         elif low.endswith(".bgl"):
             data = read()
             if data[:4] != struct.pack("<I", 0x19920201):
-                pkg.encrypted += 1
+                if fsx.is_old_bgl(data):
+                    pkg.old_files.append(name)
+                else:
+                    pkg.encrypted += 1
                 continue
             parse_bgl(data, name, pkg)
-        elif low.endswith(".dds") or low.endswith(".png") or low.endswith(".jpg"):
+        elif low.endswith((".dds", ".png", ".jpg", ".bmp")):
             if "/texture" in "/" + low:
                 pkg.textures.setdefault(base, read())
     return pkg
@@ -244,6 +294,8 @@ class MeshPart:
     mr_tex: str | None = None       # Metal/Rough-Map (glTF: G = rau, B = metallisch)
     metallic: float = 0.0
     roughness: float = 0.7
+    opaque: bool = False       # Alphakanal hat nichts mit Durchsicht zu tun (FSX: Glanz)
+    fsx: bool = False          # aus einem FSX-Modell
 
 
 def glb_parts(glb: bytes) -> list[MeshPart]:
@@ -342,8 +394,20 @@ def fix_up_axis(parts: list[MeshPart]) -> bool:
 
 def texture_png_name(name: str) -> str:
     stem = re.sub(r"(\.(png|jpg|jpeg|tga|bmp))?\.dds$", "", name, flags=re.I)
-    stem = re.sub(r"\.(png|jpg|jpeg)$", "", stem, flags=re.I)
+    stem = re.sub(r"\.(png|jpg|jpeg|bmp)$", "", stem, flags=re.I)
     return re.sub(r"[^A-Za-z0-9_.-]", "_", stem).lower() + ".png"
+
+
+def find_texture(pkg: MsfsPackage, name: str | None) -> bytes | None:
+    """Textur nach Name. FSX-Modelle nennen oft eine .bmp, obwohl eine .dds beiliegt (und umgekehrt)."""
+    if not name:
+        return None
+    low = name.lower()
+    stem = re.sub(r"\.(bmp|dds|png|jpg|tga)$", "", low)
+    for candidate in (low, stem + ".dds", stem + ".bmp", stem + ".png"):
+        if candidate in pkg.textures:
+            return pkg.textures[candidate]
+    return None
 
 
 def convert_texture(data: bytes, out: Path) -> bool:
@@ -410,7 +474,7 @@ def obj8_text(part: MeshPart, scale: float, tex: str | None, lit: str | None,
     lines.append("")
     lines.append("ATTR_no_cull")
     if not part.blend:
-        lines.append("ATTR_no_blend 0.5")
+        lines.append("ATTR_no_blend 0" if part.opaque else "ATTR_no_blend 0.5")
     lines.append(f"TRIS 0 {len(verts)}")
     return "\n".join(lines) + "\n"
 
@@ -466,10 +530,40 @@ def _save_png(im, path: Path) -> None:
     tmp.replace(path)
 
 
+def _listed(names: list[str], limit: int = 10) -> str:
+    """Namen für eine Meldung. Alle stehen in der import.json."""
+    rest = len(names) - limit
+    return ", ".join(names[:limit]) + (f" und {rest} weitere" if rest > 0 else "")
+
+
+def _import_notes(pkg: MsfsPackage, types: dict[str, int], missing: set[str], unreadable: dict[str, str],
+                  lost: int) -> list[str]:
+    """Hinweise auf alles, was beim Umwandeln weggefallen ist."""
+    from . import fsx
+
+    notes = []
+    if unreadable:
+        notes.append(f"Nicht lesbare Modelle: {len(unreadable)} ({_listed(sorted(unreadable.values()))}). "
+                     f"Fehlende Platzierungen: {lost}.")
+    old = sorted({*pkg.old_models.values(), *pkg.old_files})
+    if old:
+        notes.append(f"{fsx.OLD_FORMAT} Ausgelassen: {_listed(old)}.")
+    if missing:
+        notes.append(f"Im Paket fehlende Texturen: {len(missing)} ({_listed(sorted(missing))}).")
+    library = {g: n for g, n in types.items() if g not in pkg.old_models}
+    if library and pkg.simulator == "FSX":
+        notes.append(f"Fehlende Modelle aus der FSX-Bibliothek: {len(library)} ({_listed(sorted(library))}). "
+                     f"Betroffene Platzierungen: {sum(library.values())}.")
+    if pkg.damaged:
+        notes.append(f"Beschädigt oder abgeschnitten: {_listed(sorted(pkg.damaged))}.")
+    return notes
+
+
 def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print, enhance: bool = True) -> dict:
     """Modelle in out_dir/objects und out_dir/textures schreiben; liefert die Importbeschreibung.
 
     enhance: Texturen für X-Plane 12 aufbereiten (hochskalieren, Normal-/Material-Map)."""
+    from . import fsx
     from .texfx import Material, render_textures
 
     obj_dir, tex_dir = out_dir / "objects", out_dir / "textures"
@@ -483,6 +577,10 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print, enhance: 
     objects: list[dict] = []
     library: list[dict] = []
     failed_tex: set[str] = set()
+    missing_tex: set[str] = set()
+    unreadable: dict[str, str] = {}                  # GUID -> Name
+    lost = 0                                         # Platzierungen unlesbarer Modelle
+    notes: list[str] = []
     upgraded: dict[str, tuple[int, int]] = {}
     uprighted: list[str] = []
 
@@ -494,15 +592,25 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print, enhance: 
                round(part.metallic, 2), round(part.roughness, 2))
         if key in textures_done:
             return textures_done[key]
-        get = lambda n: pkg.textures.get(n.lower()) if n else None  # noqa: E731
-        data = get(part.texture)
+        get = lambda n: find_texture(pkg, n)  # noqa: E731
+        data, lit_data = get(part.texture), get(part.lit)
+        missing_tex.update(n for n, d in ((part.texture, data), (part.lit, lit_data)) if n and d is None)
         if data is None:
             failed_tex.add(part.texture)
             textures_done[key] = (None, None, None)
             return textures_done[key]
+        if part.fsx and lit_data is not None:
+            try:
+                lit_data = fsx.upright_texture(lit_data)
+            except Exception as e:  # noqa: BLE001 - Leuchttextur weglassen, Farbe behalten
+                log(f"Textur {part.lit} nicht lesbar: {e}")
+                failed_tex.add(part.lit)
+                lit_data = None
         try:
+            if part.fsx:
+                data = fsx.upright_texture(data)
             r = render_textures(data, Material(part.metallic, part.roughness), get(part.normal_tex),
-                                get(part.mr_tex), get(part.lit), enhance=enhance)
+                                get(part.mr_tex), lit_data, enhance=enhance)
         except Exception as e:  # noqa: BLE001 - z. B. BC7 bei altem Pillow
             log(f"Textur {part.texture} nicht lesbar: {e}")
             failed_tex.add(part.texture)
@@ -545,16 +653,23 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print, enhance: 
                             "scale": round(pl.scale, 3), "alt_m": round(pl.alt_m, 2)})
             continue
         if pl.guid not in parts_cache:
+            hints: list[str] = []
             try:
-                parts_cache[pl.guid] = glb_parts(model.glb)
+                if model.mdl:
+                    parts_cache[pl.guid], hints = fsx.parts(model.mdl)
+                else:
+                    parts_cache[pl.guid] = glb_parts(model.glb)
             except (KeyError, IndexError, ValueError, struct.error) as e:
                 log(f"Modell {model.name} nicht lesbar: {e}")
                 parts_cache[pl.guid] = []
-            if parts_cache[pl.guid] and fix_up_axis(parts_cache[pl.guid]):
+                unreadable[pl.guid] = model.name
+            notes += [f"Modell {model.name}: {h}" for h in hints]
+            if parts_cache[pl.guid] and not model.mdl and fix_up_axis(parts_cache[pl.guid]):
                 uprighted.append(model.name)
                 log(f"Modell {model.name} lag auf der Seite (Z-oben) und wurde aufgerichtet.")
         parts = parts_cache[pl.guid]
         if not parts:
+            lost += 1
             continue
         scale = round(pl.scale, 3)
         key = (pl.guid, scale)
@@ -577,6 +692,7 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print, enhance: 
     types: dict[str, int] = {}
     for item in library:
         types[item["guid"]] = types.get(item["guid"], 0) + 1
+    notes += _import_notes(pkg, types, missing_tex, unreadable, lost)
     summary = {
         "title": pkg.title, "models": len(pkg.models), "placements": len(pkg.placements),
         "converted": len(objects), "library_objects_skipped": len(library),
@@ -585,21 +701,34 @@ def convert_package(pkg: MsfsPackage, out_dir: Path, log: Log = print, enhance: 
         "textures_failed": sorted(failed_tex), "has_airport": pkg.has_airport,
         "textures_upgraded": {k: list(v) for k, v in sorted(upgraded.items())},
         "enhanced": enhance, "format": 2, "far_away_skipped": far, "uprighted": uprighted,
+        "simulator": pkg.simulator, "textures_missing": sorted(missing_tex),
+        "models_failed": sorted(unreadable.values()), "notes": notes,
+        "models_old": sorted({*pkg.old_models.values(), *pkg.old_files}), "files_damaged": sorted(pkg.damaged),
     }
     data = {"summary": summary, "objects": objects, "library": library}
     (out_dir / "import.json").write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     if far:
         log(f"{far} Platzierungen liegen über 30 km vom Platz entfernt und wurden ausgelassen.")
-    log(f"MSFS-Import {pkg.title}: {len(objects)} Objekte aus {len(pkg.models)} Modellen umgewandelt, "
+    for note in notes:
+        log(note)
+    log(f"{pkg.simulator}-Import {pkg.title}: {len(objects)} Objekte aus {len(pkg.models)} Modellen umgewandelt, "
         f"{len(upgraded)} Texturen für X-Plane 12 aufbereitet, "
-        f"{len(library)} Platzierungen von {len(types)} MSFS-Bibliotheksobjekten zum Zuordnen.")
+        f"{len(library)} Platzierungen von {len(types)} {pkg.simulator}-Bibliotheksobjekten zum Zuordnen.")
     return data
 
 
 def import_msfs(source: str | Path, out_dir: Path, log: Log = print, enhance: bool = True) -> dict:
+    from . import fsx
+
     pkg = read_package(source)
+    # Alte BGL-Dateien ohne Modelle (z. B. Ausschlüsse) liegen auch in FSX-Paketen und stören nicht
+    if not pkg.models and (pkg.old_models or (pkg.old_files and not pkg.placements)):
+        raise ValueError(fsx.OLD_FORMAT)
     if not pkg.models and pkg.encrypted:
         raise ValueError("Das Paket ist verschlüsselt (Marketplace) und kann nicht gelesen werden.")
+    if not pkg.placements and pkg.damaged:
+        raise ValueError(f"Beschädigt oder abgeschnitten: {_listed(sorted(pkg.damaged))}. "
+                         "Es sind keine Objektplatzierungen lesbar.")
     if not pkg.placements:
         raise ValueError("Keine Objektplatzierungen in den BGL-Dateien gefunden.")
     out_dir.mkdir(parents=True, exist_ok=True)

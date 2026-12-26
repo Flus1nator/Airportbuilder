@@ -7,3 +7,4 @@ tools/*.exe
 .pytest_cache/
 tools/DSFTool
 tools/DDSTool
+.coverage*

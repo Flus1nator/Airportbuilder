@@ -64,8 +64,6 @@ def install_tools(monkeypatch, folder: Path) -> None:
     monkeypatch.setattr(dsf, "_run", _dsftool)
     for m in (ortho_tex, ortho_build):
         monkeypatch.setattr(m, "SIZE", 256)
-    image = ortho_tex.cell_image
-    monkeypatch.setattr(ortho_build, "cell_image", lambda *a, **k: image(*a, **{**k, "size": 256}))
     assert builder.find_dsftool(None, None) is not None
 
 

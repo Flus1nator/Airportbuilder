@@ -38,7 +38,7 @@ def _free(folder: Path) -> None:
     probe.rename(folder)
 
 
-def _recover(out: Path) -> None:
+def recover(out: Path) -> None:
     """Reste eines Absturzes: Fehlt das Paket, kommt die beiseitegelegte Fassung zurück, sonst ist sie überholt."""
     from . import changes
     changes.remove(out.with_name(out.name + changes.PART))
@@ -76,10 +76,45 @@ def rebuildable(root: Path) -> set[str]:
     return {e["id"] for c in _active(root) for e in entries_of(c) or []}
 
 
+def current(root: Path) -> dict[str, dict]:
+    """Alle Landmarken, die zum gemeinsamen Paket gehören, auch im Reiter „Tools“ abgeschaltete. Neueste Fassung."""
+    known = {e["id"]: e for e in landmarks.entries()}
+    out = {i: known[i] for i in landmarks.pack_ids(folder(root)) if i in known}
+    for c in _active(root):
+        out.update({e["id"]: e for e in entries_of(c) or []})
+    return out
+
+
+def groups(root: Path, change: "Change | None" = None, on: bool = True) -> list[dict]:
+    """Gruppen des gemeinsamen Pakets. Je Landmarke gilt die neueste Änderung, eine leere Gruppe fällt weg.
+    Was der Reiter „Tools“ herausgelöst hat („alone“), gehört zu keiner."""
+    alone = {i for i, x in landmarks.load_state()["edits"].items() if x.get("alone")}
+    out: dict[str, dict] = {}
+    own = [c for c in _active(root) if change is None or c["id"] != change["id"]] + ([change] if change is not None and on else [])
+    for c in own:
+        mine = {e["id"] for e in entries_of(c) or []}
+        for g in out.values():
+            g["members"] = [i for i in g["members"] if i not in mine]
+        for g in c.get("landmark_groups") or []:
+            members = [i for i in g["members"] if i in mine and i not in alone]
+            have = out.setdefault(g["id"], {"id": g["id"], "name": g["name"], "members": []})
+            have["name"] = g["name"]
+            have["members"] += [i for i in members if i not in have["members"]]
+    return [g for g in out.values() if len(g["members"]) > 1]
+
+
+def refresh(settings: dict, root: Path, log: Log = print) -> None:
+    """Gemeinsames Paket nach einer Bearbeitung im Reiter „Tools“ neu schreiben."""
+    own = _active(root)
+    if not own:
+        raise ValueError("In X-Plane steht noch kein Landmarken-Set vom Airportbuilder.")
+    rebuild(settings, root, own[-1], True, log)
+
+
 def rebuild(settings: dict, root: Path, change: "Change", on: bool, log: Log = print) -> None:
     """Gemeinsames Paket neu schreiben, mit (on) oder ohne die Landmarken dieser Änderung."""
     from . import changes
-    _recover(folder(root))
+    recover(folder(root))
     shutil.rmtree(changes.work_dir(settings, root) / "_landmarken_neu", ignore_errors=True)
     others = [c for c in _active(root) if c["id"] != change["id"]]
     items: dict[str, dict] = {}
@@ -113,7 +148,8 @@ def rebuild(settings: dict, root: Path, change: "Change", on: bool, log: Log = p
     try:
         if items:
             new.parent.mkdir(parents=True, exist_ok=True)
-            landmarks.build_pack(root, list(items.values()), new, Path(settings["dsftool"]) if settings.get("dsftool") else None, log)
+            landmarks.build_pack(root, list(items.values()), new, Path(settings["dsftool"]) if settings.get("dsftool") else None, log,
+                                 landmarks.load_state()["edits"], groups(root, change, on))
             (new / changes.MARK).write_text(json.dumps({"change": "gemeinsam", "title": "Landmarken", "group": "landmarks",
                                                         "version": __version__}), encoding="utf-8")
         for p in {out, *(Path(i["where"]) for c in old for i in c["groups"]["landmarks"]["items"])}:

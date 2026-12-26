@@ -14,13 +14,17 @@ EXEMPT: dict[str, str] = {
     "/api/bridge/model": "Fragt nur die Erweiterung in Claude Desktop an, nie die Oberfläche; test_claude_ways.py und test_claude.py prüfen es",
     "/api/bridge/propose": "Fragt nur die Erweiterung in Claude Desktop an, nie die Oberfläche; test_claude_ways.py und test_claude.py prüfen es",
     "/api/bridge/view": "Fragt nur die Erweiterung in Claude Desktop an, nie die Oberfläche; test_claude_context.py und test_claude.py prüfen es",
+    **dict.fromkeys(("/api/bridge/task", "/api/bridge/object", "/api/bridge/search", "/api/bridge/shot", "/api/bridge/done"),
+                    "Fragt nur die Erweiterung in Claude Desktop an, nie die Oberfläche; test_claude_tasks.py prüft es"),
 }
 # Tests, die nur auf einem System laufen -> Begründung
 PLATFORM_ONLY: dict[str, str] = {}
 GET_ROUTES = {"/api/state", "/api/log", "/api/route/tile", "/api/route/texture", "/api/mesh", "/api/tex", "/api/photo", "/api/tex_full", "/api/preview"}
 TOTAL = 80.0                                    # Mindestabdeckung in Prozent (Zeilen und Zweige)
 TARGETS = {**dict.fromkeys(("ortho_api", "landmark_sites", "landmarks_api", "route_api", "update"), 75.0), "changes": 90.0,
-           **dict.fromkeys(("instance", "claude_prompt", "claude_desktop"), 90.0)}
+           **dict.fromkeys(("instance", "claude_prompt", "claude_desktop"), 90.0),
+           **dict.fromkeys(("ortho_fetch", "ortho_encode", "ortho_ahead", "ortho_rate", "fsx", "claude_landmarks", "landmark_group_api", "landmark_import", "packtools_api"), 75.0),
+           **dict.fromkeys(("workstate", "claude_tasks", "claude_airport", "claude_routes", "landmark_groups", "pack_edit", "pack_items"), 90.0)}
 
 
 def all_routes() -> set[str]:

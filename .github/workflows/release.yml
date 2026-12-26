@@ -117,7 +117,7 @@ jobs:
           name: Fenster
           path: fenster.png
           if-no-files-found: ignore
-      - name: Update vom veröffentlichten 0.13.0 prüfen
+      - name: Update vom veröffentlichten 0.14.1 prüfen
         env:
           PYTHONUTF8: "1"
         run: python -m tests.check_update dist/Airportbuilder/Airportbuilder.exe

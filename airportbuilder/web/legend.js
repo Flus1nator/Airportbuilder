@@ -27,7 +27,7 @@ const LEGEND = {
     ...(RT.plan ? [["#5b9dff", "f", "Wird neu erzeugt"]] : [])],
 };
 const AIRPORT_ROWS = [["#4fd08a", "f", "Flughafen mit eigener Szenerie"], ["#8b93a3", "f", "Flughafen der X-Plane-Standardszenerie"]];
-LEGEND.changes = LEGEND.settings = () => (S.project ? LEGEND.airport() : AIRPORT_ROWS);
+LEGEND.tools = LEGEND.changes = LEGEND.settings = () => (S.project ? LEGEND.airport() : AIRPORT_ROWS);
 
 function drawLegend() {
   const rows = LEGEND[NAV.area]();

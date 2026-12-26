@@ -4,6 +4,7 @@
 import * as THREE from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { showFrame } from "./frames.js";
+import { applyRange, fitDistance, followShadow } from "./view3d.js";
 
 const $ = (s) => document.querySelector(s);
 const V = {
@@ -24,9 +25,9 @@ function init() {
   host.appendChild(V.renderer.domElement);
   V.scene = new THREE.Scene();
   V.scene.background = new THREE.Color("#9fb7cf");
-  V.scene.fog = new THREE.Fog("#9fb7cf", 2500, 9000);
-  V.camera = new THREE.PerspectiveCamera(45, 1, 0.5, 20000);
+  V.camera = new THREE.PerspectiveCamera(45, 1, 0.5, 1);             // Sichtweite und Nebel setzt applyRange
   V.controls = new OrbitControls(V.camera, V.renderer.domElement);
+  applyRange(V.scene, V.camera, V.controls);
   V.controls.enableDamping = true;
   V.controls.maxPolarAngle = Math.PI * 0.495;
   V.controls.screenSpacePanning = false;
@@ -36,7 +37,7 @@ function init() {
   sun.position.set(-400, 700, 300);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
-  Object.assign(sun.shadow.camera, { left: -800, right: 800, top: 800, bottom: -800, near: 10, far: 3000 });
+  Object.assign(sun.shadow.camera, { near: 10, far: 3000 });          // Ausschnitt: followShadow
   sun.shadow.bias = -0.0004;
   V.scene.add(sun); V.sun = sun;
   for (const k of ["ground", "base", "generated", "imports", "library"]) {
@@ -114,15 +115,25 @@ function resize() {
 
 function loop() {
   V.raf = requestAnimationFrame(loop);
-  showFrame(V, V.controls.update());
+  const moved = V.controls.update();
+  followShadow(V.sun, V.camera, V.controls);
+  showFrame(V, moved);
 }
 
 function close() {
+  dropOverlay($("#viewer"));
   $("#viewer").classList.add("hidden");
   cancelAnimationFrame(V.raf); V.raf = 0;
 }
-
-window.addEventListener("ab-nav", () => { if (V.area && V.area !== NAV.area) close(); });      // sonst verdeckt sie den nächsten Bereich
+// Beim Reiterwechsel geparkt (overlay.js): nicht zeichnen und keinen Grafikspeicher halten
+function park() { cancelAnimationFrame(V.raf); V.raf = 0; gpuPark(V.renderer); }
+function wake() {
+  gpuWake(V.renderer, () => {
+    if ($("#viewer").classList.contains("hidden")) return;
+    resize(); V.drawn = null;
+    if (!V.raf) loop();
+  });
+}
 
 // ------------------------------------------------------------------ Daten
 function url(path, params) {
@@ -328,9 +339,9 @@ function showAll() {
   const box = new THREE.Box3();
   for (const g of V.pickables) box.expandByObject(g);
   if (box.isEmpty()) return;
-  const c = box.getCenter(new THREE.Vector3()), r = Math.max(60, box.getSize(new THREE.Vector3()).length());
+  const c = box.getCenter(new THREE.Vector3()), dir = new THREE.Vector3(-.45, .5, .6);
   V.controls.target.copy(c);
-  V.camera.position.set(c.x - r * .45, c.y + r * .5, c.z + r * .6);
+  V.camera.position.copy(c).addScaledVector(dir.normalize(), Math.max(60, fitDistance(box, c, dir, V.camera)));
 }
 
 function select(obj) {
@@ -487,10 +498,10 @@ window.AB3D = {
     $("#viewer").style.top = (top ? top.offsetHeight : 46) + "px";
     $("#viewer").style.bottom = (foot ? foot.offsetHeight : 30) + "px";
     $("#viewer").classList.remove("hidden");
-    V.ctx = ctx; V.area = NAV.area;
+    V.ctx = ctx;
     select(null);
-    resize();
-    if (!V.raf) loop();
+    resize(); wake();
+    registerOverlay("airport", { root: $("#viewer"), suspend: park, resume: wake, drop: close });
     load(ctx);
   },
   close,

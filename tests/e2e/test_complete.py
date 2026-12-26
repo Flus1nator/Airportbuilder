@@ -1,7 +1,7 @@
 """Alle Knöpfe eines Bereichs sind bei jeder Fenstergröße erreichbar: weder abgeschnitten noch verdeckt."""
 import pytest
 
-AREAS = ("airport", "orthos", "landmarks", "route", "changes", "settings")
+AREAS = ("airport", "orthos", "landmarks", "route", "tools", "changes", "settings")
 
 
 @pytest.mark.parametrize("size", [(1500, 950), (1000, 650)])

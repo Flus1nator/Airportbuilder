@@ -298,13 +298,13 @@ def test_extension_speaks_mcp(mcp):
     assert r["protocolVersion"] == "2025-06-18" and "tools" in r["capabilities"]
     mcp.p.stdin.write(b'{"jsonrpc": "2.0", "method": "notifications/initialized"}\nkein json\n')
     tools = {t["name"]: t for t in mcp("tools/list")["result"]["tools"]}
-    assert sorted(tools) == ["gebaeude_aendern", "gebaeude_ansicht", "gebaeude_lesen"]
+    assert sorted(tools) == ["auftrag_ansicht", "auftrag_fertig", "auftrag_lesen", "auftrag_objekt", "gebaeude_aendern", "gebaeude_ansicht", "gebaeude_lesen", "karte_suchen"]
     assert tools["gebaeude_aendern"]["inputSchema"]["required"] == ["summary", "set", "remove"]
     assert mcp("ping")["result"] == {} and mcp("resources/list")["error"]["code"] == -32601
 
 
 def test_extension_says_what_to_do_without_the_program(mcp):
-    assert mcp.tool("gebaeude_lesen") == ("Bitte den Airportbuilder starten und ein Gebäude im Baukasten öffnen.", True)
+    assert mcp.tool("gebaeude_lesen") == ("Bitte den Airportbuilder starten und dort ein Gebäude im Baukasten oder „Mit Claude“ öffnen.", True)
 
 
 @pytest.mark.parametrize("port_in_settings", [True, False])
