@@ -4,7 +4,7 @@ import threading
 import numpy as np
 import pytest
 
-from airportbuilder import changes, ortho_api, ortho_build, ortho_sources, route_api, server, settings
+from airportbuilder import changes, changes_api, ortho_api, ortho_build, ortho_sources, route_api, server, settings
 
 from .e2e.fakenet import FakeNet
 from .e2e.world import install_tools, make_root, quiet_catalog
@@ -270,3 +270,58 @@ def test_route_from_an_airport(st):
 
 def test_status_without_a_job(st):
     assert ortho_api.api_status(st, {}) == {"finished": True, "result": None, "error": ""}
+
+
+# ------------------------------------------------------------------ Umfang und Aufräumen
+
+def test_all_sizes_come_from_the_same_numbers(st):
+    plan = _plan(st, "+39+002", "+39+003")
+    now = next(q for q in plan["qualities"] if q["zl"] == 14)
+    assert (now["disk_mb"], now["download_mb"]) == (plan["total"]["disk_mb"], plan["total"]["download_mb"])
+    tp = st.orthos.plan.tiles[39, 2]
+    assert set(tp.cells) == tp.coast & set(tp.cells)        # die Insel ist kleiner als eine Textur der Stufe 14: überall Küste
+    fine = tp.choices[19]
+    assert any(c not in tp.coast for c in fine) and any(c in tp.coast for c in fine)
+
+
+def _pictures(st, tile):
+    x, y = (int(v) for v in ortho_api.tile_xy(tile[0] + .5, tile[1] + .5, 14))
+    return st.orthos.store.path(st.orthos.plan.tiles[tile].source, 14, x, y)
+
+
+def _wait_import(st, change, groups):
+    changes_api.api_import(st, {"id": change["id"], "groups": groups})
+    for t in threading.enumerate():
+        if t.name == "aenderung":
+            t.join(30)
+    return changes_api.api_status(st, {})
+
+
+def test_import_frees_the_downloads_of_this_tile_only(st):
+    plan = _plan(st, "+39+002")
+    ortho_api.api_build(st, {"version": plan["version"]})
+    _wait(st)
+    c = changes.load(ortho_api.api_status(st, {})["result"]["change"])
+    mine = _pictures(st, (39, 2))
+    st.orthos.store._keep(mine, b"x")
+    _plan(st, "+39+003")
+    other = _pictures(st, (39, 3))
+    st.orthos.store._keep(other, b"x")
+    assert _wait_import(st, c, ["orthos"])["error"] == ""
+    assert not mine.exists() and other.exists()
+    assert [d.name[:7] for d in (st.orthos.cache / "dsf").iterdir()] == ["+39+003"]
+
+
+def test_failed_import_keeps_the_downloads(st, monkeypatch):
+    plan = _plan(st, "+39+002")
+    ortho_api.api_build(st, {"version": plan["version"]})
+    _wait(st)
+    c = changes.load(ortho_api.api_status(st, {})["result"]["change"])
+    st.orthos.store._keep(_pictures(st, (39, 2)), b"x")
+    before = sorted(p for p in st.orthos.cache.rglob("*") if p.is_file())
+
+    def broken(*a, **k):
+        raise OSError(28, "Platte voll")
+    monkeypatch.setattr(changes, "_pack_in", broken)
+    assert _wait_import(st, c, ["orthos"])["error"]
+    assert sorted(p for p in st.orthos.cache.rglob("*") if p.is_file()) == before

@@ -397,3 +397,48 @@ def test_quality_levels_come_from_one_sampling():
     r = Route([Waypoint(39.5, 2.5), Waypoint(39.6, 2.6)])
     s = ortho_plan.sample_route(r, ortho_plan.Options(vfr=True))
     assert set(s.zl) == {18} and set(s.capped(14).zl) == {14} and set(s.zl) == {18}
+
+
+# ------------------------------------------------------------------ Umfang und Zwischenspeicher
+
+def test_size_without_coast_has_no_surcharge():
+    s = ortho_plan.summary([Cell(16, 16 * i, 0) for i in range(690)])
+    assert (s["disk_mb"], s["download_mb"]) == (7718, 2208)
+
+
+def test_coast_counts_double():
+    c = Cell(16, 0, 0)
+    assert ortho_plan.summary([c], {c})["disk_mb"] == 22 and ortho_plan.summary([c])["disk_mb"] == 11
+
+
+def test_download_size_follows_the_real_pictures(tmp_path):
+    store, src = TileStore(tmp_path), SOURCES[0]
+    assert store.tile_bytes(src, 16) == 12_500
+    for y, size in enumerate((0, 10_000, 30_000)):          # die leere Datei heißt: hier gibt es kein Bild
+        store._keep(store.path(src, 16, 5, y), b"x" * size)
+    assert store.tile_bytes(src, 16) == 20_000 and store.tile_bytes(src, 17) == 12_500
+    assert ortho_plan.summary([Cell(16, 0, 0)], tile_bytes=20_000)["download_mb"] == 5
+
+
+def test_inland_means_not_a_single_sea_pixel(tmp_path):
+    mask = ortho_plan.LandMask(_square_mesh(tmp_path))      # Land westlich von 2,53 Grad
+    assert mask.inland((39.4, 2.2, 39.5, 2.3))
+    assert not mask.inland((39.4, 2.5, 39.5, 2.55)) and not mask.inland((39.4, 2.8, 39.5, 2.9))
+
+
+def test_cache_of_one_tile_is_freed_and_the_neighbour_keeps_its_own(tmp_path):
+    store, src = TileStore(tmp_path / "ortho_kacheln"), SOURCES[0]
+    x, y = tile_xy(53.5, 8.0, 16)                           # genau auf der Grenze zwischen +53+007 und +53+008
+    mine, other = store.path(src, 16, int(x) - 1, int(y)), store.path(src, 16, int(x), int(y))
+    north = store.path(src, 16, int(tile_xy(54, 7.5, 16)[0]), int(tile_xy(54, 7.5, 16)[1]) - 1)
+    for f in (mine, other, north):
+        store._keep(f, b"x" * 100)
+    for name in ("+53+007_abc", "+53+008_abc"):
+        d = tmp_path / "dsf" / name
+        d.mkdir(parents=True)
+        (d / "fertig").touch()
+        (d / "+53.txt").write_bytes(b"y" * 50)
+    assert ortho_build.free_cache(tmp_path, (53, 7)) == 150
+    assert not mine.exists() and other.exists() and north.exists()
+    assert [d.name for d in (tmp_path / "dsf").iterdir()] == ["+53+008_abc"]
+    assert ortho_build.free_cache(tmp_path / "gibt es nicht", (53, 7)) == 0

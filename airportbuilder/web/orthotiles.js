@@ -164,7 +164,7 @@ function drawOrthoBar() {
   const head = [n && `${n} ${n === 1 ? "Kachel" : "Kacheln"}`, marks && `${marks} ${marks === 1 ? "Landmarke" : "Landmarken"}`].filter(Boolean).join(", ");
   const sub = blocked ? "Kacheln ohne Gelände oder Luftbilder zuerst abwählen." : (RT.jobTiles && RT.msg) || (!n && !p ? (marks ? "Nur Landmarken: direkt „Erzeugen“." : "Eine Kachel auf der Karte anklicken.")
     : !p ? "„Prüfen“ zeigt Bildquelle und Datenmenge." : !t.textures ? "Geprüft: Hier gibt es nichts zu erzeugen." : tight ? "Geprüft: Der Speicherplatz reicht nicht."
-      : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}.`);
+      : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${dataSize(t)}.`);
   $("#or-note").innerHTML = busy ? "" : `<b>${head ? `${head} ausgewählt` : "Noch nichts ausgewählt."}</b><div class="muted">${esc(sub)}</div>`;
   $("#or-actions").classList.toggle("hidden", !!busy);
   $("#or-plan").disabled = !n || blocked || !!busy;
@@ -173,7 +173,7 @@ function drawOrthoBar() {
   $("#ot-with-lm").closest("label").classList.toggle("hidden", !!marks);
   if (typeof RG !== "undefined") rgSync();
   $("#ot-none").classList.toggle("hidden", !!p);
-  stepInfo("make", busy ? "Wird erzeugt …" : RT.jobTiles && RT.built ? "Erzeugt, noch nicht importiert" : p ? `${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}` : "Noch nicht geprüft", !!(RT.jobTiles && RT.built));
+  stepInfo("make", busy ? "Wird erzeugt …" : RT.jobTiles && RT.built ? "Erzeugt, noch nicht importiert" : p ? `${t.textures.toLocaleString("de")} Texturen, rund ${dataSize(t)}` : "Noch nicht geprüft", !!(RT.jobTiles && RT.built));
 }
 $("#or-plan").addEventListener("click", planTiles);
 $("#or-build").addEventListener("click", () => (tilePlan() ? build(false, true) : rgBuildOnly()));

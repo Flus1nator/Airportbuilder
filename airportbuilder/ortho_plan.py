@@ -14,7 +14,7 @@ from .dsf import Tile, tile_name, tile_of, tile_relpath
 from .dsfread import DsfError, MAGIC, MAGIC_7Z, _atoms, _strings, dsf_bytes
 from .geo import distance_m, meters_per_degree
 from .imagery import ORTHO_NAME
-from .ortho_grid import HIGH_ZL, MAX_ZL, MIN_ZL, Cell, cells_in
+from .ortho_grid import HIGH_ZL, MAX_ZL, MIN_ZL, TILE_BYTES, TILES, Cell, cells_in
 from .ortho_mesh import Mesh
 from .route import Route
 
@@ -143,13 +143,21 @@ class LandMask:
         k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * rx + 1, 2 * ry + 1))
         self.near = cv2.dilate(self.land.astype(np.uint8), k) > 0
 
+    def inland(self, bounds: tuple[float, float, float, float]) -> bool:
+        """Kein Bildpunkt Meer: Die Textur kommt ohne Alphakanal aus."""
+        return bool(self._cut(self.land, bounds).all())
+
     def touches(self, bounds: tuple[float, float, float, float]) -> bool:
+        return bool(self._cut(self.near, bounds).any())
+
+    def _cut(self, raster: np.ndarray, bounds: tuple[float, float, float, float]) -> np.ndarray:
+        """Ausschnitt des Rasters; leer, wenn die Fläche neben der Kachel liegt."""
         s, w, n, e = bounds
         lat, lon = self.tile
         z = self.size
         x0, x1 = max(0, math.floor((w - lon) * z)), min(z, math.ceil((e - lon) * z))
         y0, y1 = max(0, math.floor((lat + 1 - n) * z)), min(z, math.ceil((lat + 1 - s) * z))
-        return x0 < x1 and y0 < y1 and bool(self.near[y0:y1, x0:x1].any())
+        return raster[y0:max(y0, y1), x0:max(x0, x1)]
 
 
 def plan_cells(tile: Tile, s: Samples, mask: LandMask, max_zl: int = MAX_ZL) -> list[Cell]:
@@ -267,16 +275,16 @@ def existing_overlay(packs: list[Path], tile: Tile) -> Path | None:
 
 DDS_OPAQUE = 128 + 11184824                 # 4096 x 4096, BC1 mit allen Verkleinerungen
 DDS_ALPHA = 128 + 22369648                  # BC3
-DOWNLOAD_PER_CELL = 3_200_000               # gemessen an PNOA
 
 
-def summary(cells: list[Cell]) -> dict:
+def summary(cells: list[Cell], coast: set[Cell] = frozenset(), tile_bytes: int = TILE_BYTES) -> dict:
+    """Umfang dieser Texturen. coast: die mit Alphakanal, sie brauchen doppelt so viel Platz."""
     zl: dict[int, int] = {}
     for c in cells:
         zl[c.zl] = zl.get(c.zl, 0) + 1
-    # Küstentexturen brauchen einen Alphakanal; ihr Anteil steht erst beim Erzeugen fest
-    return {"textures": len(cells), "zl": zl, "disk_mb": round(len(cells) * DDS_OPAQUE * 1.3 / 1e6),
-            "download_mb": round(len(cells) * DOWNLOAD_PER_CELL / 1e6)}
+    clear = sum(c in coast for c in cells)
+    return {"textures": len(cells), "zl": zl, "disk_mb": round(((len(cells) - clear) * DDS_OPAQUE + clear * DDS_ALPHA) / 1e6),
+            "download_mb": round(len(cells) * TILES * TILES * tile_bytes / 1e6)}
 
 
 def tile_label(tile: Tile) -> str:

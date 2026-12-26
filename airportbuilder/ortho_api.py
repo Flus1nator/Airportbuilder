@@ -17,7 +17,7 @@ from PIL import Image
 from . import changes, ortho_build, ortho_tex, ortho_tiles, route_api
 from .dsf import Tile, find_dsftool, tile_name
 from .geo import distance_m, meters_per_degree
-from .ortho_grid import HIGH_ZL, MAX_ZL, MIN_ZL, TILES, Cell, cell_at, tile_lat, tile_lon, tile_xy
+from .ortho_grid import HIGH_ZL, MAX_ZL, MIN_ZL, TILE_BYTES, TILES, Cell, cell_at, tile_lat, tile_lon, tile_xy
 from .ortho_mesh import Mesh, global_dsf, load_mesh
 from .ortho_plan import (OVERLAY_PACK, PACK_PREFIX, LandMask, Options, Samples, existing_ortho, existing_overlay, plan_cells, sample_route, scenery_packs, summary,
                          tiles_of_route)
@@ -47,6 +47,8 @@ class TilePlan:
     tones: list[Tone] = field(default_factory=list)
     existing: dict | None = None
     choices: dict[int, list[Cell]] = field(default_factory=dict)     # Texturen je Qualitätsstufe
+    coast: set[Cell] = field(default_factory=set)       # Texturen mit Alphakanal, über alle Qualitätsstufen
+    tile_bytes: dict[int, int] = field(default_factory=dict)         # mittlere Größe einer Bildkachel je Detailstufe
     missing_zl: int = 0                     # so viele Detailstufen liegen vorhandene Orthos unter dem Wunsch
 
     def to_json(self) -> dict:
@@ -55,7 +57,20 @@ class TilePlan:
                 "source": self.source.title if self.source else "", "credit": self.source.credit if self.source else "",
                 "date": self.date, "hint": self.hint, "existing": self.existing, "missing_zl": self.missing_zl,
                 "matched": [t.side for t in self.tones],
-                "cells": [[c.zl, *[round(v, 6) for v in c.bounds]] for c in self.cells], **summary(self.cells)}
+                "cells": [[c.zl, *[round(v, 6) for v in c.bounds]] for c in self.cells], **_size([self], lambda t: t.cells)}
+
+
+def _size(tiles: list[TilePlan], pick) -> dict:
+    """Umfang der Texturen, die pick je Kachel liefert. Alle Anzeigen und die Platzprüfung rechnen hiermit."""
+    cells: list[Cell] = []
+    coast: set[Cell] = set()
+    load = 0
+    for t in tiles:
+        mine = list(pick(t))
+        cells += mine
+        coast |= t.coast
+        load += sum(t.tile_bytes.get(c.zl, TILE_BYTES) for c in mine)
+    return summary(cells, coast, round(load / len(cells)) if cells else TILE_BYTES)
 
 
 class Plan:
@@ -112,6 +127,25 @@ class Orthos:
         self.plan: Plan | None = None
         self.job: Job | None = None
         self.lock = threading.Lock()
+
+
+def _open_edge(plan: Plan, cell: Cell) -> bool:
+    """Braucht die Textur einen Alphakanal? An der Küste und dort, wo sie über das bekannte Gelände hinausragt."""
+    s, w, n, e = cell.bounds
+    for tile in ((la, lo) for la in range(math.floor(s), math.ceil(n)) for lo in range(math.floor(w), math.ceil(e))):
+        tp = plan.tiles.get(tile)
+        if tp is None or tp.mask is None or not tp.mask.inland(cell.bounds):
+            return True
+    return False
+
+
+def _measure(plan: Plan, store: TileStore) -> None:
+    """Küstentexturen und Bildgrößen feststellen. Danach bleiben die Zahlen gleich, auch wenn die Vorschau weitere Bilder lädt."""
+    for tp in plan.tiles.values():
+        if tp.state == "neu" and tp.source is not None:
+            every = set(tp.cells).union(*tp.choices.values())
+            tp.coast = {c for c in every if _open_edge(plan, c)}
+            tp.tile_bytes = {zl: store.tile_bytes(tp.source, zl) for zl in {c.zl for c in every}}
 
 
 def _tool(st: "AppState") -> Path:
@@ -180,6 +214,7 @@ def make_plan(st: "AppState", route: Route, opt: Options, renew: set[str]) -> Pl
             tp.missing_zl = max(0, want - max(ex.zls)) if ex.zls else 0
             continue
         _find_source(st, tp, packs)
+    _measure(plan, o.store)
     st.log(f"Route geprüft: {sum(len(t.cells) for t in plan.tiles.values() if t.state == 'neu')} neue Texturen")
     return plan
 
@@ -226,6 +261,7 @@ def make_tile_plan(st: "AppState", wishes: dict[str, dict]) -> Plan:
             tp.state = "meer"
             continue
         _find_source(st, tp, packs)
+    _measure(plan, o.store)
     return plan
 
 
@@ -260,10 +296,10 @@ def _quality(plan: Plan) -> int:
 def _plan_json(st: "AppState", plan: Plan) -> dict:
     new = [t for t in plan.tiles.values() if t.state == "neu"]
     folder = changes.work_dir(st.settings, st.root)
-    return {"version": plan.version, "tiles": [t.to_json() for t in plan.tiles.values()], "total": summary([c for t in new for c in t.cells]),
+    return {"version": plan.version, "tiles": [t.to_json() for t in plan.tiles.values()], "total": _size(new, lambda t: t.cells),
             "profile": _profile(plan), "length_nm": round(plan.route.length_m() / 1852, 1), "folder": str(folder),
             "free_mb": ortho_build.free_mb(folder), "single_tiles": plan.samples is None, "quality": _quality(plan),
-            "qualities": [{**summary([c for t in new for c in t.choices.get(zl, ())]), "zl": zl}
+            "qualities": [{**_size(new, lambda t, q=zl: t.choices.get(q, ())), "zl": zl}
                           for zl in (QUALITIES if plan.samples is not None else range(MAX_ZL, MIN_ZL - 1, -1))]}
 
 
@@ -624,7 +660,7 @@ def api_build(st: "AppState", body: dict) -> dict:
             raise ValueError("Der Plan ist nicht mehr aktuell. Bitte die Route noch einmal prüfen.")
         if o.job is not None and not o.job.finished:
             raise ValueError("Es werden bereits Orthos erzeugt.")
-        need = summary([c for t in plan.tiles.values() if t.state == "neu" for c in t.cells])["disk_mb"]
+        need = _size([t for t in plan.tiles.values() if t.state == "neu"], lambda t: t.cells)["disk_mb"]
         free = ortho_build.free_mb(changes.work_dir(st.settings, st.root))
         if need * 1.05 > free:
             raise ValueError(f"Zu wenig Speicherplatz: gebraucht werden rund {need / 1000:.1f} GB, frei sind {free / 1000:.1f} GB. "
@@ -659,6 +695,18 @@ def api_cancel(st: "AppState", body: dict) -> dict:
     if st.orthos.job:
         st.orthos.job.stop.set()
     return {}
+
+
+def free_after_import(st: "AppState", change: changes.Change, groups: list[str]) -> int:
+    """Nach gelungenem Import der Orthos: Downloads und entpacktes Gelände dieser Kacheln löschen (Bytes)."""
+    group = change["groups"].get("orthos")
+    job = st.orthos.job
+    if "orthos" not in groups or group is None or group["state"] != changes.ACTIVE or (job is not None and not job.finished):
+        return 0
+    freed = sum(ortho_build.free_cache(st.orthos.cache, ortho_tiles.parse_tile(i["tile"])) for i in group["items"] if i.get("tile"))
+    if freed:
+        st.log(f"Zwischenspeicher geleert: {freed / 1e6:.0f} MB")
+    return freed
 
 
 def airport_tiles(ap) -> list[Tile]:

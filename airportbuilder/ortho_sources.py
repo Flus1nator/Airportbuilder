@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -24,7 +25,7 @@ from PIL import Image, ImageFilter
 
 from . import __version__
 from .net import urlopen
-from .ortho_grid import tile_lat, tile_lon, tile_xy
+from .ortho_grid import TILE_BYTES, tile_lat, tile_lon, tile_xy
 from .safefile import keep
 
 THREADS = 12                    # gleichzeitige Abrufe, damit die Dienste nicht überlastet werden
@@ -254,6 +255,21 @@ class TileStore:
                     out.append(p.title)
                     break
         return out
+
+    def tile_bytes(self, src: Source, zl: int) -> int:
+        """Mittlere Größe einer Bildkachel aus höchstens 64 vorhandenen, sonst ein Erfahrungswert."""
+        sizes: list[int] = []
+        for p in src.parts or (src,):
+            for f in islice((self.folder / p.key / str(zl)).glob("*/*.jpg"), 2000):
+                try:
+                    size = f.stat().st_size
+                except OSError:                             # wird gerade aufgeräumt
+                    continue
+                if size:                                    # leer: Dienst hat dort kein Bild
+                    sizes.append(size)
+                if len(sizes) == 64:
+                    return round(sum(sizes) / 64)
+        return round(sum(sizes) / len(sizes)) if sizes else TILE_BYTES
 
     def path(self, src: Source, z: int, x: int, y: int) -> Path:
         return self.folder / src.key / str(z) / str(x) / f"{y}.jpg"

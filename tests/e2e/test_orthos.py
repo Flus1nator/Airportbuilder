@@ -3,8 +3,9 @@ import threading
 
 import pytest
 
-from airportbuilder import ortho_api, ortho_sources, server
+from airportbuilder import ortho_api, ortho_build, ortho_sources, server
 from airportbuilder.dsf import tile_relpath
+from airportbuilder.ortho_grid import Cell
 
 from .world import FOREIGN, _decode
 
@@ -205,3 +206,12 @@ def test_build_and_import_exactly_one_tile(app, ui):
     text = _decode((pack / tile_relpath((39, 3))).read_bytes())
     assert "sim/south 39" in text and "sim/west 3" in text
     assert list((pack / "textures").glob("*.dds"))
+
+
+def test_size_is_the_same_everywhere(ui, monkeypatch):
+    """0.14.1 nannte einmal den Platz und einmal den Download, beide ohne Zusatz."""
+    real = ortho_api.summary
+    monkeypatch.setattr(ortho_api, "summary", lambda *_: real([Cell(16, 16 * i, 0) for i in range(690)]))
+    monkeypatch.setattr(ortho_build, "free_mb", lambda _: 100_000)
+    texts = ui.ortho_size_texts()
+    assert len(texts) == 4 and set(texts) == {"7,7 GB auf der Festplatte, 2,2 GB Download"}

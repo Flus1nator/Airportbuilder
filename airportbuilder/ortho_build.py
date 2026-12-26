@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import threading
@@ -17,7 +18,7 @@ import numpy as np
 
 from . import __version__
 from .dsf import Tile, compile_dsf, tile_name, tile_relpath
-from .ortho_grid import Cell, cell_at, pixel_size_m
+from .ortho_grid import Cell, cell_at, pixel_size_m, tile_xy
 from .ortho_mesh import (WATER, Mesh, dsf_text_folder, global_dsf, grid_lines, overlay_text, split_triangles, with_uv,
                          write_dsf)
 from .ortho_sources import Source, TileStore
@@ -208,6 +209,48 @@ def build_overlay(root: Path, tile: Tile, tool: Path, cache: Path, log: Log, fol
         tmp.unlink(missing_ok=True)
     log(f"Overlay {tile_name(tile)}: {n['polygone']} Wald- und Autogenflächen, {n['strassen']} Straßen- und Leitungsstücke")
     return folder
+
+
+def free_cache(cache: Path, tile: Tile) -> int:
+    """Einzelbilder und entpacktes Gelände dieser Kachel löschen, sobald sie in X-Plane liegt. Liefert die freigegebenen Bytes.
+
+    Ein Bild gehört zu der Kachel, in der seine Mitte liegt: Die Nachbarn behalten ihre."""
+    lat, lon = tile
+    freed = 0
+
+    def drop(f: Path) -> None:
+        nonlocal freed
+        try:
+            size = f.stat().st_size
+            f.unlink()
+            freed += size
+        except OSError:                                     # Windows: wird gerade gelesen, bleibt eben liegen
+            pass
+
+    for level in (Path(cache) / "ortho_kacheln").glob("*/*"):
+        if not level.name.isdigit():
+            continue
+        z = int(level.name)
+        x0, y0 = tile_xy(lat + 1, lon, z)
+        x1, y1 = tile_xy(lat, lon + 1, z)
+        for x in range(math.ceil(x0 - .5), math.ceil(x1 - .5)):
+            column = level / str(x)
+            if not column.is_dir():
+                continue
+            for f in list(column.iterdir()):
+                y = f.name.partition(".")[0]
+                if y.isdigit() and y0 <= int(y) + .5 < y1:
+                    drop(f)
+            try:
+                column.rmdir()                              # nur wenn sie leer ist
+            except OSError:
+                pass
+    for folder in (Path(cache) / "dsf").glob(f"{tile_name(tile)}_*"):
+        drop(folder / "fertig")                             # zuerst: ein halb gelöschter Ordner darf nicht als fertig gelten
+        for f in [f for f in folder.rglob("*") if f.is_file()]:
+            drop(f)
+        shutil.rmtree(folder, ignore_errors=True)
+    return freed
 
 
 def free_mb(folder: Path) -> int:
