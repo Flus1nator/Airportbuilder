@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from . import custompack, landmarks, links
 from .base import _find_file, _pretty
-from .dsf import Tile, tile_of
+from .dsf import Tile, tile_folder, tile_of
 from .dsfread import Dsf, DsfError, DsfItem, dsf_bytes, parse_dsf
 from .xpimport import NAV, find_packs, open_source
 
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from .server import AppState
 
 BACKUP = "airportbuilder_tools_backup"
+_TILE = re.compile(r"([+-]\d\d)([+-]\d{3})\.dsf", re.IGNORECASE)
 LOCKED = re.compile(r"^(?:zortho4xp|z_ortho|zortho|yortho|yautoortho|z_autoortho|zautoortho|global airports$|global scenery$)", re.IGNORECASE)
 _LANDMARK = re.compile(r"(?:^|/)objects/landmarken/([^/]+?)(?:\.obj$|/)", re.IGNORECASE)
 
