@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 25.12.2026, veröffentlicht ist 0.13.0.
+Stand: 26.12.2026, veröffentlicht ist 0.13.0, 0.14.0 ist fertig geprüft und wartet auf die Freigabe.
 
 ## Nächste Version: 0.14.0 „Zuverlässig bedienbar“
 
@@ -28,10 +28,10 @@ Der Umsetzungsplan liegt unter `docs/superpowers/plans/` (`2026-12-25-airportbui
 
 ### Freigabekriterien
 
-- [ ] Vollständiger Lauf über die Oberfläche grün, unter Windows und Linux. Kein Bedienelement ungeprüft, Ausnahmen begründet.
-- [ ] Jeder Wunsch und jeder gemeldete Fehler hat einen Test.
-- [ ] Kein bekannter Fehler, der eine Funktion abbricht oder Daten verliert.
-- [ ] Update von 0.13.0 auf 0.14.0 mit dem fertigen Programm geprüft.
+- [x] Vollständiger Lauf über die Oberfläche grün, unter Windows und Linux. Kein Bedienelement ungeprüft, Ausnahmen begründet.
+- [x] Jeder Wunsch und jeder gemeldete Fehler hat einen Test.
+- [x] Kein bekannter Fehler, der eine Funktion abbricht oder Daten verliert.
+- [x] Update von 0.13.0 auf 0.14.0 mit dem fertigen Programm geprüft.
 - [ ] Screenshots gezeigt, Freigabe erhalten.
 
 Neue Wünsche während der Arbeit kommen in die folgende Version. In 0.14.0 kommen nur noch Fehler dazu, die die Nutzung einschränken.
