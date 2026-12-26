@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from . import __version__, landmark_models, objscale, userlib
+from . import __version__, landmark_models, objscale, safefile, userlib
 from .dsf import compile_dsf, dsf_text, find_dsftool, tile_name, tile_of, tile_folder, tile_relpath
 from .dsfread import DsfError, DsfItem, read_dsf
 from .geo import centroid, offset_point, point_in_ring, to_local
@@ -52,23 +52,15 @@ def state_path() -> Path:
 def load_state() -> dict:
     """off: abgewählt, heights: geänderte Höhen, custom: selbst hinzugefügte Landmarken,
     models: eigenes Modell je Landmarke (Eintrag der Gebäudebibliothek), made: erzeugt, aber noch nicht importiert,
-    edits: im Reiter „Tools“ abgeschaltet oder verschoben ({id: {off, lat, lon, heading}}), groups: Gruppen."""
-    try:
-        data = json.loads(state_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
-    data = data if isinstance(data, dict) else {}
+    edits: im Reiter „Tools“ abgeschaltet oder verschoben ({id: {off, lat, lon, heading, from}}), groups: Gruppen."""
+    data = safefile.read_json(state_path())[0] or {}        # gesperrt heißt nicht leer: dann gibt es eine Meldung
     return {"off": list(data.get("off") or []), "heights": dict(data.get("heights") or {}),
             "custom": list(data.get("custom") or []), "models": dict(data.get("models") or {}), "made": dict(data.get("made") or {}),
             "edits": dict(data.get("edits") or {}), "groups": list(data.get("groups") or [])}
 
 
 def save_state(state: dict) -> None:
-    p = state_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(p)
+    safefile.write_json(state_path(), state)
 
 
 def entries(state: dict | None = None) -> list[Entry]:
@@ -151,6 +143,9 @@ def edited(e: Entry, edits: dict[str, dict]) -> Entry:
     x = edits.get(e["id"]) or {}
     if "lat" not in x or "lon" not in x:
         return e
+    here = (e["lat"], e["lon"], float(e.get("heading") or 0))
+    if x.get("from") and any(abs(a - b) > 1e-6 for a, b in zip(x["from"], here)):
+        return e                                            # steht seither woanders (Reiter „Landmarken“): das Neuere gilt
     lat, lon = float(x["lat"]), float(x["lon"])
     heading = float(x.get("heading", e.get("heading") or 0))
     out = {**e, "lat": lat, "lon": lon, "heading": heading}

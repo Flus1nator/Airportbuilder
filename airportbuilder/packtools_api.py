@@ -28,7 +28,7 @@ _ROW = re.compile(r"^(SCENERY_PACK|SCENERY_PACK_DISABLED)\s+(.+)$")
 # ------------------------------------------------------------------ Liste der Pakete
 
 def _rows(root: Path, lines: list[str] | None = None) -> list[dict]:
-    """Einträge der scenery_packs.ini in ihrer Reihenfolge, danach Ordner, die noch nicht darin stehen."""
+    """Oben Ordner, die noch nicht in der scenery_packs.ini stehen (dort trägt X-Plane sie ein), dann deren Einträge der Reihe nach."""
     out, seen = [], set()
     lines = scenery_ini.read(root) if lines is None else lines
     for n, x in enumerate(lines):
@@ -46,11 +46,12 @@ def _rows(root: Path, lines: list[str] | None = None) -> list[dict]:
         new = [d for d in sorted((root / "Custom Scenery").iterdir()) if d.is_dir() and pack_items.nav(d) and str(d).lower() not in seen]
     except OSError:
         new = []
+    fresh = []
     for d in new:
         if d.name.lower() != "global airports":
-            out.append({"key": scenery_ini.entry(root, d).split(" ", 1)[1], "name": d.name, "on": True, "folder": str(d), "at": -1, "missing": False,
-                        "listed": False, "fixed": False})
-    return out
+            fresh.append({"key": scenery_ini.entry(root, d).split(" ", 1)[1], "name": d.name, "on": True, "folder": str(d), "at": -1, "missing": False,
+                          "listed": False, "fixed": False})
+    return fresh + out
 
 
 def _type(row: dict, root: Path) -> str:
@@ -75,7 +76,7 @@ def api_packs(st: "AppState", body: dict) -> dict:
 
 def _switched(root: Path, on: Iterable[str], off: Iterable[str], moves: Iterable[dict]) -> tuple[list[str], list[str]]:
     """(Zeilen vorher, Zeilen nachher). Alles, was nicht genannt ist, bleibt Zeichen für Zeichen."""
-    before = scenery_ini.read(root)
+    before, moves = scenery_ini.read(root), list(moves)
     after = list(before)
     if not any(_ROW.match(x.strip()) for x in after):
         raise ValueError("Es gibt noch keine scenery_packs.ini. Bitte X-Plane einmal starten.")
@@ -84,24 +85,24 @@ def _switched(root: Path, on: Iterable[str], off: Iterable[str], moves: Iterable
     if unknown := [k for k in (*word, *(m[k] for m in moves for k in ("key", "before") if m.get(k))) if k not in rows]:
         raise ValueError(f"„{unknown[0]}“ steht nicht mehr in der Liste. Bitte neu laden.")
 
-    def at(key: str) -> int:
-        n = next((i for i, x in enumerate(after) if (m := _ROW.match(x.strip())) and m[2].strip() == key), -1)
-        if n < 0:                               # liegt in Custom Scenery, steht aber noch nicht in der Liste: nach oben, wie X-Plane es tut
-            n = next(i for i, x in enumerate(after) if _ROW.match(x.strip()))
-            after.insert(n, f"SCENERY_PACK {key}")
-        return n
+    named = {*word, *(m[k] for m in moves for k in ("key", "before") if m.get(k))}
+    top = next(i for i, x in enumerate(after) if _ROW.match(x.strip()))
+    after[top:top] = [f"SCENERY_PACK {k}" for k, r in rows.items() if k in named and not r["listed"]]      # in der gezeigten Reihenfolge
+
+    def places(key: str) -> list[int]:
+        return [i for i, x in enumerate(after) if (m := _ROW.match(x.strip())) and m[2].strip() == key]
 
     for key, w in word.items():
         if rows[key]["fixed"]:
             raise ValueError("Die globalen Airports gehören zu X-Plane und bleiben eingeschaltet.")
-        n = at(key)
-        if not after[n].strip().startswith(w + " "):
-            after[n] = f"{w} {key}"
+        for n in places(key):                   # steht ein Paket doppelt in der Liste, gilt der Schalter für jede Zeile
+            if not after[n].strip().startswith(w + " "):
+                after[n] = f"{w} {key}"
     for m in moves:
-        n = at(m["key"])
+        n = places(m["key"])[0]
         line = after.pop(n)
         if m.get("before") and m["before"] != m["key"]:
-            to = at(m["before"])
+            to = places(m["before"])[0]
         elif m.get("before"):
             to = n
         else:
@@ -158,6 +159,8 @@ def _read_sources(st: "AppState", sources: Iterable[str]) -> list[PackInfo]:
             raise ValueError("Dein eigenes Landmarken-Set ist das Ziel und keine Quelle.")
         if (key := str(info.folder.resolve()).lower()) in seen:
             raise ValueError(f"„{info.title}“ steht zweimal in der Auswahl.")
+        if pack_items.kind(info.folder) in ("airport", "library"):      # ausgeschaltet fehlten Pisten oder fremde Objekte
+            raise ValueError(pack_items.locked(info.folder))
         seen.add(key)
         out.append(info)
     if not out:
@@ -172,11 +175,11 @@ def _off(st: "AppState", infos: list[PackInfo]) -> tuple[list[str], list[str]]:
     return _switched(st.root, [], keys, []) if keys else (lines, lines)
 
 
-def _new_ones(st: "AppState", info: PackInfo) -> tuple[list[PackItem], int]:
-    """Was im eigenen Set noch fehlt, und die Zahl der schon vorhandenen."""
-    have = landmark_pack.current(st.root)
-    edits = landmarks.load_state()["edits"]
-    places = [(e["name"].strip().lower(), x["lon"], x["lat"]) for e in have.values() for x in [landmarks.edited(e, edits)]]
+Places = list[tuple[str, float, float]]
+
+
+def _new_ones(info: PackInfo, have: set[str], places: Places) -> tuple[list[PackItem], int]:
+    """Was im eigenen Set (have: Kennungen, places: Namen und Stellen) noch fehlt, und die Zahl der schon vorhandenen."""
     out = []
     for i in info.items:
         if not i.on or i.landmark in have or landmark_import.ident(info, i) in have:
@@ -187,19 +190,48 @@ def _new_ones(st: "AppState", info: PackInfo) -> tuple[list[PackItem], int]:
     return out, sum(i.on for i in info.items) - len(out)
 
 
+def _source_merges(st: "AppState", c: changes.Change, infos: list[PackInfo], notes: list[str]) -> tuple[list[PackInfo], list[tuple[Path, Path]]]:
+    """Quellen mit Wäldern, Linien, Bodenflächen oder Straßen bleiben an, nur ihre übernommenen Objekte gehen aus.
+    Liefert die Quellen, die ganz ausgeschaltet werden, und die geänderten Pakete."""
+    whole, merges = [], []
+    for info in infos:
+        if not info.rest:
+            whole.append(info)
+        elif not links.same(info.folder.parent, st.root / "Custom Scenery"):
+            notes.append(f"{info.title}: Wälder, Linien, Bodenflächen und Straßen lassen sich nicht übernehmen und fehlen in deinem Set.")
+        elif why := _why_locked(info.folder):
+            whole.append(info)
+            notes.append(f"{info.title}: Wälder, Linien, Bodenflächen und Straßen fehlen danach in X-Plane, weil das ganze Paket ausgeschaltet wird. {why}")
+        else:
+            new = c.folder / "quellen" / info.folder.name
+            new.parent.mkdir(parents=True, exist_ok=True)
+            moved = {i.key: (i.lon, i.lat, i.heading) for i in info.items if not _at_home(info, i.key, (i.lon, i.lat, i.heading))}
+            if pack_edit.rewrite(info.folder, new, {i.key for i in info.items}, moved, _tool(st)):
+                merges.append((new, info.folder))
+            notes.append(f"{info.title} bleibt eingeschaltet, weil es auch Wälder, Linien, Bodenflächen oder Straßen enthält. Nur seine Objekte gehen aus.")
+    return whole, merges
+
+
 def _into_set(st: "AppState", infos: list[PackInfo]) -> dict:
+    _tool(st)                                   # fehlt es, soll das vor dem Kopieren auffallen
     before = landmarks.load_state()
+    current = landmark_pack.current(st.root)
+    have = set(current)
+    places = [(e["name"].strip().lower(), x["lon"], x["lat"]) for e in current.values() for x in [landmarks.edited(e, before["edits"])]]
     try:
         ids, notes, double = [], [], 0
         for info in infos:
-            want, known = _new_ones(st, info)
+            want, known = _new_ones(info, have, places)
             double += known
             if not want:
                 continue
             taken = landmark_import.take(st, info, [i.key for i in want])
             ids += [e["id"] for e in taken]
-            if len(taken) < len(want):
-                notes.append(f"{info.title}: {len(want) - len(taken)} Objekte fehlen, weil ihre Modelldatei nicht im Paket liegt.")
+            have |= {e["id"] for e in taken}
+            places += [(e["name"].strip().lower(), e["lon"], e["lat"]) for e in taken]
+            single = len({(i.path, round(i.lon, 6), round(i.lat, 6), round(i.heading % 360, 2)) for i in want})
+            if len(taken) < single:
+                notes.append(f"{info.title}: {single - len(taken)} Objekte fehlen, weil ihre Modelldatei nicht im Paket liegt.")
             made = {landmark_import.ident(info, i): i for i in want}
             state = landmarks.load_state()
             for g, name in info.groups.items():
@@ -212,11 +244,14 @@ def _into_set(st: "AppState", infos: list[PackInfo]) -> dict:
         if not ids:
             raise ValueError("Alles aus diesen Paketen steht schon in deinem Landmarken-Set.")
         title = f"{infos[0].title} ins Landmarken-Set" if len(infos) == 1 else f"{len(infos)} Pakete ins Landmarken-Set"
-        c = changes.load(landmarks_api.api_build(st, {"ids": ids, "title": title})["change"])
+        built = landmarks_api.api_build(st, {"ids": list(dict.fromkeys(ids)), "title": title})
+        notes += built["skipped"]
+        c = changes.load(built["change"])
         try:
-            old, new = _off(st, infos)
-            if old != new:
-                changes.set_packs(c, old, new, [], count="Quellen ausgeschaltet")
+            whole, merges = _source_merges(st, c, infos, notes)
+            old, new = _off(st, whole)
+            if old != new or merges:
+                changes.set_packs(c, old, new, merges, count="Quellen ausgeschaltet")
         except BaseException:
             changes.discard(c)
             raise
@@ -292,10 +327,10 @@ def _why_locked(pack: Path) -> str:
     return ""
 
 
-def _open(st: "AppState", source: str) -> PackInfo:
+def _open(st: "AppState", source: str, prefer: str = "") -> PackInfo:
     if not source.strip():
         raise ValueError("Bitte ein Paket auswählen.")
-    return pack_items.read(source, st)
+    return pack_items.read(source, st, prefer)
 
 
 def api_open(st: "AppState", body: dict) -> dict:
@@ -401,6 +436,7 @@ def _summary(info: PackInfo, off: set[str], moved: dict, singles: int = 0) -> st
 def _apply_own(st: "AppState", info: PackInfo, body: dict) -> dict:
     off, moved = _wanted(info, body)
     edits, before, after = landmarks.load_state()["edits"], {}, {}
+    own = landmark_pack.current(st.root) if moved else {}
     single: set[str] = set()
     for s in body.get("split") or []:
         g = next((g for g in landmark_pack.groups(st.root) if g["id"] == s.get("group")), None)
@@ -414,7 +450,8 @@ def _apply_own(st: "AppState", info: PackInfo, body: dict) -> dict:
             new["off"] = True
         if i.key in moved:
             lon, lat, heading = moved[i.key]
-            new |= {"lat": lat, "lon": lon, "heading": heading}
+            e = own[i.key]
+            new |= {"lat": lat, "lon": lon, "heading": heading, "from": [e["lat"], e["lon"], float(e.get("heading") or 0)]}
         if i.key in single:
             new["alone"] = True
         if new != old:
@@ -461,37 +498,63 @@ def _at_home(info: PackInfo, key: str, at: tuple[float, float, float]) -> bool:
 
 # ------------------------------------------------------------------ Deepdive: neuere Fassung einspielen
 
-def _carried(old: PackInfo, new: PackInfo) -> tuple[set[str], dict[str, tuple[float, float, float]], list[str]]:
-    """Schalter und Verschiebungen auf die neue Fassung übertragen. Zugeordnet wird über Datei und ursprüngliche Stelle."""
+def _partners(old: PackInfo, new: PackInfo) -> tuple[dict[str, PackItem], set[str]]:
+    """({alter Schlüssel: Eintrag der neuen Fassung}, davon verrückte). Wer genau an seiner Stelle steht, wird zuerst zugeordnet."""
     left: dict[str, list[PackItem]] = defaultdict(list)
     for i in new.items:
         left[i.path.lower()].append(i)
+    out: dict[str, PackItem] = {}
+    far: set[str] = set()
+    for reach in (1.0, MATCH_M):
+        pairs = []
+        for i in old.items:
+            if i.key not in out:
+                home = pack_items.placement(old, i.key)
+                pairs += [(d, i.key, n) for n in left[i.path.lower()] if (d := distance_m((home.lon, home.lat), (n.lon, n.lat))) <= reach]
+        gone: set[str] = set()
+        for _, k, n in sorted(pairs, key=lambda p: p[0]):       # auch Unverändertes belegt seinen Partner
+            if k not in out and n.key not in gone:
+                out[k] = n
+                gone.add(n.key)
+                if reach > 1:
+                    far.add(k)
+        for path in left:
+            left[path] = [n for n in left[path] if n.key not in gone]
+    return out, far
+
+
+def _carried(old: PackInfo, new: PackInfo) -> tuple[set[str], dict[str, tuple[float, float, float]], list[str], list[str]]:
+    """Schalter und Verschiebungen auf die neue Fassung übertragen. Zugeordnet wird über Datei und ursprüngliche Stelle.
+    Zuletzt die Namen ohne Partner und die, deren Partner etwas entfernt steht."""
+    partner, far = _partners(old, new)
     off: set[str] = set()
     moved: dict[str, tuple[float, float, float]] = {}
-    lost = []
+    lost, near = [], []
     for i in old.items:
-        home = pack_items.placement(old, i.key)
+        home, n = pack_items.placement(old, i.key), partner.get(i.key)
         shift = abs(i.lon - home.lon) > 1e-9 or abs(i.lat - home.lat) > 1e-9 or abs(i.heading - home.heading) > 1e-4
-        near = sorted((distance_m((home.lon, home.lat), (n.lon, n.lat)), k) for k, n in enumerate(left[i.path.lower()]))
-        if not near or near[0][0] > MATCH_M:
-            if not i.on or shift:
-                lost.append(i.name)
+        if i.on and not shift:
             continue
-        n = left[i.path.lower()].pop(near[0][1])        # auch Unverändertes belegt seinen Partner
+        if n is None:
+            lost.append(i.name)
+            continue
+        if i.key in far:
+            near.append(i.name)
         if not i.on:
             off.add(n.key)
         elif shift and tile_of(i.lon, i.lat) == n.tile:
             moved[n.key] = (i.lon, i.lat, i.heading)
         elif shift:
             lost.append(i.name)
-    return off, moved, lost
+    return off, moved, lost, near
 
 
 def api_update(st: "AppState", body: dict) -> dict:
     """{source, newer}: Paket durch eine neuere Fassung ersetzen. Schalter und Verschiebungen bleiben."""
     _busy(st)
     st.log_lines.clear()
-    old, new = _open(st, str(body.get("source") or "")), _open(st, str(body.get("newer") or ""))
+    old = _open(st, str(body.get("source") or ""))
+    new = _open(st, str(body.get("newer") or ""), old.folder.name)
     if old.own:
         raise ValueError("Dein eigenes Set aktualisierst du im Reiter „Landmarken“.")
     if not _tree(st, old)["installed"]:
@@ -505,7 +568,7 @@ def api_update(st: "AppState", body: dict) -> dict:
         raise ValueError(f"„{new.title}“ sieht nicht nach einer neuen Fassung von „{old.title}“ aus: Kein Modell kommt in beiden vor.")
     if pack_items.load_state(new.folder):
         raise ValueError("Die neue Fassung ist selbst schon bearbeitet. Bitte die unveränderte Fassung des Herstellers auswählen.")
-    off, moved, lost = _carried(old, new)
+    off, moved, lost, near = _carried(old, new)
 
     def fill(c: changes.Change) -> list[str]:
         out = c.folder / "pakete" / old.folder.name
@@ -518,6 +581,8 @@ def api_update(st: "AppState", body: dict) -> dict:
             shutil.rmtree(side)
         changes.set_packs(c, [], [], [], [out], count="Neue Fassung", replace=True)
         notes = [f"{len(off) + len(moved)} Einstellungen übernommen."] if off or moved else []
+        if near:
+            notes.append(f"In der neuen Fassung etwas versetzt, bitte prüfen: {', '.join(near[:8])}{' …' if len(near) > 8 else ''}")
         return notes + ([f"In der neuen Fassung nicht gefunden, dort gilt der Stand des Herstellers: {', '.join(lost[:8])}{' …' if len(lost) > 8 else ''}"] if lost else [])
     return _prepared(st, f"{old.title} aktualisiert", fill)
 

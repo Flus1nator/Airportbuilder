@@ -264,7 +264,7 @@ def api_build(st: AppState, body: dict) -> dict:
         if change is None:
             change, fresh = changes.new(st.settings, st.root, str(body.get("title") or "") or region(st, items)), True
         try:
-            groups = landmark_groups.restrict(landmarks.load_state()["groups"], [e["id"] for e in items])
+            groups = landmark_groups.restrict(landmark_groups.known(st.root), [e["id"] for e in items])
             _write(st, change, items, groups)
         except BaseException:
             if fresh:

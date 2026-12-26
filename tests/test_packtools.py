@@ -449,3 +449,165 @@ def test_splitting_a_foreign_pack_is_refused(st):
     p = three(st.cs)
     with pytest.raises(ValueError, match="eigenen Landmarken-Set"):
         packtools_api.api_apply(st, {"source": str(p), "split": [{"group": "g", "take": None}]})
+
+
+# ------------------------------------------------------------------ Nichts geht verloren (Funde der Gegenprüfung)
+
+def updated(st, tmp_path, *lines):
+    p = three(st.cs)
+    put_ini(st, *(lines or (line(p.name),)))
+    return p, tree(p), bring(st, packtools_api.api_update(st, {"source": str(p), "newer": str(newer(tmp_path / "neu"))}))
+
+
+def test_undo_stops_when_the_old_version_is_out_of_reach(st, tmp_path):
+    p, old, ident = updated(st, tmp_path)
+    kept = Path(next(i["replaced"] for i in changes.load(ident)["groups"]["packs"]["items"] if i.get("replaced")))
+    now = tree(p)
+    kept.rename(tmp_path / "weg")
+    with pytest.raises(ValueError, match="nicht erreichbar"):
+        undo(st, ident)
+    assert tree(p) == now
+    (tmp_path / "weg").rename(kept)
+    undo(st, ident)
+    assert tree(p) == old
+
+
+def test_a_new_version_of_a_switched_off_pack_stays_off(st, tmp_path):
+    p, _, ident = updated(st, tmp_path, line("Region_West", False))
+    assert scenery_ini.disabled(st.root, p)
+    undo(st, ident)
+    assert scenery_ini.disabled(st.root, p)
+
+
+def test_a_failed_import_never_undoes_a_later_change(st, monkeypatch):
+    listed(st, "Alpha", "Beta")
+    put_ini(st, line("Alpha"), line("Beta"))
+    first = packtools_api.api_list(st, {"off": [key("Alpha")]})
+    with monkeypatch.context() as m:
+        m.setattr(scenery_ini, "write", lambda *a: (_ for _ in ()).throw(PermissionError("gesperrt")))
+        with pytest.raises(OSError):
+            bring(st, first)
+    bring(st, packtools_api.api_list(st, {"off": [key("Alpha")]}))
+    changes.settle_packs(st.root, QUIET, st.settings)
+    assert scenery_ini.disabled(st.root, st.cs / "Alpha")
+    undo(st, first["change"]["id"])
+    assert scenery_ini.disabled(st.root, st.cs / "Alpha")
+
+
+def test_undo_works_without_the_file_in_the_work_folder(st):
+    listed(st, "Alpha")
+    put_ini(st, line("Alpha"))
+    ident = bring(st, packtools_api.api_list(st, {"off": [key("Alpha")]}))
+    Path(changes.load(ident)["groups"]["packs"]["items"][0]["where"]).unlink()
+    undo(st, ident)
+    assert not scenery_ini.disabled(st.root, st.cs / "Alpha")
+
+
+@pytest.mark.parametrize("target", ["set", "neu"])
+@pytest.mark.parametrize("extra", ["library.txt", "Earth nav data/apt.dat"])
+def test_airports_and_libraries_are_no_source(st, target, extra):
+    p, q = listed(st, "Platz", "Nord")
+    (p / extra).write_text("I\n")
+    with pytest.raises(ValueError, match="bleibt ein eigenes Paket"):
+        packtools_api.api_merge(st, {"sources": [str(p), str(q)], "target": target, "name": "Neu"})
+    assert changes.all_changes() == []
+
+
+def test_a_source_with_ground_and_trees_stays_on(st, tmp_path):
+    own_set(st, tmp_path)
+    p = overlay(st.cs, "Hafen", "OBJECT_DEF objects/turm.obj\nPOLYGON_DEF objects/kai.pol\nOBJECT 0 7.2 50.2 90\n"
+                "BEGIN_POLYGON 0 0 2\nBEGIN_WINDING\nPOLYGON_POINT 7.4 50.4\nPOLYGON_POINT 7.401 50.4\nPOLYGON_POINT 7.401 50.401\nEND_WINDING\nEND_POLYGON\n",
+                {"objects/turm.obj": tower(), "objects/turm.png": "bild", "objects/kai.pol": "A\n850\nDRAPED_POLYGON\n"})
+    scenery_ini.register(st.root, [p], "top")
+    before = tree(p)
+    r = packtools_api.api_merge(st, {"sources": [str(p)], "target": "set"})
+    ident = bring(st, r)
+    assert not scenery_ini.disabled(st.root, p) and [i.path for i in read_dsf(p / REL).items] == ["objects/kai.pol"]
+    assert any("bleibt eingeschaltet" in n for n in r["notes"]) and len(placed_in_set(st)) == 2
+    undo(st, ident)
+    assert tree(p) == before
+
+
+def test_the_same_landmark_in_two_sources_comes_once(st, tmp_path):
+    a, b = one_tower(tmp_path / "a", "Nord"), one_tower(tmp_path / "b", "Süd", lon=7.20002)
+    r = packtools_api.api_merge(st, {"sources": [str(a), str(b)], "target": "set"})
+    bring(st, r)
+    assert len(placed_in_set(st)) == 1 and any("schon in deinem Set" in n for n in r["notes"])
+
+
+def test_twice_at_the_same_place_does_not_stop_the_transfer(st, tmp_path):
+    p = overlay(tmp_path, "Doppelt", "OBJECT_DEF objects/turm.obj\nOBJECT 0 7.2 50.2 0\nOBJECT 0 7.2 50.2 0\nOBJECT 0 7.2 50.2 45\n",
+                {"objects/turm.obj": tower(), "objects/turm.png": "bild"})
+    r = packtools_api.api_merge(st, {"sources": [str(p)], "target": "set"})
+    bring(st, r)
+    assert sorted(round(i.heading) for i in placed_in_set(st)) == [0, 45] and not any("Modelldatei" in n for n in r["notes"])
+
+
+def test_landmarks_and_their_sources_belong_together(st, tmp_path):
+    own_set(st, tmp_path)
+    source, = listed(st, "Nord")
+    put_ini(st, line("Nord"))
+    c = changes.load(packtools_api.api_merge(st, {"sources": [str(source)], "target": "set"})["change"]["id"])
+    for only in ("landmarks", "packs"):
+        with pytest.raises(ValueError, match="gehören zusammen"):
+            changes.import_groups(c, [only], st.settings, st.root, QUIET)
+    changes.import_groups(c, list(c["groups"]), st.settings, st.root, QUIET)
+    with pytest.raises(ValueError, match="gehören zusammen"):
+        changes.undo_groups(c, ["landmarks"], "delete", st.settings, st.root, QUIET)
+
+
+def test_moving_next_to_a_new_folder_does_what_the_list_shows(st):
+    listed(st, "Alpha", "Beta", "Neu")
+    put_ini(st, line("Alpha"), line("Beta"))
+    assert [r["name"] for r in packtools_api.api_packs(st, {})["packs"]] == ["Neu", "Alpha", "Beta"]
+    bring(st, packtools_api.api_list(st, {"moves": [{"key": key("Beta"), "before": key("Neu")}]}))
+    assert order(st) == [line("Beta"), line("Neu"), line("Alpha")]
+
+
+def test_a_pack_listed_twice_is_switched_off_completely(st):
+    listed(st, "Alpha")
+    put_ini(st, line("Alpha"), line("Alpha"))
+    bring(st, packtools_api.api_list(st, {"off": [key("Alpha")]}))
+    assert order(st) == [line("Alpha", False)] * 2
+
+
+def test_update_does_not_take_the_neighbour(st, tmp_path):
+    files = {"objects/turm.obj": tower(), "objects/turm.png": "bild"}
+    text = "OBJECT_DEF objects/turm.obj\n" + "".join(f"OBJECT 0 {7.2 + n * .002:.3f} 50.2 0\n" for n in range(3))
+    p = overlay(st.cs, "Wind", text, files)
+    put_ini(st, line("Wind"))
+    dive(st, p, off=[A])
+    fresh = overlay(tmp_path / "neu", "Wind", text.replace("OBJECT 0 7.200 50.2 0\n", ""), files)
+    r = packtools_api.api_update(st, {"source": str(p), "newer": str(fresh)})
+    bring(st, r)
+    assert all(i["on"] for i in opened(st, p)["items"]) and any("nicht gefunden" in n for n in r["notes"])
+
+
+def test_a_later_place_wins_over_an_earlier_move(st, tmp_path):
+    own_set(st, tmp_path)
+    folder = landmark_pack.folder(st.root)
+    e, = landmark_pack.current(st.root).values()
+    dive(st, folder, moved={e["id"]: {"lat": 50.25, "lon": 7.45, "heading": 90}})
+    assert round(placed_in_set(st)[0].lon, 3) == 7.45
+    landmark_import.adjust(e["id"], {"lat": 50.3, "lon": 7.3})
+    r = landmarks_api.api_build(st, {"ids": [e["id"]]})
+    changes.import_groups(changes.load(r["change"]), ["landmarks"], st.settings, st.root, QUIET)
+    assert round(placed_in_set(st)[0].lon, 3) == 7.3
+
+
+def test_a_member_built_again_with_something_else_stays_in_its_group(st, tmp_path):
+    ids, _ = grouped_set(st, tmp_path)
+    before = {g["id"]: set(g["members"]) for g in set_groups(st)}
+    other = landmark_import.take(st, pack_items.read(one_tower(tmp_path / "x", "Extra", lon=7.8), st), [A])[0]["id"]
+    r = landmarks_api.api_build(st, {"ids": [ids[0], other]})
+    changes.import_groups(changes.load(r["change"]), ["landmarks"], st.settings, st.root, QUIET)
+    assert {g["id"]: set(g["members"]) for g in set_groups(st)} == before
+
+
+def test_a_locked_state_file_is_not_an_empty_state(st, monkeypatch):
+    landmarks.save_state({**landmarks.load_state(), "off": ["x"]})
+    with monkeypatch.context() as m:
+        m.setattr(Path, "read_bytes", lambda p: (_ for _ in ()).throw(PermissionError("gesperrt")))
+        with pytest.raises(OSError):
+            landmarks.load_state()
+    assert landmarks.load_state()["off"] == ["x"]

@@ -38,7 +38,7 @@ def _free(folder: Path) -> None:
     probe.rename(folder)
 
 
-def _recover(out: Path) -> None:
+def recover(out: Path) -> None:
     """Reste eines Absturzes: Fehlt das Paket, kommt die beiseitegelegte Fassung zurück, sonst ist sie überholt."""
     from . import changes
     changes.remove(out.with_name(out.name + changes.PART))
@@ -114,7 +114,7 @@ def refresh(settings: dict, root: Path, log: Log = print) -> None:
 def rebuild(settings: dict, root: Path, change: "Change", on: bool, log: Log = print) -> None:
     """Gemeinsames Paket neu schreiben, mit (on) oder ohne die Landmarken dieser Änderung."""
     from . import changes
-    _recover(folder(root))
+    recover(folder(root))
     shutil.rmtree(changes.work_dir(settings, root) / "_landmarken_neu", ignore_errors=True)
     others = [c for c in _active(root) if c["id"] != change["id"]]
     items: dict[str, dict] = {}

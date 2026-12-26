@@ -49,7 +49,7 @@ def open_scenery(st: "AppState", source: str) -> tuple[str, PackInfo, list[str]]
     if find_packs(folder):
         return "X-Plane", pack_items.read(source, st), []
     if not _has_bgl(Path(source)):
-        if any(p.suffix.lower() == ".fsarchive" for p in Path(source).rglob("*")):
+        if any(n.lower().endswith(".fsarchive") for n in _names(Path(source))):
             raise ValueError("Das Paket ist verschlüsselt (Marketplace) und kann nicht gelesen werden.")
         if any(folder.rglob("*.obj")):
             raise ValueError("Darin stehen nur Modelle ohne „Earth nav data“, ihre Standorte sind unbekannt. Einzelne Modelle nimmt der Reiter „Flughafen“ in die Bibliothek auf.")
@@ -65,12 +65,17 @@ def open_scenery(st: "AppState", source: str) -> tuple[str, PackInfo, list[str]]
     return str(s.get("simulator") or "MSFS"), info, notes
 
 
-def _has_bgl(source: Path) -> bool:
+def _names(source: Path) -> list[str]:
+    """Dateinamen in einem Ordner oder ZIP."""
     if source.is_dir():
-        return any(p.suffix.lower() == ".bgl" for p in source.rglob("*"))
+        return [p.name for p in source.rglob("*")]
     import zipfile
     with zipfile.ZipFile(source) as z:
-        return any(n.lower().endswith(".bgl") for n in z.namelist())
+        return z.namelist()
+
+
+def _has_bgl(source: Path) -> bool:
+    return any(n.lower().endswith(".bgl") for n in _names(source))
 
 
 def _stamp(source: Path) -> str:
@@ -128,6 +133,20 @@ def _raw(it: DsfItem, path: str) -> dict:
             "param": it.param, "windings": [[list(p) for p in w] for w in it.windings]}
 
 
+def _unique(entries: list[dict]) -> list[dict]:
+    """Steht dasselbe Modell zweimal an derselben Stelle, zählt es einmal. Mit anderem Kurs ist es eine eigene Landmarke."""
+    seen: dict[str, float] = {}
+    out = []
+    for e in entries:
+        turn = round(float(e["heading"]) % 360, 2)
+        if e["id"] in seen and seen[e["id"]] != turn:
+            e = {**e, "id": "x" + hashlib.sha1(f"{e['id']}|{turn}".encode()).hexdigest()[:12]}
+        if e["id"] not in seen:
+            seen[e["id"]] = turn
+            out.append(e)
+    return out
+
+
 def take(st: "AppState", info: PackInfo, keys: list[str], group: str = "") -> list[dict]:
     """Gewählte Einträge (keys) aufnehmen. group: Name der Gruppe, zu der sie gehören sollen."""
     if info.own:
@@ -162,6 +181,7 @@ def take(st: "AppState", info: PackInfo, keys: list[str], group: str = "") -> li
         raise ValueError("Die Modelldateien fehlen: " + ", ".join(missing[:5]))
     if missing:
         st.log(f"Ohne Modelldatei und deshalb ausgelassen: {', '.join(missing[:10])}")
+    out = _unique(out)
     userlib.register(st.library())
     _remember(out)
     return out
@@ -191,6 +211,7 @@ def _take_sim(st: "AppState", info: PackInfo, want: list[PackItem], group: str) 
                     "heading": float(o.get("heading") or 0), "height": round(max(1.0, o["height_m"]), 1), "source": origin, "from": info.title, "custom": True,
                     "zones": _zones(ring) if o.get("building") else [],
                     "raw": [_raw(DsfItem("obj", n, lon=o["lon"], lat=o["lat"], heading=float(o.get("heading") or 0)), n) for n in names]})
+    out = _unique(out)
     userlib.register(st.library())
     _remember(out)
     return out

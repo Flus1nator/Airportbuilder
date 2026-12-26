@@ -233,7 +233,7 @@ def test_crash_while_importing_a_group(tmp_path, monkeypatch):
         with pytest.raises(PowerCut):
             with Faults(monkeypatch, n, crash=True):
                 bring(st, change)
-        landmark_pack._recover(landmark_pack.folder(st.root))          # so beginnt jedes neue Schreiben des Pakets
+        landmark_pack.recover(landmark_pack.folder(st.root))          # so beginnt jedes neue Schreiben des Pakets
         assert view(st) in (old, new), f"Abbruch bei Schritt {n}"
         if changes.load(change)["groups"]["landmarks"]["state"] != changes.ACTIVE:
             bring(st, change)

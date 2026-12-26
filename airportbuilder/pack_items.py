@@ -50,6 +50,8 @@ class PackInfo:
     groups: dict[str, str] = field(default_factory=dict)        # {Kennung: Name}
     notes: list[str] = field(default_factory=list)
     parsed: dict[str, list[DsfItem]] = field(default_factory=dict, repr=False)      # {DSF: Einträge des Originals}
+    rest: int = 0               # Wälder, Linien, Bodenflächen und Kacheln mit Straßen, die sich nicht einzeln übernehmen lassen
+    files: dict[str, str] = field(default_factory=dict, repr=False)                 # {Dateiname: DSF}
 
 
 # ------------------------------------------------------------------ Dateien des Pakets
@@ -146,6 +148,26 @@ def local_file(pack: Path, path: str) -> Path | None:
 
 # ------------------------------------------------------------------ Was darf angefasst werden?
 
+_kinds: dict[str, tuple] = {}       # {Paket: (Stand der DSF, Ergebnis)}: große Pakete zu lesen dauert
+
+
+def _is_mesh(pack: Path, files: dict[str, Path]) -> bool:
+    stand = tuple((rel, s.st_mtime_ns, s.st_size) for rel, f in files.items() for s in [f.stat()])
+    known = _kinds.get(str(pack))
+    if known and known[0] == stand:
+        return known[1]
+    mesh = False
+    for f in files.values():
+        try:
+            if not parse_overlay(dsf_bytes(f)):
+                mesh = True
+                break
+        except (OSError, DsfError):
+            continue
+    _kinds[str(pack)] = (stand, mesh)
+    return mesh
+
+
 def kind(pack: Path) -> str:
     """"overlay", "airport", "library", "mesh" oder "leer"."""
     d = nav(pack)
@@ -156,13 +178,7 @@ def kind(pack: Path) -> str:
     files = dsf_files(pack)
     if not files:
         return "leer"
-    for rel, f in files.items():
-        try:
-            if not parse_overlay(dsf_bytes(f)):
-                return "mesh"
-        except (OSError, DsfError):
-            continue
-    return "overlay"
+    return "mesh" if _is_mesh(Path(pack), files) else "overlay"
 
 
 def parse_overlay(data: bytes) -> bool:
@@ -175,6 +191,12 @@ def parse_overlay(data: bytes) -> bool:
                     s = _strings(data[sa:se])
                     return dict(zip(s[::2], s[1::2])).get("sim/overlay", "").strip() == "1"
     return False
+
+
+def has_roads(data: bytes) -> bool:
+    """Bringt die (entpackte) DSF ein eigenes Straßennetz mit?"""
+    from .dsfread import _atoms
+    return any(sub == "NETW" and se > sa for name, a, e in _atoms(data, 12, len(data) - 16) if name == "DEFN" for sub, sa, se in _atoms(data, a, e))
 
 
 def locked(pack: Path) -> str:
@@ -226,10 +248,11 @@ def shown_name(it: DsfItem, known: dict[str, dict]) -> tuple[str, str]:
     return (known[ident]["name"] if ident in known else _pretty(it.path)), ident
 
 
-def read(source: str | Path, st: "AppState") -> PackInfo:
+def read(source: str | Path, st: "AppState", prefer: str = "") -> PackInfo:
+    """prefer: Ordnername, der bei mehreren Paketen in der Quelle gewinnt."""
     from . import landmark_pack
     found = folders(source, st)
-    pack = found[0]
+    pack = next((p for p in found if p.name.lower() == prefer.lower()), found[0])
     notes = [f"Darin stecken {len(found)} Pakete. Gezeigt wird „{pack.name}“."] if len(found) > 1 else []
     title = Path(str(source).strip().strip('"')).stem if pack.parent.name == "szenerie" else pack.name
     if links.same(pack, landmark_pack.folder(st.root)):
@@ -257,6 +280,9 @@ def read(source: str | Path, st: "AppState") -> PackInfo:
             info.notes.append(f"{f.name} enthält Gelände und wird nicht gezeigt.")
             continue
         info.parsed[rel] = dsf.items
+        if has_roads(unpacked(data, f.name)):
+            info.rest += 1
+            info.notes.append(f"{f.name} enthält Straßen. Sie werden nicht einzeln gezeigt.")
         for n, it in enumerate(dsf.items):
             if not it.path.lower().endswith((".obj", ".agp", ".fac")):
                 other += 1
@@ -268,6 +294,7 @@ def read(source: str | Path, st: "AppState") -> PackInfo:
                                        member.get(ident, ""), key not in (state.get("off") or {})))
     if stray := unused_dsf(pack):
         info.notes.append(f"{stray} DSF-Dateien liegen an Stellen, die X-Plane nicht lädt, und werden nicht gezeigt.")
+    info.rest += other
     if other:
         info.notes.append(f"{other} Wälder, Linien und Bodenflächen werden nicht einzeln gezeigt. Sie bleiben im Paket.")
     return info
@@ -293,7 +320,9 @@ def _own(st: "AppState", pack: Path, notes: list[str]) -> PackInfo:
 def placement(info: PackInfo, key: str) -> DsfItem:
     """Vollständige Platzierung zu einem Schlüssel eines fremden Pakets."""
     name, _, n = key.rpartition(":")
-    rel = next((r for r in dsf_files(info.folder) if r.rsplit("/", 1)[-1] == name), None)
+    if not info.files:
+        info.files = {r.rsplit("/", 1)[-1]: r for r in dsf_files(info.folder)}
+    rel = info.files.get(name)
     if rel is None or not n.isdigit():
         raise ValueError("Den Eintrag gibt es in diesem Paket nicht (mehr).")
     if rel not in info.parsed:

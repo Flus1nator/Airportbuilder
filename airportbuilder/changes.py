@@ -224,7 +224,8 @@ def set_packs(change: Change, ini_before: list[str], ini_after: list[str], merge
         f = change.folder / "scenery_packs.json"
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps({"before": ini_before, "after": ini_after}, indent=1), encoding="utf-8")   # auch Pfade, die kein UTF-8 sind
-        items.append({"kind": "ini", "name": f.name, "where": str(f), "size": f.stat().st_size, "lines": scenery_ini.touched(ini_before, ini_after)})
+        items.append({"kind": "ini", "name": f.name, "where": str(f), "size": f.stat().st_size, "lines": scenery_ini.touched(ini_before, ini_after),
+                      "saved": f.read_text(encoding="utf-8")})
     if not items:
         raise ValueError("Es gibt nichts zu ändern.")
     change["groups"]["packs"] = {"state": READY, "items": items, "size": sum(i["size"] for i in items), "count": count, "note": ""}
@@ -238,15 +239,23 @@ def set_edits(change: Change, before: dict[str, dict | None], after: dict[str, d
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps({"before": before, "after": after}, indent=1), encoding="utf-8")
     change["groups"]["packs"] = {"state": READY, "size": f.stat().st_size, "count": count, "note": ", ".join(names.get(i, i) for i in list(after)[:6]), "items": [
-        {"kind": "edits", "name": f.name, "where": str(f), "size": f.stat().st_size, "lines": [f"lm:{i}" for i in after]}]}
+        {"kind": "edits", "name": f.name, "where": str(f), "size": f.stat().st_size, "lines": [f"lm:{i}" for i in after], "saved": f.read_text(encoding="utf-8")}]}
     change.event("Bearbeitung des Landmarken-Sets vorbereitet" + (f": {count}" if count else ""))
     change.save()
+
+
+def _before_after(it: dict) -> dict:
+    """Vorher und nachher einer Bearbeitung. Fehlt die Datei im Arbeitsordner, gilt die Abschrift im Protokoll."""
+    f = Path(it["where"])
+    if not f.is_file() and not it.get("saved"):
+        raise ValueError(f"„{f}“ fehlt. Ohne diese Datei lässt sich die Änderung nicht zurücknehmen. Ist das Laufwerk angeschlossen?")
+    return json.loads(f.read_text(encoding="utf-8") if f.is_file() else it["saved"])
 
 
 def _edits(it: dict, settings: dict, root: Path, on: bool, log: Log) -> None:
     """Bearbeitung einsetzen oder zurücknehmen und das gemeinsame Paket neu schreiben. Gelingt das nicht, gilt der Stand davor."""
     from . import landmark_pack, landmarks
-    d = json.loads(Path(it["where"]).read_text(encoding="utf-8"))
+    d = _before_after(it)
     old, new = (d["before"], d["after"]) if on else (d["after"], d["before"])
     state = landmarks.load_state()
     was = dict(state["edits"])
@@ -271,7 +280,7 @@ def _edits(it: dict, settings: dict, root: Path, on: bool, log: Log) -> None:
 
 def _ini(it: dict, root: Path, on: bool) -> None:
     """Eigene Änderungen an der scenery_packs.ini einsetzen oder zurücknehmen. Fremde Zeilen bleiben, wie sie sind."""
-    d = json.loads(Path(it["where"]).read_text(encoding="utf-8"))
+    d = _before_after(it)
     old, new = (d["before"], d["after"]) if on else (d["after"], d["before"])
     now = scenery_ini.read(root)
     lines = scenery_ini.patch(now, old, new)
@@ -281,6 +290,11 @@ def _ini(it: dict, root: Path, on: bool) -> None:
 
 def settle_packs(root: Path, log: Log = print, settings: dict | None = None) -> None:
     """Beim Start: ein Eingriff in fremde Pakete, den ein Absturz unterbrach, geht vollständig zurück."""
+    from . import landmark_pack
+    try:
+        landmark_pack.recover(landmark_pack.folder(root))
+    except OSError as ex:
+        log(f"Das Landmarken-Set ließ sich noch nicht wiederherstellen: {ex}")
     for c in all_changes():
         g = c["groups"].get("packs")
         if not g or g["state"] not in (READY, SAVED) or not c.get("root") or Path(c["root"]) != Path(root):
@@ -293,6 +307,8 @@ def settle_packs(root: Path, log: Log = print, settings: dict | None = None) -> 
                     if not _merge_out(it, log):
                         remove(Path(it["replaced"]), quiet=True)
                         it.pop("replaced")
+                elif it["kind"] in ("ini", "edits") and _later_lines(c, set(it.get("lines") or [])):
+                    pass                        # dieselben Einträge hat inzwischen eine importierte Änderung gesetzt: sie gilt
                 elif it["kind"] == "ini":
                     _ini(it, root, False)
                 elif it["kind"] == "edits" and settings is not None:
@@ -596,6 +612,10 @@ def _later(change: Change, targets: set[str]) -> str | None:
     return None
 
 
+# Ins Set übernommene Pakete: Die Quellen gehen aus, wenn ihre Landmarken dazukommen, und umgekehrt
+_PAIR = (("landmarks", "packs"), ("packs", "landmarks"))
+
+
 def _later_lines(change: Change, lines: set[str]) -> str | None:
     """Titel einer später importierten Änderung an denselben Zeilen der scenery_packs.ini."""
     mine = change.get("imported", {}).get("packs", 0)
@@ -627,6 +647,8 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
         if need and need["state"] != ACTIVE:
             raise ValueError("Die Overlays gehören zu den Orthos dieser Änderung. Ohne Orthos stünden Straßen und Wälder doppelt. "
                              "Bitte beides zusammen importieren.")
+    if any(k in names and o not in names and change["groups"].get(o, {}).get("state") in (READY, SAVED) for k, o in _PAIR):
+        raise ValueError("Die Landmarken und das Ausschalten ihrer Quellen gehören zusammen, sonst steht alles doppelt. Bitte beides zusammen importieren.")
     for key in names:
         g = change["groups"][key]
         for it in g["items"]:
@@ -634,14 +656,18 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
                 continue                                    # nach einem Abbruch schon erledigt
             if it["kind"] == "merge":
                 notes += _merge_in(change, it, log)
-            elif it["kind"] == "ini":
+            elif it["kind"] in ("ini", "edits"):
                 it["begun"] = True
                 change.save()
-                _ini(it, root, True)
-            elif it["kind"] == "edits":
-                it["begun"] = True
-                change.save()
-                _edits(it, settings, root, True, log)
+                try:
+                    if it["kind"] == "ini":
+                        _ini(it, root, True)
+                    else:
+                        _edits(it, settings, root, True, log)
+                except BaseException:                       # beide lassen dann alles, wie es war: später gibt es nichts zurückzunehmen
+                    it.pop("begun")
+                    change.save()
+                    raise
             elif it["kind"] == "shared":                    # die eigene Fassung bleibt, das gemeinsame Paket wird neu geschrieben
                 _check_ours(it, change)
                 home = landmark_pack.home(settings, root, change) / it["name"]
@@ -659,6 +685,9 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
             packs = [Path(i["where"]) for i in g["items"] if i["kind"] == "pack"]
             if packs and scenery_ini.register(root, packs, PLACE[key]):
                 log("In die scenery_packs.ini eingetragen (die vorige Fassung liegt als .bak daneben)")
+            for it in g["items"]:
+                if key == "packs" and it.get("was_off"):    # eine neue Fassung bleibt aus, wenn die alte aus war
+                    scenery_ini.switch(root, Path(it["where"]), False)
         for it in g["items"]:                   # ersetzte Orthos ausschalten, damit nur die neuen gelten
             off = it.setdefault("disabled", [])
             for d in it.get("replaces_ortho", []):
@@ -823,13 +852,13 @@ def _take_out(change: Change, it: dict, g: dict, mode: str, dest: Path | None, s
     """Das Eigene eines Eintrags sichern oder löschen."""
     p = Path(it["where"])
     if it["kind"] in ("ini", "edits"):
-        if (g["state"] == ACTIVE or it.get("begun")) and p.is_file():
+        if g["state"] == ACTIVE or it.get("begun"):
             if it["kind"] == "ini":
                 _ini(it, root, False)
             else:
                 _edits(it, settings, root, False, log)
         if mode == "backup":
-            if p != dest / it["name"]:
+            if p != dest / it["name"] and p.exists():
                 _go(change, it, dest / it["name"], mover)
         elif p.exists():
             remove(p)
@@ -898,6 +927,9 @@ def _put_back(change: Change, it: dict, key: str, root: Path, log: Log, mover: M
             scenery_ini.switch(root, dst, False)
         else:
             scenery_ini.register(root, [dst], PLACE[key])
+    if old and not os.path.lexists(dst):
+        log(f"Die vorige Fassung von „{it['name']}“ liegt nicht mehr in {old} und fehlt jetzt in X-Plane.")
+        return
     for k in ("replaced", "relink", "was_off", "unlisted"):
         it.pop(k, None)
 
@@ -920,11 +952,17 @@ def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, ro
     over = change["groups"].get("overlays")
     if "orthos" in names and change["groups"]["orthos"]["state"] == ACTIVE and over and over["state"] == ACTIVE and "overlays" not in names:
         raise ValueError("Ohne die Orthos stünden Straßen und Wälder doppelt. Bitte die Overlays mit auswählen.")
+    if any(k in names and change["groups"][k]["state"] == ACTIVE and o not in names and change["groups"].get(o, {}).get("state") == ACTIVE for k, o in _PAIR):
+        raise ValueError("Die Landmarken und das Ausschalten ihrer Quellen gehören zusammen. Bitte beides zusammen auswählen.")
+    for i in (i for g in names for i in change["groups"][g]["items"] if i["kind"] == "pack" and i.get("replaced") and not i.get("away")):
+        if i.get("target") and Path(i["where"]) == Path(i["target"]) and not os.path.lexists(i["replaced"]):
+            raise ValueError(f"Die vorige Fassung von „{i['name']}“ liegt in {i['replaced']} und ist nicht erreichbar. Ist das Laufwerk angeschlossen? "
+                             "Ohne sie würde das Paket ganz fehlen, deshalb bleibt alles, wie es ist.")
     targets = {os.path.normcase(i["target"]) for g in names if change["groups"][g]["state"] == ACTIVE
                for i in change["groups"][g]["items"] if i.get("target") and (i.get("replaced") or i["kind"] == "merge" or i.get("replace") or g == "packs")}
     if targets and (title := _later(change, targets)):
         raise ValueError(f"„{title}“ baut darauf auf. Bitte zuerst diese spätere Änderung rückgängig machen.")
-    lines = {x for g in names if change["groups"][g]["state"] == ACTIVE for i in change["groups"][g]["items"] for x in i.get("lines") or []}
+    lines = {x for g in names for i in change["groups"][g]["items"] if change["groups"][g]["state"] == ACTIVE or i.get("begun") for x in i.get("lines") or []}
     if lines and (title := _later_lines(change, lines)):
         raise ValueError(f"„{title}“ hat danach dieselben Einträge geändert. Bitte zuerst diese spätere Änderung rückgängig machen.")
 

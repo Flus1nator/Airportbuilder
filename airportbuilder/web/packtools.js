@@ -28,9 +28,10 @@ $("#si-fix").addEventListener("click", async () => {
 });
 
 // ------------------------------------------------------------------ 2. Pakete ein- und ausschalten
-async function ptLoad() {
+async function ptLoad(quiet) {
   let d;
   try { d = await api("/api/packs", {}); } catch (e) { $("#pt-list-info").textContent = e.message; return; }
+  if (quiet === true && ptListCount()) return;                  // inzwischen etwas angekreuzt: das bleibt
   PT.packs = d.packs; PT.was = new Map(d.packs.map((p) => [p.key, p.on])); PT.moves = []; PT.loaded = true;
   ptDraw();
 }
@@ -63,7 +64,7 @@ function ptDrawList() {
   $("#pt-list-reset").classList.toggle("hidden", !ptListCount());
 }
 $("#pt-filter").addEventListener("input", ptDrawList);
-$("#pt-list-reset").addEventListener("click", ptLoad);
+$("#pt-list-reset").addEventListener("click", () => ptLoad());
 $("#pt-list").addEventListener("change", (e) => {
   PT.packs.find((p) => p.key === e.target.closest("li").dataset.key).on = e.target.checked;
   ptDraw();
@@ -390,7 +391,7 @@ registerArea("tools", {
 let ptWas = false;
 window.addEventListener("ab-nav", () => {
   const on = inArea("tools");
-  if (on && !ptWas) { PT.layer.addTo(map); if (!PT.loaded || !ptListCount()) ptLoad(); }
+  if (on && !ptWas) { PT.layer.addTo(map); if (!PT.loaded || !ptListCount()) ptLoad(true); }
   if (!on && ptWas) { PT.layer.remove(); ptMoving(null); map.closePopup(); }
   ptWas = on;
   $("#pt-view").classList.toggle("hidden", !on || !PT.D);
