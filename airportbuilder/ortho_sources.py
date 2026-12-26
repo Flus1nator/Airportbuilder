@@ -278,8 +278,9 @@ class TileStore:
         try:
             return self._fetch(tile_url(src, z, x, y))
         except RuntimeError as ex:
-            self._down[src.key] = time.monotonic() + PAUSE_S, f"{src.title}: {ex}"
-            raise
+            why = f"{src.title}: {ex}"
+            self._down[src.key] = time.monotonic() + PAUSE_S, why
+            raise RuntimeError(why) from ex
 
     def _ask(self, src: Source) -> None:
         """Ein ausgefallener Dienst wird eine Weile nicht gefragt, sonst wartet jede Bildkachel die Wiederholungen ab."""

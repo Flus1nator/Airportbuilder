@@ -77,7 +77,7 @@ def test_imagery_service_fails_while_building(app, ui):
     app.net.fail("luftbilder", "500")
     ui.click("#or-build")
     ui.job_done()
-    assert "Fehler: Luftbilddienst nicht erreichbar" in ui.text("#or-note")
+    assert "Fehler: Spanien: PNOA (IGN): Luftbilddienst nicht erreichbar" in ui.text("#or-note")
     assert app.packs() == [] and ui.page.locator("#or-import").is_disabled()
     app.net.fail("luftbilder", None)                        # geht wieder: noch einmal prüfen und erzeugen
     ui.click("#or-plan")
