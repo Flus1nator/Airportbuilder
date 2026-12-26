@@ -10,7 +10,7 @@ pytestmark = pytest.mark.skipif(BROWSER != "chromium", reason="Der Grafikspeiche
 EMPTY = (11, 13, 16)                    # Hintergrund einer Ansicht: Hier hat der Browser nichts gezeichnet
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")           # vor den Fixtures, die für den Test HOME verlegen: Dort liegt der Browser
 def browser(browser):
     small = launch(browser.browser_type, "--force-gpu-rasterization", "--force-gpu-mem-available-mb=100")
     yield small
