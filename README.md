@@ -141,10 +141,13 @@ verschieben, drehen, in der Höhe ziehen und an ihren Ecken verformen.
 - **Prompt kopieren** (Vorgabe, ohne Schlüssel): Wunsch eintippen, den fertigen Text ansehen und bei Bedarf ändern, kopieren, bei
   Claude einfügen und die Antwort zurück in den Baukasten kopieren. Das Programm sendet dabei nichts. *Fotos speichern* legt die
   Fotos des Gebäudes in einen Ordner, damit du sie bei Claude anhängen kannst.
-- **Claude Desktop** (Windows und macOS): *Erweiterung speichern* und die Datei `Airportbuilder.mcpb` in Claude Desktop öffnen.
-  Danach schreibst du dort, was sich ändern soll, und der Vorschlag erscheint im Baukasten.
+- **Claude Desktop** (Windows und macOS): *Erweiterung speichern*, dann in Claude Desktop unter *Einstellungen*, *Erweiterungen*,
+  *Erweiterte Einstellungen* auf *Erweiterung installieren* klicken und `Airportbuilder.mcpb` wählen. Ein Doppelklick reicht nicht.
+  Danach schreibst du dort, was sich ändern soll, und der Vorschlag erscheint im Baukasten. Claude bekommt dabei Modell, Standort,
+  Umriss, Fotos und ein Luftbild und kann sich seinen Vorschlag von allen Seiten ansehen. Nach einem Update des Airportbuilders die
+  Erweiterung noch einmal speichern und installieren.
 - **API-Schlüssel:** Chat direkt im Baukasten mit deinem eigenen Schlüssel von Anthropic. Er bleibt auf deinem Rechner, die Nutzung
-  wird bei Anthropic nach Verbrauch abgerechnet. Nachricht, Modell und dessen Fotos gehen dabei an Anthropic.
+  wird bei Anthropic nach Verbrauch abgerechnet. Nachricht, Modell, Standort und auf Wunsch die Fotos gehen dabei an Anthropic.
 
 1. Gebäude auf der Karte auswählen und *Aus Fotos bauen*, oder in der 3D-Vorschau anklicken und *Aus Fotos bauen*.
    Grundriss, Höhe und Standort kommen dann von der Karte. Ohne Karte geht es in der Ansicht *Bibliothek* mit
@@ -177,9 +180,9 @@ die Originalfotos nicht.
 
 1. Bereich *Route*, Schritt 1 *Route planen*: Start und Ziel (ICAO) eingeben und *Planen*, die Route einzeichnen, einen Flugplan öffnen (.fms, .lnmpln, .gpx, .kml, .pln) oder den letzten Plan aus SimBrief laden.
 2. Punkte auf der Karte ziehen oder anklicken und löschen, mit ＋ einfügen, per Rechtsklick einen der drei nächsten Flugplätze als Ziel wählen. *Optimieren* sucht bei IFR den Weg über Luftstraßen und ordnet bei VFR die Punkte.
-3. *In das FMS von X-Plane laden* speichert die Route in `Output/FMS plans`, *Exportieren* schreibt .fms, .lnmpln, .pln, .fpl, .gpx oder .kml. Der Name besteht aus Start, Ziel und laufender Nummer (`LEPALEIB01`).
+3. *In das FMS von X-Plane laden* speichert die Route in `Output/FMS plans`, *Exportieren* schreibt .fms, .lnmpln, .pln, .fpl, .gpx oder .kml. Der Name besteht aus `APB_`, Start, Ziel und Tag (`APB_LEPALEIB20261226`), am selben Tag folgt `_2`.
 4. In Schritt 2 *Qualität und Umfang* die Qualitätsstufe wählen und unten *Prüfen*. *Flugprofil optimiert* (Vorgabe bei IFR) senkt die Detailstufe mit steigender Flughöhe, *Sehr hoch* (ZL19), *Hoch*, *Mittel* und *Niedrig* gelten für die ganze Route. Danach steht bei jeder Stufe die Datenmenge, und in Schritt 3 *Ergebnis ansehen* lassen sich die neuen Luftbilder auf der Karte und in 3D ansehen, samt Landmarken.
-5. *Erzeugen* schreibt die Pakete in den Arbeitsordner, erst *In X-Plane importieren* ändert den Simulator. *Erzeugen + importieren* macht beides nacheinander.
+5. *Erzeugen* schreibt die Pakete in den Arbeitsordner, erst *In X-Plane importieren* ändert den Simulator. *Erzeugen + importieren* macht beides nacheinander. Der Flugplan der Route kommt beim Importieren mit in das FMS von X-Plane.
 6. Jede Kachel bekommt einen eigenen Ordner, benannt wie bei Ortho4XP (`zOrtho4XP_+53+007`). Liegt in Custom Scenery schon einer mit diesem Namen, hebt der Import ihn auf; beim Rückgängigmachen kommt er zurück.
 
 - **Kachel wählen:** Im Reiter *Orthos* lässt sich jede Kachel auf der Karte anklicken, auch ohne vorhandene Orthos. *Prüfen* nennt Bildquelle und Datenmenge.

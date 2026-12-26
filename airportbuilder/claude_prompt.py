@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import changes, claude_api, photomodel
+from . import changes, claude_api, claude_context, photomodel
 from .settings import settings_path
 
 if TYPE_CHECKING:
@@ -40,7 +40,7 @@ def building_json(recipe: dict) -> str:
     return json.dumps(json.loads(compact), ensure_ascii=False, indent=1)
 
 
-def make(recipe: dict, wish: str) -> str:
+def make(recipe: dict, wish: str, about: str = "") -> str:
     wish = str(wish or "").strip()
     if len(wish) > claude_api.MAX_TEXT:
         raise ValueError("Der Wunsch ist zu lang.")
@@ -48,7 +48,7 @@ def make(recipe: dict, wish: str) -> str:
     return "\n\n".join([
         "Du hilfst, ein 3D-Gebäude für X-Plane zu bauen.",
         "Wunsch:\n" + (wish or "(noch kein Wunsch eingetragen)"),
-        AXES, RULES,
+        AXES, RULES, *([about] if about else []),
         "Aktuelles Gebäude:\n" + building_json(recipe),
         "Antworte mit genau einem JSON-Block in dieser Form, mit kurzem deutschen Satz in „summary“:\n"
         '```json\n{"summary": "…", "set": [ … ], "remove": [ … ]}\n```',
@@ -155,7 +155,9 @@ def free_path(folder: Path, name: str) -> Path:
 
 
 def api_claude_prompt(st: "AppState", body: dict) -> dict:
-    return {"prompt": make(body.get("recipe"), body.get("wish"))}
+    recipe = body.get("recipe")
+    building_json(recipe)
+    return {"prompt": make(recipe, body.get("wish"), claude_context.gather(st, recipe, body.get("place"))["text"])}
 
 
 def api_claude_answer(st: "AppState", body: dict) -> dict:

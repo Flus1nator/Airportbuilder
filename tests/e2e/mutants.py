@@ -15,6 +15,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # (Was kaputtgeht, Datei in airportbuilder/, alter Text, neuer Text, Test)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("Route kommt beim Importieren nicht ins FMS", "web/route.js", "route: tiles ? null : withPlan(), ", "",
+     "tests/e2e/test_route_build.py::test_build_and_import_unchecked"),
+    ("Flugplan ohne Namensregel", "route_export.py", 'PREFIX = "APB_"', 'PREFIX = ""',
+     "tests/test_route_api.py::test_plan_lands_where_the_fms_finds_it"),
     ("F1 Status „fehlt“ ohne Beschriftung", "web/landmarks.js", ', fehlt: ["ch-back", "fehlt"] }', " }",
      "tests/e2e/test_region_flow.py::test_every_state_has_a_label"),
     ("F2 Fehler der Seite bleiben stumm", "web/app.js", 'window.addEventListener("error", (e) => showUiError(e.error, e.message));', "",
@@ -59,6 +63,14 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "tests/e2e/test_claude.py::test_each_way_ends_in_the_same_card"),
     ("3D-Ansicht nimmt ohne Grafikkarte die Rechenzeit weg", "web/frames.js", "Math.max(REST, last.cost * 4)", "REST",
      "tests/e2e/test_frames.py::test_slow_pictures_leave_time_for_the_program"),
+    ("Verdeckte Ansichten belegen den Grafikspeicher", "web/style.css", ".viewer:not(.texedit) { visibility: hidden; }", ".viewer:not(.texedit) { }",
+     "tests/e2e/test_big_window.py::test_side_panels_are_drawn_down_to_the_bottom"),
+    ("Claude erfährt den Standort nicht", "web/claude.js", "recipe, place: placeNow(), id: C.bridge", "recipe, id: C.bridge",
+     "tests/e2e/test_claude.py::test_desktop_gets_place_photos_and_views"),
+    ("Neue Fotos erreichen Claude Desktop nicht", "web/claude.js", "[r.bodies, r.photos,", "[r.bodies, [],",
+     "tests/e2e/test_claude.py::test_desktop_gets_place_photos_and_views"),
+    ("Protokollabfragen stauen sich", "web/app.js", "() => polling || pollLog()", "readLog",
+     "tests/e2e/test_restart.py::test_slow_log_requests_do_not_pile_up"),
     ("Vorschaubilder belegen alle Verbindungen", "web/route.js", "{ most: 4,", "{ most: 40,",
      "tests/e2e/test_restart.py::test_slow_preview_pictures_leave_room_for_the_buttons"),
     ("Aufgeklappte Gruppe im Archiv klappt zu", "web/changes.js", 'CH.open[d.open ? "add" : "delete"](d.dataset.key)', "d",

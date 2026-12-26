@@ -4,7 +4,7 @@ import threading
 import numpy as np
 import pytest
 
-from airportbuilder import changes, ortho_api, ortho_build, ortho_sources, server, settings
+from airportbuilder import changes, ortho_api, ortho_build, ortho_sources, route_api, server, settings
 
 from .e2e.fakenet import FakeNet
 from .e2e.world import install_tools, make_root, quiet_catalog
@@ -198,6 +198,61 @@ def test_route_plan_quality_and_preview(st):
     cell = f"{patch['zl']}", f"{patch['x']}", f"{patch['y']}"
     data, kind = ortho_api.get(st, "/api/route/texture", dict(zip(("z", "x", "y"), ([v] for v in cell))))
     assert kind in ("image/jpeg", "image/webp") and len(data) > 100
+
+
+def _build(st, planned, **more):
+    plan = ortho_api.api_plan(st, {"route": planned, "options": {"vfr": True, "max_zl": 14, "corridor_m": 2000}, "renew": ["+39+002"]})
+    ortho_api.api_build(st, {"version": plan["version"], **more})
+    _wait(st)
+    done = ortho_api.api_status(st, {})
+    assert done["error"] == ""
+    return changes.load(done["result"]["change"]), done["result"]["warnings"]
+
+
+def _import(st, c):
+    changes.import_groups(c, list(c["groups"]), st.settings, st.root, st.log)
+
+
+def test_route_brings_its_flight_plan(st):
+    folder = st.root / "Output" / "FMS plans"
+    c, warnings = _build(st, ROUTE, route={**ROUTE, "cruise_ft": 3500})
+    assert c["groups"]["flightplan"]["state"] == "erzeugt" and not warnings and not list(folder.glob("*.fms"))
+    _import(st, c)
+    f, = folder.glob("*.fms")
+    assert f.name.startswith("APB_") and "3500.000000 39.500000 2.530000" in f.read_text()
+    changes.undo_groups(c, list(c["groups"]), "delete", st.settings, st.root, st.log)
+    assert not f.exists()
+
+
+def test_newer_route_can_replace_the_older_entry(st):
+    """Zwei Routen über dieselbe Kachel: Der Archiveintrag lässt sich überschreiben, beide Flugpläne bleiben."""
+    a, _ = _build(st, ROUTE, route=ROUTE)
+    _import(st, a)
+    changes.archive([a["id"]], "new")
+    other = {**ROUTE, "points": [ROUTE["points"][0], {**ROUTE["points"][1], "lat": 39.51}]}
+    b, _ = _build(st, other, route=other)
+    _import(st, b)
+    changes.archive([b["id"]], "replace")
+    merged = changes.load(b["id"])
+    assert len(merged["groups"]["flightplan"]["items"]) == 2
+    changes.undo_groups(merged, list(merged["groups"]), "delete", st.settings, st.root, st.log)
+    assert not list((st.root / "Output" / "FMS plans").glob("*.fms"))
+
+
+def test_orthos_survive_a_plan_that_cannot_be_written(st, monkeypatch):
+    def fail(*a, **k):
+        raise OSError(28, "Platte voll")
+    monkeypatch.setattr(route_api, "_put_plan", fail)
+    c, warnings = _build(st, ROUTE, route=ROUTE)
+    assert c["groups"]["orthos"]["state"] == "erzeugt" and "flightplan" not in c["groups"] and "Flugplan" in warnings[0]
+
+
+def test_tiles_and_a_single_airport_have_no_flight_plan(st):
+    c, _ = _build(st, ROUTE)
+    assert "flightplan" not in c["groups"]
+    around = ortho_api.api_airport(st, {"icao": "LEXX"})
+    c, warnings = _build(st, around, route=around)
+    assert "flightplan" not in c["groups"] and not warnings
 
 
 def test_route_without_points_or_too_long(st):

@@ -744,10 +744,20 @@ function leave() {
   close();
   back?.();
 }
+// Was die Karte über dieses Gebäude weiß; den Rest ergänzt das Programm (claude_context.py)
+function placeOf() {
+  if (!S.project) return {};
+  const r = P.recipe, all = S.project.buildings, mine = P.id && all.filter((b) => (b.obj || "").split("/")[1] === P.id);
+  const b = siteHere() ? all.find((x) => (r.replaces || []).includes(x.id)) : mine?.length === 1 ? mine[0] : null;
+  const out = siteHere() || b ? { airport: S.layout?.name || "" } : {};
+  if (b) out.building = { name: b.name, height_m: b.height_m, height_source: b.height_source };
+  if (b && !r.site) { const [lon, lat] = ringCenter(b.ring); out.placed = { icao: S.project.icao, lon, lat, heading: currentHeading(b) }; }
+  return out;
+}
 function askClaude() {
   if (!window.AB_claude) return say("Die Claude-Hilfe ist nicht verfügbar.");
   const no = P.recipe;
-  window.AB_claude.open({ getRecipe: () => P.recipe, photos: () => P.recipe.photos || [], backLabel: "Zurück zum Baukasten",
+  window.AB_claude.open({ getRecipe: () => P.recipe, place: placeOf, photos: () => P.recipe.photos || [], backLabel: "Zurück zum Baukasten",
     apply: (r) => {                                             // ein Schritt für „Rückgängig“
       if (el("root").classList.contains("hidden") || !r?.bodies?.length || !no) return;
       const keep = Object.fromEntries(["photos", "site", "name", "category", "replaces", "quality"].filter((k) => k in P.recipe).map((k) => [k, P.recipe[k]]));

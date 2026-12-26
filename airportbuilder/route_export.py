@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from collections.abc import Iterable
+from datetime import date, datetime, timezone
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -12,6 +13,7 @@ from .route import Route, Waypoint
 
 TITLES = {"fms": "X-Plane, FMS und GPS", "pln": "MSFS und FSX", "lnmpln": "Little Navmap", "gpx": "GPX", "kml": "Google Earth", "fpl": "Garmin und ForeFlight"}
 FMS_DIR = Path("Output") / "FMS plans"
+PREFIX = "APB_"                                 # daran erkennt man im Simulator die Routen aus dem Airportbuilder
 
 
 def _code(p: Waypoint) -> str:
@@ -30,10 +32,15 @@ def base_name(route: Route, airports: list[dict]) -> str:
     return code(route.points[0]) + code(route.points[-1])
 
 
-def next_name(base: str, folder: Path) -> str:
-    """Fortlaufende Nummer: EDLBEDDG01, EDLBEDDG02 ..."""
-    used = {f.stem.upper() for f in folder.glob("*.fms")} if folder.is_dir() else set()
-    return next(n for i in range(1, 10_000) if (n := f"{base}{i:02d}") not in used)
+def _today() -> date:
+    return date.today()
+
+
+def next_name(base: str, folder: Path, taken: Iterable[str] = ()) -> str:
+    """APB_ + Start und Ziel + Tag: APB_EGLCEGLL20261226, am selben Tag danach APB_EGLCEGLL20261226_2 ..."""
+    used = {n.upper() for n in taken} | ({f.stem.upper() for f in folder.glob("*.fms")} if folder.is_dir() else set())
+    name = f"{PREFIX}{base}{_today():%Y%m%d}"
+    return next(n for i in range(1, 10_000) if (n := name if i == 1 else f"{name}_{i}") not in used)
 
 
 def _names(route: Route) -> list[str]:

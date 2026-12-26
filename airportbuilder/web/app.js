@@ -50,22 +50,30 @@ function showUiError(err, text) {
 }
 window.addEventListener("error", (e) => showUiError(e.error, e.message));
 window.addEventListener("unhandledrejection", (e) => showUiError(e.reason));
-async function pollLog() {
+async function readLog() {
+  const since = S.logNext;
   try {
-    const d = await api(`/api/log?since=${S.logNext}`);
-    if (d.next < S.logNext) S.logNext = 0;
+    const d = await api(`/api/log?since=${since}`);
+    if (S.logNext !== since) return;                 // inzwischen begann etwas Neues, diese Zeilen gehören zum Alten
+    if (d.next < since) { S.logNext = 0; return readLog(); }
     d.lines.forEach(logLine);
     S.logNext = d.next;
   } catch (_) { /* egal */ }
 }
-let pollTimer = null;
+// Nie zwei Abfragen zugleich: Auf langsamen Rechnern stauten sie sich, belegten alle Verbindungen und zeigten Zeilen doppelt
+let polling = null;
+async function pollLog() {
+  while (polling) await polling;
+  polling = readLog().finally(() => { polling = null; });
+  await polling;
+}
 async function withBusy(text, fn) {
   busy(true, text);
   S.logNext = 0;
-  pollTimer = setInterval(pollLog, 700);
+  const timer = setInterval(() => polling || pollLog(), 700);
   try { return await fn(); }
   catch (e) { logLine("FEHLER: " + e.message); alert(e.message); }
-  finally { clearInterval(pollTimer); await pollLog(); busy(false); }
+  finally { clearInterval(timer); await pollLog(); busy(false); }
 }
 function setDirty(v = true) {
   S.dirty = v;

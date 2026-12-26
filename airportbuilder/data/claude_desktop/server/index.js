@@ -1,4 +1,4 @@
-/* Erweiterung für Claude Desktop: zwei Werkzeuge, ohne weitere Pakete. Spricht MCP über stdin/stdout
+/* Erweiterung für Claude Desktop: drei Werkzeuge, ohne weitere Pakete. Spricht MCP über stdin/stdout
    (eine JSON-RPC-Nachricht je Zeile) und mit dem laufenden Airportbuilder nur auf 127.0.0.1. */
 "use strict";
 
@@ -11,10 +11,13 @@ const readline = require("readline");
 const NOT_RUNNING = "Bitte den Airportbuilder starten und ein Gebäude im Baukasten öffnen.";
 const SCHEMA = JSON.parse(fs.readFileSync(path.join(__dirname, "schema.json"), "utf8"));
 const TOOLS = [
-  { name: "gebaeude_lesen", description: "Liest das im Baukasten von Airportbuilder offene Gebäude samt Regeln für Änderungen. Immer zuerst aufrufen.",
+  { name: "gebaeude_lesen", description: "Liest das im Baukasten von Airportbuilder offene Gebäude: Modell, Regeln für Änderungen, Standort, Ausrichtung, Umriss der Karte, Höhe, Fotos und Luftbild. Immer zuerst aufrufen.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "gebaeude_aendern", description: "Schlägt eine Änderung am offenen Gebäude vor. Der Nutzer setzt sie im Baukasten ein oder verwirft sie.",
     inputSchema: SCHEMA },
+  { name: "gebaeude_ansicht", description: "Zeigt das Modell als Bild: vorne, hinten, beide Seiten, oben und schräg. Nach jedem Vorschlag aufrufen und mit Fotos und Luftbild vergleichen.",
+    inputSchema: { type: "object", properties: { stand: { type: "string", enum: ["vorschlag", "baukasten"],
+      description: "vorschlag (Vorgabe): dein letzter Vorschlag. baukasten: was der Nutzer gerade offen hat." } }, additionalProperties: false } },
 ];
 let building = "";          // Kennung aus dem letzten Lesen: ein Vorschlag gilt nur für dieses Gebäude
 
@@ -34,7 +37,7 @@ function request(port, method, route, token, body) {
   return new Promise((done, fail) => {
     const data = body === undefined ? null : Buffer.from(JSON.stringify(body), "utf8");
     const headers = data ? { "Content-Type": "application/json", "Content-Length": data.length, "X-Token": token } : {};
-    const req = http.request({ host: "127.0.0.1", port, path: route, method, headers, timeout: 20000 }, (res) => {
+    const req = http.request({ host: "127.0.0.1", port, path: route, method, headers, timeout: 60000 }, (res) => {
       const parts = [];
       res.on("data", (d) => parts.push(d));
       res.on("end", () => {
@@ -70,16 +73,24 @@ async function ask(route, body) {
   return r.data;
 }
 
+const text = (t) => [{ type: "text", text: t }];
+const pictures = (list) => (list || []).flatMap((p) => [...text(p.caption), { type: "image", data: p.data, mimeType: p.type }]);
+
 async function tool(name, args) {
   if (name === "gebaeude_lesen") {
-    const d = await ask("/api/bridge/model", {});
+    const d = await ask("/api/bridge/model", { images: true });
     building = d.id;
-    return d.text;
+    return [...text(d.text), ...pictures(d.images)];
   }
   if (name === "gebaeude_aendern") {
     if (!building) throw new Error("Bitte zuerst gebaeude_lesen aufrufen.");
     const d = await ask("/api/bridge/propose", { id: building, change: args });
-    return ["Der Vorschlag liegt im Baukasten. Dort setzt der Nutzer ihn ein oder verwirft ihn.", ...d.notes].join(" ");
+    return text(["Der Vorschlag liegt im Baukasten. Dort setzt der Nutzer ihn ein oder verwirft ihn.", ...d.notes,
+      "Prüfe ihn jetzt mit gebaeude_ansicht."].join(" "));
+  }
+  if (name === "gebaeude_ansicht") {
+    if (!building) throw new Error("Bitte zuerst gebaeude_lesen aufrufen.");
+    return pictures((await ask("/api/bridge/view", { id: building, which: args.stand || "vorschlag" })).images);
   }
   throw new Error(`Unbekanntes Werkzeug: ${name}`);
 }
@@ -95,8 +106,8 @@ async function handle(msg) {
   if (method === "ping") return result({});
   if (method === "tools/list") return result({ tools: TOOLS });
   if (method === "tools/call") {
-    try { return result({ content: [{ type: "text", text: await tool(params?.name, params?.arguments || {}) }] }); }
-    catch (e) { return result({ content: [{ type: "text", text: e.message }], isError: true }); }
+    try { return result({ content: await tool(params?.name, params?.arguments || {}) }); }
+    catch (e) { return result({ content: text(e.message), isError: true }); }
   }
   return { jsonrpc: "2.0", id, error: { code: -32601, message: "Unbekannte Methode" } };
 }

@@ -197,16 +197,20 @@ def app(world, net):
 
 # ------------------------------------------------------------------ Browser
 
+def launch(kind, *extra: str):
+    opt: dict = {}
+    if BROWSER == "chromium":
+        opt["args"] = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", *extra]        # 3D ohne Grafikkarte
+        path = os.environ.get("AB_CHROMIUM") or ("/opt/pw-browsers/chromium" if Path("/opt/pw-browsers/chromium").exists() else "")
+        if path:
+            opt["executable_path"] = path
+    return kind.launch(**opt)
+
+
 @pytest.fixture(scope="session")
 def browser():
     with sync_playwright() as p:
-        opt: dict = {}
-        if BROWSER == "chromium":
-            opt["args"] = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]        # 3D ohne Grafikkarte
-            path = os.environ.get("AB_CHROMIUM") or ("/opt/pw-browsers/chromium" if Path("/opt/pw-browsers/chromium").exists() else "")
-            if path:
-                opt["executable_path"] = path
-        b = getattr(p, BROWSER).launch(**opt)
+        b = launch(getattr(p, BROWSER))
         yield b
         b.close()
 

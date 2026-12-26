@@ -26,7 +26,7 @@ FRAMES = """async ([cost, idle]) => {
   let t = 1e7, n = 0;
   performance.now = () => t;
   try {
-    const view = { renderer: { domElement: { width: 9, height: 9 }, render: () => { n++; } } };
+    const view = { renderer: { domElement: Object.assign(document.body.appendChild(document.createElement("i")), { width: 9, height: 9 }), getPixelRatio: () => 1, render: () => { n++; } } };
     for (const end = t + idle; t < end;) { const before = n; showFrame(view); t += n > before ? cost : 16; }
   } finally { performance.now = real; }
   return n;

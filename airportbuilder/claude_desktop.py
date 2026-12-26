@@ -1,7 +1,8 @@
 """Claude Desktop: die Erweiterung (Airportbuilder.mcpb) packen und die Brücke zwischen ihr und dem Baukasten.
 
 Die Oberfläche meldet das offene Gebäude (open), die Erweiterung liest es (model) und schlägt eine Änderung vor
-(propose), die Oberfläche holt den Vorschlag ab (poll). Alle vier Wege verlangen den Schlüssel aus session.json."""
+(propose), sieht sich das Ergebnis an (view), und die Oberfläche holt den Vorschlag ab (poll). Alle Wege verlangen den
+Schlüssel aus session.json."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import __version__, claude_api, claude_prompt, instance, safefile
+from . import __version__, claude_api, claude_context, claude_prompt, claude_views, instance, safefile
 from .settings import settings_path
 
 if TYPE_CHECKING:
@@ -22,8 +23,19 @@ if TYPE_CHECKING:
 DATA = Path(__file__).resolve().parent / "data" / "claude_desktop"
 NOTHING_OPEN = "Bitte den Airportbuilder starten und ein Gebäude im Baukasten öffnen."
 CLOSED = "Dieses Gebäude ist nicht mehr geöffnet. Bitte gebaeude_lesen noch einmal aufrufen."
+OLD_EXTENSION = ("Hinweis für den Nutzer: Die Erweiterung in Claude Desktop ist älter als der Airportbuilder, Fotos, Luftbild und Ansichten "
+                 "fehlen deshalb. Bitte im Baukasten unter „Claude um Hilfe bitten“ die Erweiterung noch einmal speichern und in "
+                 "Claude Desktop neu installieren.")
 MAX_WAITING = 10
+MAX_REPLY = 950_000         # Claude Desktop nimmt höchstens 1 MB je Antwort, Bilder zählen als Base64
 _lock = threading.Lock()
+
+
+def _schema() -> dict:
+    """Wie beim Chat mit Schlüssel, dazu die Wahl, auf dem eigenen Vorschlag aufzubauen."""
+    schema = claude_api.TOOL["input_schema"]
+    more = {"type": "boolean", "description": "true: auf deinem letzten Vorschlag aufbauen, statt auf dem Stand im Baukasten."}
+    return {**schema, "properties": {**schema["properties"], "auf_letztem_vorschlag": more}}
 
 
 def bundle() -> bytes:
@@ -34,7 +46,7 @@ def bundle() -> bytes:
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         z.writestr("server/index.js", (DATA / "server" / "index.js").read_bytes())
-        z.writestr("server/schema.json", json.dumps(claude_api.TOOL["input_schema"], ensure_ascii=False))
+        z.writestr("server/schema.json", json.dumps(_schema(), ensure_ascii=False))
     return out.getvalue()
 
 
@@ -52,10 +64,14 @@ def api_bridge_open(st: "AppState", body: dict) -> dict:
                 st.bridge = None
             return {"id": ""}
         claude_prompt.building_json(recipe)
+        place = body.get("place") if isinstance(body.get("place"), dict) else {}
         if same:
-            now["recipe"] = recipe
+            last = now["last"]
+            if last and recipe["bodies"] not in (now["recipe"]["bodies"], last["bodies"]):
+                now["last"] = None                      # von Hand weitergebaut: der alte Vorschlag passt nicht mehr
+            now.update(recipe=recipe, place=place)
             return {"id": ident}
-        st.bridge = {"id": secrets.token_hex(6), "recipe": recipe, "waiting": []}
+        st.bridge = {"id": secrets.token_hex(6), "recipe": recipe, "place": place, "waiting": [], "last": None}
         # Daran findet die Erweiterung das Programm, wenn in settings.json kein Port steht
         safefile.write_json(settings_path().with_name("claude_desktop.json"), {"port": instance.ports(st.settings)[0]})
         return {"id": st.bridge["id"]}
@@ -66,11 +82,31 @@ def api_bridge_model(st: "AppState", body: dict) -> dict:
         now = _current(st)
         if now is None:
             raise ValueError(NOTHING_OPEN)
-        text = "\n\n".join([
-            "Gebäude, das gerade im Baukasten von Airportbuilder offen ist. Änderungen schlägst du mit "
-            "gebaeude_aendern vor; der Nutzer setzt sie dort ein oder verwirft sie.",
-            claude_prompt.AXES, claude_prompt.RULES, "Aktuelles Gebäude:\n" + claude_prompt.building_json(now["recipe"])])
-        return {"id": now["id"], "text": text}
+        ident, recipe, place = now["id"], now["recipe"], now["place"]
+    new = bool(body.get("images"))                      # ältere Erweiterungen können nur Text
+    building = claude_prompt.building_json(recipe)
+    room = (MAX_REPLY - 40_000 - len(json.dumps(building))) * 3 // 4
+    # wartet auf Karte und Luftbild, deshalb ohne Sperre
+    about = claude_context.gather(st, recipe, place, images=new, budget=max(60_000, min(claude_context.MAX_IMAGE_BYTES, room)))
+    text = "\n\n".join([
+        "Gebäude, das gerade im Baukasten von Airportbuilder offen ist. Änderungen schlägst du mit "
+        "gebaeude_aendern vor; der Nutzer setzt sie dort ein oder verwirft sie."
+        + (" Sieh dir jeden Vorschlag danach mit gebaeude_ansicht an, vergleiche ihn mit Fotos und Luftbild und bessere nach." if new else ""),
+        *([] if new else [OLD_EXTENSION]),
+        claude_prompt.AXES, claude_prompt.RULES, about["text"], "Aktuelles Gebäude:\n" + building])
+    return {"id": ident, "text": text, "images": about["images"]}
+
+
+def api_bridge_view(st: "AppState", body: dict) -> dict:
+    """Bilder des letzten Vorschlags oder des Stands im Baukasten."""
+    with _lock:
+        now = _current(st)
+        if now is None or now["id"] != body.get("id"):
+            raise ValueError(CLOSED)
+        last = now["last"] if body.get("which") != "baukasten" else None
+        recipe = last or now["recipe"]
+    what = "dein letzter Vorschlag" if last else "der Stand im Baukasten"
+    return {"images": [claude_views.image(st, recipe, f"Sechs Ansichten, gezeigt ist {what}. Jede Ansicht hat ihren eigenen Maßstab.")]}
 
 
 def api_bridge_propose(st: "AppState", body: dict) -> dict:
@@ -81,7 +117,14 @@ def api_bridge_propose(st: "AppState", body: dict) -> dict:
         change = body.get("change")
         if not isinstance(change, dict):
             raise ValueError("Der Vorschlag ist leer.")
-        new, notes, summary = claude_prompt.apply(now["recipe"], change)
+        base = now["recipe"]
+        if change.get("auf_letztem_vorschlag"):
+            if now["last"] is None:
+                raise ValueError("Es gibt keinen Vorschlag, auf dem du aufbauen kannst. Bitte gebaeude_lesen noch einmal aufrufen und vom "
+                                 "Stand im Baukasten ausgehen.")
+            base = {**now["recipe"], "bodies": now["last"]["bodies"]}
+        new, notes, summary = claude_prompt.apply(base, change)
+        now["last"] = new
         now["waiting"] = [*now["waiting"], {"id": "d" + secrets.token_hex(4), "summary": summary, "recipe": new,
                                             "notes": notes}][-MAX_WAITING:]
         return {"ok": True, "notes": notes}
@@ -107,5 +150,5 @@ def api_claude_extension(st: "AppState", body: dict) -> dict:
 
 
 ROUTES = {"/api/bridge/open": api_bridge_open, "/api/bridge/model": api_bridge_model,
-          "/api/bridge/propose": api_bridge_propose, "/api/bridge/poll": api_bridge_poll,
+          "/api/bridge/view": api_bridge_view, "/api/bridge/propose": api_bridge_propose, "/api/bridge/poll": api_bridge_poll,
           "/api/claude_extension": api_claude_extension}

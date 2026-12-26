@@ -11,8 +11,9 @@
     "mcp_config": { "command": "node", "args": ["${__dirname}/server/index.js"] }
   },
   "tools": [
-    { "name": "gebaeude_lesen", "description": "Liest das im Baukasten offene Gebäude." },
-    { "name": "gebaeude_aendern", "description": "Schlägt eine Änderung am offenen Gebäude vor." }
+    { "name": "gebaeude_lesen", "description": "Liest das im Baukasten offene Gebäude mit Standort, Umriss, Fotos und Luftbild." },
+    { "name": "gebaeude_aendern", "description": "Schlägt eine Änderung am offenen Gebäude vor." },
+    { "name": "gebaeude_ansicht", "description": "Zeigt das Modell von allen Seiten als Bild." }
   ],
   "compatibility": { "platforms": ["win32", "darwin"], "runtimes": { "node": ">=16.0.0" } }
 }

@@ -182,6 +182,10 @@ details > summary { cursor: pointer; color: var(--muted); margin-top: 6px; }
 
 /* 3D-Vorschau */
 .viewer { position: fixed; inset: 46px 0 30px 0; z-index: 3000; background: #0b0d10; display: flex; flex-direction: column; }
+/* Was ganz verdeckt ist, wird ausgeblendet. Sonst reicht in großen Fenstern der Grafikspeicher nicht und die sichtbare Ansicht bleibt teils schwarz. */
+body:has(.viewer:not(.hidden)) .main,
+body:has(.fotobau:not(.hidden)) .viewer:not(.fotobau, .texedit, .pics-root),
+body:has(.texedit:not(.hidden)) .viewer:not(.texedit) { visibility: hidden; }
 .viewer-bar { display: flex; gap: 12px; align-items: center; padding: 6px 12px; background: var(--panel);
   border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .viewer-bar .grow { flex: 1; }

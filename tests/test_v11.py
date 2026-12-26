@@ -375,17 +375,18 @@ def test_names_are_numbered_and_the_plan_can_be_undone(xp):  # noqa: F811
     r = {"points": [{"lat": 50.86, "lon": 7.14, "name": "EDXX", "airport": True}, {"lat": 50.9, "lon": 7.3, "name": "P"},
                     {"lat": 50.861, "lon": 7.141, "name": "Ende"}]}
     names = [route_api.api_save_fms(st, {"route": r})["name"] for _ in range(2)]
-    assert names == ["EDXXEDXX01", "EDXXEDXX02"]
-    f = xp / "Output" / "FMS plans" / "EDXXEDXX01.fms"
+    first, second = names
+    assert first.startswith("APB_EDXXEDXX20") and second == first + "_2"
+    f = xp / "Output" / "FMS plans" / f"{first}.fms"
     assert f.is_file()
-    c = next(c for c in changes.all_changes() if c["title"].startswith("Flugplan EDXXEDXX01"))
+    c = next(c for c in changes.all_changes() if c["title"].startswith(f"Flugplan {first}") and second not in c["title"])
     data = f.read_bytes()                       # als Bytes, sonst ändert Windows die Zeilenenden
     f.write_bytes(data + b"x")
     with pytest.raises(ValueError, match="seither geändert"):
         changes.undo_groups(c, ["flightplan"], "delete", {}, xp, lambda m: None)
     f.write_bytes(data)
     changes.undo_groups(c, ["flightplan"], "delete", {}, xp, lambda m: None)
-    assert not f.exists() and (f.parent / "EDXXEDXX02.fms").is_file()
+    assert not f.exists() and (f.parent / f"{second}.fms").is_file()
     near = route_api.api_nearest(st, {"lat": 50.9, "lon": 7.2})["airports"]
     assert near[0]["icao"] == "EDXX" and len(near) <= 3
 
