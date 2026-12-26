@@ -545,7 +545,7 @@ path.ot-sel-pack { fill: none; }
 .ot-id { color: #c3c8d2; font: 11px/14px sans-serif; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
 .ot-id.on { color: #fff; font-weight: 700; }
 /* Tools */
-.pt-view { position: absolute; z-index: 900; left: 0; top: 0; bottom: 0; width: min(46%, 620px); box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--bg, #0f1115); border-right: 1px solid var(--line); }
+.pt-view { position: absolute; z-index: 1050; left: 0; top: 0; bottom: 0; width: min(46%, 620px); box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--bg, #0f1115); border-right: 1px solid var(--line); }
 .pt-view.hidden { display: none; }
 .pt-head { display: flex; gap: 10px; align-items: center; }
 .pt-head h2 { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }

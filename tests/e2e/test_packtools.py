@@ -291,3 +291,11 @@ def test_the_group_to_split_can_be_chosen(app, ui, monkeypatch):
     ui.pick("#pt-split-group", "g000000000002")
     assert ui.page.locator("#pt-split-list .pt-one").count() == 1
     ui.answer("Abbrechen")
+
+
+def test_the_map_buttons_do_not_cover_the_open_pack(app, ui):
+    ui.tool_dive(listed(app, three(cs(app))))
+    hit = """(sel) => { const b = document.querySelector(sel).getBoundingClientRect();
+        return !!document.elementFromPoint(b.left + 12, b.top + b.height / 2)?.closest('#pt-view'); }"""
+    for sel in ("#pt-view h2", "#pt-check"):
+        assert ui.page.evaluate(hit, sel), sel
