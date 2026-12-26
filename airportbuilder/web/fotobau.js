@@ -850,10 +850,6 @@ document.addEventListener("keydown", (e) => {
 window.addEventListener("beforeunload", (e) => { if (P.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 window.AB_photo = {
-  async start(building, ctx) {
-    try { await open(await api("/api/photo_start", building ? { project: S.project, building } : {}), null, ctx); if (building) P.dirty = true; }
-    catch (e) { alert(e.message); }
-  },
   async edit(id, ctx) {
     try {
       const d = await api("/api/photo_open", { id });

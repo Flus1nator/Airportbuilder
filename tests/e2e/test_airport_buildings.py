@@ -1,6 +1,8 @@
 """Flughafen: Gebäude zeichnen, ändern, verschieben, kopieren, löschen und nach Gruppen filtern."""
 from airportbuilder.project import load_project
 
+from .conftest import GREY
+
 
 def center(ring):
     return sum(p[1] for p in ring[:-1] or ring) / len(ring[:-1] or ring), sum(p[0] for p in ring[:-1] or ring) / len(ring[:-1] or ring)
@@ -73,6 +75,16 @@ def test_turn_move_outline_and_exclude(ui):
     save(ui)
     b = stored()[ident]
     assert b.excluded and b.heading == 90 and b.ring != ring
+
+
+def test_picture_from_the_library_when_3d_is_not_possible(ui):
+    ui.page.route("**/api/preview*", lambda r: r.fulfill(body=GREY, content_type="image/png"))
+    ui.open_airport("EDXX")
+    ui.buildings_view()
+    ui.page.evaluate("() => { window.AB3D.thumb = () => Promise.resolve(null); }")
+    ui.building("Terminal 1")
+    ui.page.wait_for_function("() => document.querySelector('#be-preview').getAttribute('src')?.startsWith('/api/preview')")
+    ui.page.locator("#be-preview").wait_for()
 
 
 def test_choose_a_model(ui):

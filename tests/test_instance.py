@@ -381,3 +381,15 @@ def test_ended_but_not_collected_process_counts_as_gone():
         assert update.wait_for_exit(p.pid, 10)
     finally:
         p.wait()
+
+
+def test_starts_without_write_access_to_the_settings_folder(monkeypatch):
+    """Dann gilt der Schlüssel nur für diesen Start, und der Doppelklick-Schutz entfällt."""
+    file = instance.session_path().parent
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"")                               # wo der Ordner hingehört, liegt eine Datei: Lesen und Schreiben scheitern
+    assert instance.KEY.fullmatch(instance.token())
+    instance.remember("start", 28407)
+    assert instance.last_port() == 0
+    with instance.starting():
+        pass

@@ -165,7 +165,7 @@ def test_cancel_the_computing(ui, tmp_path, monkeypatch):
     ui.state.auto = None
 
 
-def test_photos_from_the_web(ui):
+def test_photos_from_the_web(ui, monkeypatch):
     shown = []
     # Die Vorschaubilder lädt der Browser selbst von der Bildquelle
     ui.page.route(re.compile(r"^https://(upload\.wikimedia\.org|live\.staticflickr\.com)/"), lambda r: (shown.append(r.request.url), r.fulfill(body=GREY, content_type="image/png")))
@@ -179,6 +179,11 @@ def test_photos_from_the_web(ui):
     pics.locator('[data-x="go"]').click()
     ui.idle()
     assert pics.locator(".pic").count() >= 1 and shown
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url, *a, **k: opened.append(url))
+    pics.locator(".pic a").first.click()                # Urheber und Lizenz führen zur Seite des Bildes
+    ui.idle()
+    assert len(opened) == 1 and opened[0].startswith("https://")
     pics.locator(".pic-img").first.click()
     assert pics.locator(".pic.on").count() == 1
     pics.locator('[data-x="ok"]').click()

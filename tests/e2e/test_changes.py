@@ -207,6 +207,10 @@ def test_archive(ui, app, tmp_path):
     assert titles() == ["Ohne ICAO1 Eintrag"] and not (changes.log_dir() / f"{first}.json").exists()
     assert log(app, second)["archived"] and len(plans(app)) == 1
 
+    flight = f'{ui.card(second, "#ch-archive-list")} [data-group]'
+    ui.check(flight, False)
+    assert ui.page.locator(f'{ui.card(second, "#ch-archive-list")} [data-do="delete"]').is_disabled()
+    ui.check(flight)
     ui.do(second, "delete", "#ch-archive-list")             # auch aus dem Archiv lässt sich zurücknehmen
     ui.click("#ask-buttons .danger")
     ui.job_done()
@@ -241,6 +245,8 @@ def test_old_collection_is_last(ui, app):
     ui.save_to_fms()
     ui.area("changes")
     assert len(ui.cards()) == 2 and ui.cards()[-1] == OLD, ui.cards()
+    ui.check("#ch-a-alt-landmarks", False)
+    assert not ui.page.locator("#ch-a-alt-landmarks").is_checked()
 
 
 def ini(app) -> Path:

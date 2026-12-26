@@ -224,6 +224,12 @@ def test_windows_gates_and_text_on_a_wall(ui):
     ui.drag((x, y), (x + 25, y - 10))
     assert items(ui)[1]["rect"][2] > moved[2]
 
+    other = next(k for k in ui.page.evaluate("() => window.AB_photo.state.scene.faces.filter((f) => f.kind === 'wall').map((f) => f.key)")
+                 if k != ui.page.evaluate("() => window.AB_photo.state.face"))
+    ui.pb_choose("Aussehen", other, part)
+    assert "Diese Fläche zeigt dasselbe Bild" in ui.text(part)
+    ui.pb_choose("Aussehen", "", part)
+
     ui.pb("Aussehen auf alle Wände", part)
     others = [f for k, f in ui.body(0)["faces"].items() if f.get("same")]
     assert len(others) == 3
