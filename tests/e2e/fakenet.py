@@ -12,8 +12,9 @@ import urllib.request
 import numpy as np
 from PIL import Image
 
-from airportbuilder import __version__, landmark_scan, nrw, ortho4xp_import, ortho_sources, osm, photo_search, route_api, tools, update
+from airportbuilder import __version__, landmark_scan, nrw, ortho4xp_import, ortho_encode, ortho_sources, osm, photo_search, route_api, tools, update
 from airportbuilder.landmarks import OSM_API
+from airportbuilder.net import Reply, Session
 
 from ..fixtures import OVERPASS
 
@@ -147,7 +148,20 @@ class FakeNet:
                 raise net._leak(host)
             return real_find(host, port, *a, **k)
 
+        real_get = Session.get
+
+        def get(session, url, headers, timeout=60):         # offene Verbindungen: Fehlercodes sind dort gewöhnliche Antworten
+            if _host(url) in LOCAL:
+                return real_get(session, url, headers, timeout)
+            try:
+                a = net.open(urllib.request.Request(url, headers=headers))
+            except urllib.error.HTTPError as ex:
+                return Reply(ex.code, ex.headers, b"")
+            return Reply(a.status, a.headers, a.read())
+
         monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+        monkeypatch.setattr(Session, "get", get)
+        monkeypatch.setattr(ortho_encode, "workers", lambda: 0)     # Rechenprozesse kosten je Test Sekunden, test_ortho_speed.py prüft sie
         monkeypatch.setattr(photo_search, "_open_image", lambda url, hosts: net.open(url))
         monkeypatch.setattr(socket.socket, "connect", connect)
         monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)

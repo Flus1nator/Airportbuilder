@@ -153,6 +153,11 @@ async function planTiles() {
 // Neue Detailstufe, anderer Bereich oder andere Auswahl: Der alte Plan gilt nicht mehr
 for (const id of ["#ot-zl", "#ot-area"]) $(id).addEventListener("change", () => { if (tilePlan()) clearPlan(); drawScope(); });
 $("#ot-with-lm").addEventListener("change", () => drawScope());
+// Texturen entstehen schon, während die Vorschau zu sehen ist. Aus: Vorgearbeitetes wird gelöscht
+$("#or-ahead")?.addEventListener("change", async (e) => {
+  try { await api("/api/tiles/ahead", { on: e.target.checked }); S.settings.ortho_ahead = e.target.checked; }
+  catch (x) { e.target.checked = !e.target.checked; alert(x.message); }
+});
 const regionMarks = () => (typeof RG === "undefined" ? 0 : RG.marks.size);         // region.js lädt später
 const withLandmarks = () => !regionMarks() && $("#ot-with-lm").checked;            // einzeln angekreuzte gehen vor
 function drawScope() { stepInfo("scope", `${$("#ot-zl").selectedOptions[0].textContent}, ${regionMarks() || withLandmarks() ? "mit Landmarken" : "nur Orthos"}`); }
@@ -164,7 +169,7 @@ function drawOrthoBar() {
   const head = [n && `${n} ${n === 1 ? "Kachel" : "Kacheln"}`, marks && `${marks} ${marks === 1 ? "Landmarke" : "Landmarken"}`].filter(Boolean).join(", ");
   const sub = blocked ? "Kacheln ohne Gelände oder Luftbilder zuerst abwählen." : (RT.jobTiles && RT.msg) || (!n && !p ? (marks ? "Nur Landmarken: direkt „Erzeugen“." : "Eine Kachel auf der Karte anklicken.")
     : !p ? "„Prüfen“ zeigt Bildquelle und Datenmenge." : !t.textures ? "Geprüft: Hier gibt es nichts zu erzeugen." : tight ? "Geprüft: Der Speicherplatz reicht nicht."
-      : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}.`);
+      : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${dataSize(t)}.`);
   $("#or-note").innerHTML = busy ? "" : `<b>${head ? `${head} ausgewählt` : "Noch nichts ausgewählt."}</b><div class="muted">${esc(sub)}</div>`;
   $("#or-actions").classList.toggle("hidden", !!busy);
   $("#or-plan").disabled = !n || blocked || !!busy;
@@ -173,7 +178,7 @@ function drawOrthoBar() {
   $("#ot-with-lm").closest("label").classList.toggle("hidden", !!marks);
   if (typeof RG !== "undefined") rgSync();
   $("#ot-none").classList.toggle("hidden", !!p);
-  stepInfo("make", busy ? "Wird erzeugt …" : RT.jobTiles && RT.built ? "Erzeugt, noch nicht importiert" : p ? `${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}` : "Noch nicht geprüft", !!(RT.jobTiles && RT.built));
+  stepInfo("make", busy ? "Wird erzeugt …" : RT.jobTiles && RT.built ? "Erzeugt, noch nicht importiert" : p ? `${t.textures.toLocaleString("de")} Texturen, rund ${dataSize(t)}` : "Noch nicht geprüft", !!(RT.jobTiles && RT.built));
 }
 $("#or-plan").addEventListener("click", planTiles);
 $("#or-build").addEventListener("click", () => (tilePlan() ? build(false, true) : rgBuildOnly()));
@@ -204,6 +209,7 @@ let otWas = false;
 window.addEventListener("ab-nav", () => {
   const on = otTab();
   OT.hint = "";
+  if ($("#or-ahead")) $("#or-ahead").checked = S.settings?.ortho_ahead !== false;
   if (on && !otWas) { OT.look.clear(); loadTiles(); } else drawTiles();      // Einstellungen können sich geändert haben: neu fragen
   otWas = on;
 });

@@ -11,6 +11,8 @@ window.RT = RT;
 const routePlan = () => (RT.plan && !RT.plan.single_tiles ? RT.plan : null);
 const tilePlan = () => (RT.plan?.single_tiles ? RT.plan : null);
 const gb = (mb) => (mb >= 1000 ? `${(mb / 1000).toLocaleString("de", { maximumFractionDigits: 1 })} GB` : `${Math.round(mb)} MB`);
+// Einzige Stelle für Größentexte: Überall stehen dieselben zwei Zahlen, jede mit ihrer Bedeutung
+const dataSize = (total) => `${gb(total.disk_mb)} auf der Festplatte, ${gb(total.download_mb)} Download`;
 const minutes = (s) => (s < 90 ? "etwa 1 Minute" : s < 5400 ? `etwa ${Math.round(s / 60)} Minuten` : `etwa ${(s / 3600).toLocaleString("de", { maximumFractionDigits: 1 })} Stunden`);
 
 // ------------------------------------------------------------------ Route
@@ -288,7 +290,7 @@ function drawQuality() {
   if (!QUALITY.some(([q]) => q === RT.zl)) RT.zl = RT.rules === "ifr" ? PROFILE : 18;
   const sizes = Object.fromEntries((routePlan()?.qualities || []).map((q) => [q.zl, q]));
   $("#rt-quality").innerHTML = QUALITY.map(([zl, name]) => {
-    const q = sizes[zl], sub = !zl ? "keine Orthos" : q && !q.textures ? "nichts zu erzeugen" : q ? `${gb(q.disk_mb)}, ${q.textures.toLocaleString("de")} Texturen` : "Größe nach der Prüfung";
+    const q = sizes[zl], sub = !zl ? "keine Orthos" : q && !q.textures ? "nichts zu erzeugen" : q ? `${dataSize(q)}, ${q.textures.toLocaleString("de")} Texturen` : "Größe nach der Prüfung";
     return `<button type="button" role="radio" aria-checked="${RT.zl === zl}" class="btn${RT.zl === zl ? " active" : ""}" data-zl="${zl}"><b>${name}</b>${zl === PROFILE ? "<span>ZL18 am Boden bis ZL14 ab FL100</span>" : zl ? `<span>ganze Route ZL${zl}</span>` : `<span>${RT.rules === "ifr" ? "um Start und Ziel" : "entlang der Route"}</span>`}<span class="muted small">${sub}</span></button>`;
   }).join("");
   $("#rt-rules-note").textContent = !RT.zl ? (RT.rules === "ifr" ? "Es werden nur Landmarken um Start und Ziel gesucht." : "Es werden nur Landmarken entlang der Route gesucht.")
@@ -316,7 +318,9 @@ function routeLandmarks(change = "") {
 }
 
 // ------------------------------------------------------------------ Plan
-function clearPlan() {
+function clearPlan(replaced = false) {
+  // Andere Auswahl, Stufe oder Quelle: Für den alten Plan wird nicht länger vorgearbeitet. Einen neuen Plan beginnt der Server selbst.
+  if (RT.plan && !replaced && !RT.running) api("/api/tiles/ahead", { version: RT.plan.version }).catch(() => {});
   RT.plan = null; RT.msg = "";
   $("#rt-none").classList.remove("hidden");
   stepInfo("route-result", "Erst nach der Prüfung", false);
@@ -331,7 +335,7 @@ function clearPlan() {
   if (typeof OT !== "undefined") drawTiles();
 }
 function showPlan(d) {
-  clearPlan();
+  clearPlan(true);
   RT.plan = d;
   if (!d.single_tiles) RT.zl = d.quality;
   $("#rt-tiles-title").textContent = d.single_tiles ? "Ausgewählte Kacheln" : "Kacheln entlang der Route";
@@ -340,7 +344,7 @@ function showPlan(d) {
   $(d.single_tiles ? "#ot-result" : "#body-route-result").append($("#rt-result"));
   $("#rt-result").classList.remove("hidden");
   $("#rt-none").classList.toggle("hidden", !d.single_tiles);
-  if (!d.single_tiles) stepInfo("route-result", `${d.tiles.filter((t) => t.state === "neu").length} von ${d.tiles.length} Kacheln fehlen, ${gb(d.total.disk_mb)}`, true);
+  if (!d.single_tiles) stepInfo("route-result", `${d.tiles.filter((t) => t.state === "neu").length} von ${d.tiles.length} Kacheln fehlen, ${dataSize(d.total)}`, true);
   drawQuality(); renderProfile(); renderTiles(); renderSize(); drawPlan(); drawTiles(); drawBar();
 }
 async function makePlan() {
@@ -365,7 +369,7 @@ function drawBar(text) {
     : only ? "Gefundene Landmarken wählst und erzeugst du danach im Reiter „Landmarken“."
       : !p ? "Noch nicht geprüft. „Prüfen“ zeigt Bildquellen, Datenmenge und eine Vorschau."
         : none ? "Geprüft: Hier gibt es nichts zu erzeugen." : tight ? "Geprüft: Der Speicherplatz reicht nicht."
-          : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)}.`);
+          : `Geprüft: ${t.textures.toLocaleString("de")} Texturen, rund ${dataSize(t)}.`);
 }
 
 const STATE = { neu: ["rt-new", "wird erzeugt"], vorhanden: ["rt-old", "schon vorhanden"], meer: ["rt-old", "nur Meer"],
@@ -405,7 +409,7 @@ $("#rt-tiles").addEventListener("click", (e) => {
 function renderSize() {
   const t = RT.plan.total, tight = t.disk_mb * 1.05 > RT.plan.free_mb;
   $("#rt-size").innerHTML = t.textures
-    ? `${t.textures} Texturen, rund ${gb(t.disk_mb)} auf der Festplatte (frei: ${gb(RT.plan.free_mb)}) und ${gb(t.download_mb)} Download.<br>Arbeitsordner: ${esc(RT.plan.folder)}`
+    ? `${t.textures} Texturen, rund ${dataSize(t)}. Frei: ${gb(RT.plan.free_mb)}.<br>Arbeitsordner: ${esc(RT.plan.folder)}`
       + (tight ? `<div class="rt-warn">Der Platz reicht nicht. Eine niedrigere Qualitätsstufe hilft, oder ein anderer Arbeitsordner in den Einstellungen.</div>` : "")
     : "Entlang der Route gibt es nichts zu erzeugen.";
   $("#rt-3d").disabled = !t.textures;
@@ -538,7 +542,7 @@ async function build(autoImport, tiles = false) {
     await makePlan();
     const t = routePlan()?.total;
     if (!t?.textures || $("#rt-build").disabled) return;
-    if (await ask(autoImport ? "Erzeugen und importieren?" : "Orthos erzeugen?", `<p>${t.textures.toLocaleString("de")} Texturen, rund ${gb(t.disk_mb)} auf der Festplatte und ${gb(t.download_mb)} Download.</p>`,
+    if (await ask(autoImport ? "Erzeugen und importieren?" : "Orthos erzeugen?", `<p>${t.textures.toLocaleString("de")} Texturen, rund ${dataSize(t)}.</p>`,
       [["", "Erst ansehen"], ["go", autoImport ? "Erzeugen + importieren" : "Erzeugen", "accent"]]) !== "go") return;
   }
   try {
