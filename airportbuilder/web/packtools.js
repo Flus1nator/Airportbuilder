@@ -153,7 +153,7 @@ function ptClose() { PT.D = null; PT.sel = null; ptMoving(null); map.closePopup(
 $("#pt-dive-close").addEventListener("click", () => { if (!ptDiveCount() || confirm("Die Bearbeitung ist noch nicht übernommen. Paket trotzdem schließen?")) ptClose(); });
 function ptFit() {
   const its = PT.D.items;
-  if (its.length) map.fitBounds(L.latLngBounds(its.map((x) => [x.lat, x.lon])), { paddingTopLeft: [$("#pt-view").offsetWidth + 40, 40], paddingBottomRight: [40, 40], maxZoom: 15 });
+  if (its.length) map.fitBounds(L.latLngBounds(its.map((x) => [x.lat, x.lon])), { paddingTopLeft: [$("#pt-view").offsetWidth + 40, 40], paddingBottomRight: [40, 40], maxZoom: 15, animate: false });
 }
 function ptDiveCount() {
   if (!PT.D) return 0;
@@ -217,6 +217,11 @@ function ptSelect(key) {
   ptDrawDive();
   $(`#pt-tree li[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" });
   ptPopup(it);
+}
+// Stelle in die Mitte des freien Teils der Karte, links liegt der Deepdive. Ohne Bewegung: Ihr Ende würde einen schnellen Klick auf den nächsten Eintrag überschreiben
+function ptCentre(p) {
+  const zoom = Math.max(map.getZoom(), 14), at = map.project([p.lat, p.lon], zoom).subtract([$("#pt-view").offsetWidth / 2, 0]);
+  map.setView(map.unproject(at, zoom), zoom, { animate: false });
 }
 function ptPopup(it) {
   const p = ptAt(it), d = PT.D, edit = !d.locked && (d.own || d.installed), off = d.off.has(it.key);
@@ -285,7 +290,7 @@ $("#pt-tree").addEventListener("change", (e) => {
 $("#pt-tree").addEventListener("click", (e) => {
   if (!e.target.closest(".lm-go")) return;
   const li = e.target.closest("li"), node = li.dataset.node;
-  if (!node) { const p = ptAt(ptItem(li.dataset.key)); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14)); return ptSelect(li.dataset.key); }
+  if (!node) { const p = ptAt(ptItem(li.dataset.key)); ptCentre(p); return ptSelect(li.dataset.key); }
   PT.sel = node; PT.open[PT.open.has(node) ? "delete" : "add"](node);
   ptDrawDive();
 });

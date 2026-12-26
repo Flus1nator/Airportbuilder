@@ -187,10 +187,10 @@ def test_filter_and_reset_of_the_list(app, ui):
 
 
 def test_sources_from_the_browser_and_from_xplane(app, ui, tmp_path):
-    here = listed(app, one_tower(cs(app), "Nord"))
+    listed(app, one_tower(cs(app), "Nord"))
     path = zipped(tmp_path, one_tower(tmp_path / "quelle", "Ost", lon=7.6))
     ui.tools_step("pt-merge")
-    ui.page.locator(f'#pt-merge-pick option[value="{here}"]').wait_for(state="attached")
+    ui.page.locator('#pt-merge-pick option', has_text="Nord").wait_for(state="attached")
     ui.page.locator("#pt-merge-pick").press("ArrowDown")                            # das einzige andere Paket; die Auswahl springt danach zurück
     with ui.page.expect_file_chooser() as chooser:
         ui.click("#pt-source-zip")
@@ -232,6 +232,16 @@ def test_turned_object_and_view_in_3d(app, ui):
     ui.tool_apply()
     placed = next(x for x in ui.page.evaluate("() => PT.D.items") if x["key"].endswith(":0") and abs(x["heading"] - 180) < .1)
     assert abs(placed["lat"] - 50.2) < 1e-4
+
+
+def test_opened_entry_lies_beside_the_panel(app, ui):
+    ui.tool_dive(listed(app, three(cs(app))))
+    ui.click(f"{ui.tool_leaf(A)} .lm-go")
+    pop = ui.page.locator(".pt-pop")
+    pop.wait_for()
+    free = ui.page.evaluate("() => document.querySelector('#pt-view').getBoundingClientRect().right")
+    assert pop.bounding_box()["x"] >= free                  # sofort, nicht erst nach dem Schwenk der Karte
+    assert ui.page.evaluate("() => map.getZoom()") >= 14
 
 
 def test_update_from_a_zip_of_the_browser(app, ui, tmp_path):
