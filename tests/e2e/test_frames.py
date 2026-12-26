@@ -21,7 +21,7 @@ def test_view_rests_but_keeps_drawing(ui):
 
 
 FRAMES = """async ([cost, idle]) => {
-  const { showFrame } = await import("/static/frames.js?probe=" + cost);
+  const { showFrame } = await import("/static/frames.js");
   const real = performance.now.bind(performance);
   let t = 1e7, n = 0;
   performance.now = () => t;
