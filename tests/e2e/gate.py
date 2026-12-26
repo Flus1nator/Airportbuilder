@@ -13,6 +13,7 @@ from .wishes import WISHES
 EXEMPT: dict[str, str] = {
     "/api/bridge/model": "Fragt nur die Erweiterung in Claude Desktop an, nie die Oberfläche; test_claude_ways.py und test_claude.py prüfen es",
     "/api/bridge/propose": "Fragt nur die Erweiterung in Claude Desktop an, nie die Oberfläche; test_claude_ways.py und test_claude.py prüfen es",
+    "/api/bridge/view": "Fragt nur die Erweiterung in Claude Desktop an, nie die Oberfläche; test_claude_context.py und test_claude.py prüfen es",
 }
 # Tests, die nur auf einem System laufen -> Begründung
 PLATFORM_ONLY: dict[str, str] = {}
