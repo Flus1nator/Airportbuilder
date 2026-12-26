@@ -4,7 +4,7 @@
 
 **Goal:** Claude in jedem Reiter, Landmarken als Gruppen, ein Reiter „Tools“ für vorhandene Pakete, deutlich schnellere Orthos und eine Oberfläche, die Zwischenstände speichert und den Stand der Arbeit anzeigt.
 
-**Architecture:** Zuerst kommen die Teile ohne neue Oberfläche: Ortho-Tempo, Sichtweite, 10.000 Baukörper, Lesen und Schreiben fremder Pakete. Nach Freigabe des Mockups folgt der neue Rahmen (Zwischenstand, Statusbanner, geparkte Ansichten), danach die Reiter. Claude kommt zuletzt, weil seine Aufträge die Gruppen, den Paketleser und den Rahmen benutzen. Alles, was in X-Plane landet, läuft weiter über `changes.py` und lässt sich zurücknehmen.
+**Architecture:** Zuerst kommen die Teile ohne neue Oberfläche: Ortho-Tempo, Sichtweite, Abschnitte für große Projekte, Lesen und Schreiben fremder Pakete. Nach Freigabe des Mockups folgt der neue Rahmen (Zwischenstand, Statusbanner, geparkte Ansichten), danach die Reiter. Claude kommt zuletzt, weil seine Aufträge die Gruppen, den Paketleser und den Rahmen benutzen. Alles, was in X-Plane landet, läuft weiter über `changes.py` und lässt sich zurücknehmen.
 
 **Tech Stack:** Python 3.12, `http.server`, Leaflet, three.js, Pillow, OpenCV, pytest, Playwright (nur Test), GitHub Actions. Keine neue Abhängigkeit.
 
@@ -19,7 +19,7 @@
 | W3 | Landmarken: Auftrag wie „alle Schleusen am Wesel-Datteln-Kanal“ | 18 |
 | W4 | Vorschläge von Claude automatisch einsetzen (aus der Roadmap) | 16 |
 | W5 | 3D-Vorschau: 4 × 4 km ohne abgeschnittene Modelle | 3 |
-| W6 | Baukasten: bis 10.000 Baukörper | 4 |
+| W6 | Baukasten: große Projekte bis 10.000 Baukörper, als Projekt aus Abschnitten (Robins Rückmeldung vom 26.12., 13:29 UTC) | 4 |
 | W7 | Landmarken: Szenerien importieren und bearbeiten, auch aus MSFS und FSX | 7, 13 |
 | W8 | Reiter „Tools“: Landmarken-ZIP in das vorhandene Set übernehmen | 14 |
 | W9 | Tools: `scenery_packs.ini` bearbeiten, Pakete ein- und ausschalten | 14 |
@@ -60,7 +60,7 @@ Nicht dabei sind die unverbindlichen Punkte der Roadmap (Brücken an Meldepunkte
 | W30, Rechnen | Die Texturen laufen in Threads, die sich gegenseitig ausbremsen. 12 Texturen mit 4 Arbeitern: 3,5 s in Threads, 1,4 s in Prozessen |
 | W30, Platte | Jede Einzelkachel wird als eigene Datei abgelegt, bei 690 Texturen rund 177.000 Dateien. WMS-Bilder werden dabei zusätzlich zerlegt und neu als JPEG gespeichert |
 | W5 | Der Baukasten endet bei 3.000 m (`camera.far`), die Landmarken-Vorschau verschwindet ab 4.000 m ganz im Nebel. Die Diagonale von 4 × 4 km ist 5.657 m |
-| W6 | Grenze heute 60 (`photomodel.MAX_BODIES`). 10.000 Quader ergeben 70.000 Flächen, 400.000 Dreiecke, 3,8 s Rechenzeit, 38 MB Antwort und 70.000 einzelne Zeichenaufträge. Nur die Zahl zu erhöhen macht den Baukasten unbenutzbar |
+| W6 | Grenze heute 60 (`photomodel.MAX_BODIES`). 10.000 Quader ergeben 70.000 Flächen, 400.000 Dreiecke, 3,8 s Rechenzeit, 38 MB Antwort und 70.000 einzelne Zeichenaufträge. Nur die Zahl zu erhöhen macht den Baukasten unbenutzbar. **Lösung:** Ein Projekt besteht aus Abschnitten mit je höchstens 500 Baukörpern (gemessen: 0,27 s Rechenzeit, hochgerechnet 1,9 MB Antwort). Bearbeitet wird immer ein Abschnitt, die übrigen stehen als fertige Netze daneben. Gleiche Teile in Reihe zählen als ein Baukörper. In X-Plane wird jeder Abschnitt ein eigenes Objekt mit eigener Textur. `Building.parts` und `dsf.py` können das schon, `landmarks.build_landmarks` setzt bisher nur das Hauptobjekt |
 | W8, W10 | `landmark_pack.rebuild` schreibt das Set aus den Änderungen neu. Fremde Landmarken müssen deshalb als Bibliothekseintrag in eine Änderung, sonst verschwinden sie beim nächsten Import |
 | W11 | Das eigene Set entsteht bei jedem Import neu. Änderungen direkt an seiner DSF wären danach weg, sie gehören deshalb an den Eintrag der Landmarke |
 | W11 | `custompack` stellt beim Austausch von Flughafengebäuden alle DSF zurück, die es selbst gesichert hat. Der Deepdive braucht eine eigene Sicherung |
@@ -121,7 +121,9 @@ Nicht dabei sind die unverbindlichen Punkte der Roadmap (Brücken an Meldepunkte
 | `ortho_ahead.py` (neu) | Vorarbeiten während der Vorschau |
 | `ortho_rate.py` (neu) | Bildquellen messen und einstufen |
 | `web/view3d.js` (neu) | Gemeinsame Sichtweite aller 3D-Ansichten |
+| `kit_sections.py` (neu) | Große Projekte in Abschnitte teilen, einzelne herausnehmen und zurücklegen |
 | `web/merge3d.js` (neu) | Viele Flächen zu wenigen Zeichenaufträgen bündeln |
+| `web/sections.js` (neu) | Liste der Abschnitte im Baukasten |
 | `pack_items.py` (neu) | Landmarken in einem Paket oder ZIP auflisten |
 | `pack_edit.py` (neu) | Paket zusammenführen, einzelne Landmarken schalten und verschieben |
 | `landmark_import.py` (neu) | Fremde Landmarken als eigene Einträge aufnehmen |
@@ -162,7 +164,7 @@ Regeln: Auftrag mit Dateien, Ziel, „fertig wenn“ und Antwortform. Reicht ein
 | `web/app.js` | Nur Aufgabe 8 |
 | `web/orthotiles.js`, `ortho_api.py` | Aufgaben 1, 2, danach 9 |
 | `web/landmarks.js`, `landmarks_api.py` | nacheinander 5, 11, 12, 13, 18 |
-| `web/fotobau.js` | 3, 4, danach 8 |
+| `web/fotobau.js` | 3, danach 4 (Schritt 3 und 4 nach Freigabe 1), danach 8 |
 | `changes.py`, `landmark_pack.py`, `scenery_ini.py` | Nur Leitung. Aufgabe 14 meldet Bedarf |
 | `server.py` | Jede Aufgabe bringt eigene `ROUTES` mit, die Leitung trägt sie ein |
 | `tests/e2e/conftest.py`, `gate.py`, `mutants.py`, `wishes.py` | Nur Leitung und Aufgabe 19. Andere schlagen Einträge vor |
@@ -175,13 +177,13 @@ Grundlage: 0.14.0 brauchte vom Start des Teams bis zur Veröffentlichung 12,5 St
 |---|---|---|---|---|
 | A Unterbau | 0 bis 7 | Tempo: 1, 2. 3D: 3, 4. Leitung: 6. Danach Format: 7, Oberfläche: 5. Mockup vorweg | 5 bis 7 h | Tests grün unter Windows und Linux, Tempoziel erreicht |
 | **Freigabe 1** | Mockup | | wartet auf Robin | OK liegt vor. A läuft währenddessen weiter |
-| B Rahmen und Reiter | 8, danach 9 bis 15 | Gestaltung: 8, 11. Oberfläche: 9, 10, 14. Leitung: 12, 15. Format: 13 | 7 bis 9 h | jeder Wunsch W5 bis W33 außer W21 hat einen grünen Test |
+| B Rahmen und Reiter | 4 (Oberfläche) und 8, danach 9 bis 15 | Gestaltung: 8, 11. Oberfläche: 9, 10, 14. Leitung: 12, 15. Format: 13 | 8 bis 10 h | jeder Wunsch W5 bis W33 außer W21 hat einen grünen Test |
 | C Claude | 16, danach 17 und 18 | Leitung: 16. Claude-Spezialist: 17, 18 | 4 bis 5 h | Aufträge laufen auf allen drei Wegen im Test |
 | D Prüfung | 19 | Testentwurf, Testläufer, Gegenprüfer | 3 bis 4 h | Sperre ohne Fund, jeder absichtliche Fehler entdeckt |
 | **Freigabe 2** | Screenshots und Probepaket | | wartet auf Robin | OK liegt vor |
 | E Veröffentlichung | 20 | Leitung | 1 h | Release mit beiden Paketen |
 
-Zusammen rund 20 bis 26 Stunden Arbeit. Nach jeder Etappe gibt es einen Push und einen vollen Lauf auf GitHub (etwa 30 Minuten), dazwischen nur die betroffenen Tests.
+Zusammen rund 21 bis 27 Stunden Arbeit. Nach jeder Etappe gibt es einen Push und einen vollen Lauf auf GitHub (etwa 30 Minuten), dazwischen nur die betroffenen Tests.
 
 **Wenn es zu lang wird**, verschiebe ich nach Rückfrage in dieser Reihenfolge: FSX (7), Einstufung der Quellen nach Farbe (W31), Orthos und Route mit Claude (Teil von 18). An Sicherung, Rücknahme und Tests wird nicht gekürzt.
 
@@ -196,7 +198,7 @@ Zusammen rund 20 bis 26 Stunden Arbeit. Nach jeder Etappe gibt es einen Push und
 | Echte Dienste | `tests/live/check_services.py`: neue Fotoquellen | wöchentlich, hält nichts auf |
 | Robin | `docs/Testliste-X-Plane.md` | nach der Veröffentlichung |
 
-Regeln wie in 0.14.0: vorher rot, erwartete Werte ausgeschrieben, Warten auf Ereignisse statt auf Zeiten, kein automatisches Wiederholen. Mindestabdeckung für `pack_items`, `pack_edit`, `landmark_groups`, `workstate` und `claude_tasks` je 90 %, für `ortho_fetch`, `ortho_encode` und `fsx` je 75 % (`gate.TARGETS`).
+Regeln wie in 0.14.0: vorher rot, erwartete Werte ausgeschrieben, Warten auf Ereignisse statt auf Zeiten, kein automatisches Wiederholen. Mindestabdeckung für `kit_sections`, `pack_items`, `pack_edit`, `landmark_groups`, `workstate` und `claude_tasks` je 90 %, für `ortho_fetch`, `ortho_encode` und `fsx` je 75 % (`gate.TARGETS`).
 
 **Nicht prüfbar ohne Robin:** Aussehen in X-Plane, eine echte FSX-Szenerie, Claude Desktop und API mit echtem Konto, Tempo mit Bing und dem eigenen Anschluss.
 
@@ -208,7 +210,7 @@ Regeln wie in 0.14.0: vorher rot, erwartete Werte ausgeschrieben, Warten auf Ere
 
 **Files:** Create: `/mnt/project-files/airportbuilder/Vorschau-0.15.0/mockup.html` und Bilder daraus (nicht im Repo).
 
-- [ ] **Step 1:** Bilder zeichnen, im Aussehen von 0.14.1: (1) Rahmen mit Banner, Überschrift, „Speichern“, „Bearbeitung beenden“, „Schließen“ am Flughafen, (2) Baukasten offen mit sichtbaren Reitern, (3) Orthos Schritt 2 mit Quellenliste, Farben und Stern, (4) Landmarken mit eingeklapptem Filter, Schritt 2 und 3, (5) Schritt 5 „einzeln“ und „als Gruppe“ samt Hinweis über 4 km, (6) Tools mit den vier Karten, (7) Deepdive, (8) Auftragsfenster „Mit Claude“, (9) Karte mit „Start“ und „Ziel“.
+- [ ] **Step 1:** Bilder zeichnen, im Aussehen von 0.14.1: (1) Rahmen mit Banner, Überschrift, „Speichern“, „Bearbeitung beenden“, „Schließen“ am Flughafen, (2) Baukasten offen mit sichtbaren Reitern, (3) Orthos Schritt 2 mit Quellenliste, Farben und Stern, (4) Landmarken mit eingeklapptem Filter, Schritt 2 und 3, (5) Schritt 5 „einzeln“ und „als Gruppe“ samt Hinweis über 4 km, (6) Tools mit den vier Karten, (7) Deepdive, (8) Auftragsfenster „Mit Claude“, (9) Karte mit „Start“ und „Ziel“, (10) Baukasten mit Abschnittsliste, ein Abschnitt offen, die übrigen blass, dazu „Reihe“.
 - [ ] **Step 2:** Drei Entscheidungen im Mockup sichtbar machen: vierter Bannertext „erzeugt, noch nicht importiert“ (orange), Reiterwechsel lässt den Flughafen offen (bisher schließt er ihn), „Bearbeitung beenden“ behält den letzten gespeicherten Stand zum Wiederöffnen.
 - [ ] **Step 3:** Robin zeigen, Antwort abwarten. Aufgaben 1 bis 7 laufen weiter.
 
@@ -304,35 +306,46 @@ def test_dead_process_is_reported(st): ...           # Prozess abgeschossen: ver
 - [ ] **Step 2:** Rot, umsetzen, grün. Schattenbereich folgt der Ansicht und ist auf 600 m begrenzt.
 - [ ] **Step 3:** `test_big_window.py` läuft weiter grün. Commit „3D: 4 × 4 km sichtbar“
 
-### Task 4: 10.000 Baukörper (W6)
+### Task 4: Große Projekte in Abschnitten (W6)
 
-**Files:** Create: `web/merge3d.js`, `tests/test_many_bodies.py`, `tests/e2e/test_many_bodies.py`. Modify: `photomodel.py`, `phototex.py`, `photo_api.py`, `web/fotobau.js`, `web/kit3d.js`
+**Files:** Create: `kit_sections.py`, `web/merge3d.js`, `web/sections.js`, `tests/test_kit_sections.py`, `tests/e2e/test_kit_sections.py`. Modify: `photomodel.py`, `phototex.py`, `photo_api.py`, `landmarks.py`, `landmark_sites.py`, `claude_api.py`, `claude_prompt.py`, `web/fotobau.js`, `web/kit3d.js`
 
 **Interfaces:**
-- Produces: `photomodel.MAX_BODIES = 10_000`
-- Produces: `/api/photo_scene {recipe, only: [id]}` rechnet nur geänderte Baukörper neu
+- Produces: `photomodel.MAX_SECTION = 500` (Baukörper je Abschnitt), `MAX_SECTIONS = 40`, `MAX_BODIES = 10_000` (ganzes Projekt), `AUTO_BODIES = 60` für die automatischen Vorschläge in `landmark_sites.py` (unverändertes Verhalten)
+- Produces: Vorlage zusätzlich `sections: [{id, name}]`, Baukörper zusätzlich `sec: str`. Ohne `sections` ist das ganze Modell ein Abschnitt, alte Vorlagen bleiben unverändert lesbar
+- Produces: Baukörper zusätzlich `repeat: {nx: int, ny: int, dx: float, dy: float}` (Reihe oder Raster, zusammen höchstens 200 Kopien), zählt als ein Baukörper. „Reihe auflösen“ macht einzelne Baukörper daraus
+- Produces: `kit_sections.split(recipe: dict, limit: int = MAX_SECTION) -> dict`: teilt nach Lage auf, berührende Baukörper bleiben zusammen, solange sie in einen Abschnitt passen
+- Produces: `kit_sections.pick(recipe: dict, sec: str) -> dict` und `put(recipe: dict, sec: str, part: dict) -> dict`: einen Abschnitt herausnehmen und zurücklegen (benutzen Aufgabe 12 und 16)
+- Produces: `/api/photo_scene {recipe, sec, only: [id]}` rechnet nur diesen Abschnitt, bei `only` nur diese Baukörper
+- Produces: `api_photo_save` schreibt je Abschnitt ein OBJ mit eigenem Texturbogen: erster Abschnitt `obj`, übrige `parts`, alle mit demselben Bezugspunkt. Unveränderte Abschnitte werden nicht neu gerechnet
 - Produces: `mergeFaces(faces) -> {meshes, keyAt(mesh, triangle)}`: ein Netz je Textur, Farben als Eckpunktfarbe
 
-- [ ] **Step 1: Tests schreiben**
+- [ ] **Step 1: Tests schreiben (Rechenteil)**
 
 ```python
-def test_ten_thousand_are_allowed_one_more_is_not():
-    check(boxes(10_000))
-    with pytest.raises(ValueError, match="Höchstens 10.000 Baukörper"): check(boxes(10_001))
-
-def test_only_the_changed_body_is_sent(): ...        # Antwort enthält genau die Flächen von „k7“
-def test_atlas_of_many_equal_bodies_is_small(): ...  # 10.000 Quader in 6 Farben: Bogen höchstens 256 × 256
+def test_limits(): ...                               # 500 je Abschnitt und 10.000 im Projekt erlaubt; 501 und 10.001 mit verständlicher Meldung abgelehnt
+def test_old_recipe_is_one_section_and_unchanged(): ...  # OBJ und Textur bytegleich zu 0.14.1
+def test_split_keeps_touching_bodies_together(): ...
+def test_split_of_one_huge_connected_hall_still_respects_the_limit(): ...
+def test_pick_and_put_leave_other_sections_alone(): ...
+def test_row_of_100_masts_counts_as_one_body(): ...  # 100 Masten im Netz, ein Eintrag in der Liste
+def test_save_writes_one_object_per_section(st): ... # 3 Abschnitte: obj und 2 parts, jede TEXTURE-Zeile zeigt auf eine vorhandene Datei
+def test_changing_one_section_keeps_the_other_files(st): ...
+def test_landmark_and_airport_place_every_section(st): ...   # DSF enthält alle 3 Objekte an derselben Stelle
 ```
 
+- [ ] **Step 2:** Rot bestätigen, Rechenteil umsetzen, grün. `landmarks.build_landmarks` setzt zusätzlich alle `parts`. Commit „Baukasten: Projekte aus Abschnitten“
+- [ ] **Step 3 (nach Freigabe 1): Tests der Oberfläche**
+
 ```python
-def test_large_model_stays_usable(ui):               # e2e, 10.000 Quader
+def test_project_with_20_sections_stays_usable(ui):  # e2e, 10.000 Quader in 20 Abschnitten
     assert ui.kit_calls() <= 300                     # renderer.info.render.calls
-    assert ui.body_rows() <= 200                     # Liste lädt beim Rollen nach
-    ui.pick_body("k9999"); ui.set_height(12); ui.undo(); assert ui.height("k9999") == 5
+    ui.open_section("s20"); ui.pick_body("k9999"); ui.set_height(12); ui.undo(); assert ui.height("k9999") == 5
+def test_click_on_another_section_opens_it(ui): ...  # Änderungen im vorigen Abschnitt bleiben
+def test_import_above_500_offers_to_split(ui): ...
 ```
 
-- [ ] **Step 2:** Rot bestätigen, dann umsetzen. `atlas` sucht gleiche Flächen über ein Wörterbuch statt über alle Gruppen. „Rückgängig“ merkt sich nur geänderte Baukörper. Die Liste bekommt ein Suchfeld. Ab 100.000 Dreiecken erscheint ein Hinweis auf die Bildrate in X-Plane. `landmarks.MAX_TRIANGLES` hebt Aufgabe 6 an.
-- [ ] **Step 3:** Grün, dazu `test_builder.py`. Commit „Baukasten: bis 10.000 Baukörper“
+- [ ] **Step 4:** Rot, umsetzen, grün. Links steht über der Körperliste die Liste der Abschnitte: öffnen, umbenennen, ausblenden, neu, teilen, zusammenlegen. Abgeschlossene Abschnitte laden nacheinander als gebündelte Netze und sind blasser gezeichnet. „Rückgängig“ gilt für das ganze Projekt und öffnet den betroffenen Abschnitt. Körper lassen sich in einen anderen Abschnitt verschieben. Ab 100.000 Dreiecken je Abschnitt erscheint ein Hinweis auf die Bildrate in X-Plane. Commit „Baukasten: Abschnitte in der Oberfläche“
 
 ### Task 5: Mehr Gruppen, Gelände als eine Landmarke (W18 Server, W24)
 
@@ -520,7 +533,7 @@ def test_crash_while_importing_a_group(st): ...            # Paket danach vollst
 ```
 
 Oberfläche: „einzeln“ ergibt je Landmarke eine Zeile, „als Gruppe“ eine Zeile und einen Marker. Beide landen in `b_Airportbuilder_Landmarken`. Über 4 km erscheint vor der 3D-Vorschau `Die Gruppe ist 41 km lang. Für die Vorschau wird sie in einzelne Landmarken aufgeteilt.` mit „Aufteilen“ und „Abbrechen“. Ein ZIP aus einer anderen Claude-Sitzung kommt in die Gruppe und steht danach im Set.
-- [ ] **Step 2:** Rot, umsetzen, grün. Eine Gruppe bis 4 km öffnet im Baukasten als ein Modell, beim Speichern gehen die Baukörper an ihre Landmarken zurück.
+- [ ] **Step 2:** Rot, umsetzen, grün. Eine Gruppe bis 4 km öffnet im Baukasten als ein Projekt, jede Landmarke ist mindestens ein Abschnitt (Aufgabe 4). Beim Speichern gehen die Baukörper an ihre Landmarken zurück.
 - [ ] **Step 3:** Gegenprüfer liest. Commit „Landmarken: Gruppen“
 
 ### Task 13: Szenerien in „Landmarken“ importieren (W7)
@@ -578,7 +591,7 @@ def register(kind: Kind) -> None
 - Produces: Einstellung `claude_auto` (Voreinstellung aus): Geprüfte Vorschläge werden sofort eingesetzt, je Vorschlag ein Schritt „Rückgängig“
 
 - [ ] **Step 1: Tests:** Derselbe Auftrag ergibt auf allen drei Wegen dieselben Objekte. Die Begrüßung kommt zeichengenau zuerst. Der Prompt ist sichtbar, bevor er kopiert wird. Eine Antwort in zwei Teilen wird zusammengesetzt, eine abgeschnittene behält die vollständigen Objekte und nennt den Rest. Werkzeugantwort höchstens 950.000 Bytes. Ein ungültiges Objekt fällt mit Grund weg, die übrigen bleiben. „Abbrechen“ beendet auch die Anfrage. Automatisch einsetzen: an, aus, Rückgängig, nie bei Objekten mit Hinweis. Reiterwechsel während des Auftrags verliert nichts. Alte Erweiterung: Hinweis zum Neuinstallieren.
-- [ ] **Step 2:** Skill `claude-api` lesen, dann umsetzen. Beim API-Weg zeigt das Fenster verbrauchte Token, nach 40 Runden fragt es nach. Texte aus Karte und Szenerien stehen im Auftrag ausdrücklich als Daten. Über 400 Baukörper bekommt Claude eine Übersicht und liest Bereiche nach.
+- [ ] **Step 2:** Skill `claude-api` lesen, dann umsetzen. Beim API-Weg zeigt das Fenster verbrauchte Token, nach 40 Runden fragt es nach. Texte aus Karte und Szenerien stehen im Auftrag ausdrücklich als Daten. Claude bekommt immer den offenen Abschnitt vollständig und die übrigen als Übersicht. Bei großen Aufträgen arbeitet Claude Abschnitt für Abschnitt.
 - [ ] **Step 3:** `EXEMPT` für die drei `bridge`-Aufrufe ergänzen. Commit „Claude: Aufträge für jeden Reiter“
 
 ### Task 17: Ganzer Flughafen (W2)
