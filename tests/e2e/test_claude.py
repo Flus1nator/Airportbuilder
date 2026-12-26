@@ -207,6 +207,7 @@ def test_extension_is_saved_to_the_chosen_folder(ui, picked_folder):
     ui.set_claude_way("desktop")
     ui.open_builder()
     ui.open_claude()
+    assert "Erweiterte Einstellungen" in ui.text(".cl-steps"), "ein Doppelklick auf die Datei reicht unter Windows nicht"
     ui.click("#cl-ext")
     ui.idle()
     assert [f.name for f in picked_folder.iterdir()] == ["Airportbuilder.mcpb"] and ui.downloads == []

@@ -12,7 +12,7 @@ Zehn Punkte, die kein automatischer Test prüfen kann, weil sie X-Plane, Windows
 | 6 | Flughafen öffnen, ein Gebäude im Baukasten ändern, importieren | In X-Plane steht das neue Gebäude, das alte ist weg |
 | 7 | Orthos mit „Verknüpfen“ statt „Verschieben“ aktivieren (Windows, anderes Laufwerk) | X-Plane zeigt die Kachel, der Ordner im Backup bleibt liegen |
 | 8 | *Claude um Hilfe bitten*: Prompt kopieren, bei Claude einfügen, Antwort zurück ins Programm, dazu *Fotos speichern* | Vorschlag erscheint und lässt sich einsetzen, Fotos liegen im gewählten Ordner |
-| 9 | In den Einstellungen *Claude Desktop* wählen, Erweiterung speichern und dort öffnen, Änderung wünschen | Vorschlag erscheint im Baukasten |
+| 9 | In den Einstellungen *Claude Desktop* wählen, Erweiterung speichern und dort installieren (Erweiterungen, Erweiterte Einstellungen), Änderung wünschen | Vorschlag erscheint im Baukasten |
 | 10 | *Route*: eigenen SimBrief-Plan laden | Strecke stimmt mit SimBrief überein |
 
 Wenn etwas anders ist: Screenshot und *Protokoll* (unten rechts) genügen.

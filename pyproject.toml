@@ -1,6 +1,6 @@
 [project]
 name = "airportbuilder"
-version = "0.14.0"
+version = "0.14.1"
 description = "Erzeugt X-Plane-12-Custom-Scenery-Airports aus X-Plane-Daten und OpenStreetMap"
 requires-python = ">=3.10"
 readme = "README.md"

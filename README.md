@@ -141,7 +141,8 @@ verschieben, drehen, in der Höhe ziehen und an ihren Ecken verformen.
 - **Prompt kopieren** (Vorgabe, ohne Schlüssel): Wunsch eintippen, den fertigen Text ansehen und bei Bedarf ändern, kopieren, bei
   Claude einfügen und die Antwort zurück in den Baukasten kopieren. Das Programm sendet dabei nichts. *Fotos speichern* legt die
   Fotos des Gebäudes in einen Ordner, damit du sie bei Claude anhängen kannst.
-- **Claude Desktop** (Windows und macOS): *Erweiterung speichern* und die Datei `Airportbuilder.mcpb` in Claude Desktop öffnen.
+- **Claude Desktop** (Windows und macOS): *Erweiterung speichern*, dann in Claude Desktop unter *Einstellungen*, *Erweiterungen*,
+  *Erweiterte Einstellungen* auf *Erweiterung installieren* klicken und `Airportbuilder.mcpb` wählen. Ein Doppelklick reicht nicht.
   Danach schreibst du dort, was sich ändern soll, und der Vorschlag erscheint im Baukasten.
 - **API-Schlüssel:** Chat direkt im Baukasten mit deinem eigenen Schlüssel von Anthropic. Er bleibt auf deinem Rechner, die Nutzung
   wird bei Anthropic nach Verbrauch abgerechnet. Nachricht, Modell und dessen Fotos gehen dabei an Anthropic.

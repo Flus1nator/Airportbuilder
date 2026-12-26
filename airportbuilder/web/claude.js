@@ -92,8 +92,9 @@
     u.state = make("div", { className: "small", id: "cl-state", role: "status" });
     const step = (...kids) => make("li", {}, kids);
     u.desktopBox = [make("ol", { className: "cl-steps small" }, [
-      step("Erweiterung speichern und in Claude Desktop öffnen (nur beim ersten Mal).", make("br"),
+      step("Nur beim ersten Mal: die Erweiterung speichern.", make("br"),
         button("Erweiterung speichern", "btn tiny", saveExtension, "cl-ext")),
+      step("Nur beim ersten Mal: in Claude Desktop unter Einstellungen → Erweiterungen → Erweiterte Einstellungen auf „Erweiterung installieren“ klicken und Airportbuilder.mcpb wählen. Ein Doppelklick auf die Datei reicht unter Windows nicht."),
       step("In Claude Desktop schreiben, was sich ändern soll."),
       step("Den Vorschlag hier einsetzen oder verwerfen.")]), u.state];
   }
