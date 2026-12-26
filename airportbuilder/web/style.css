@@ -557,6 +557,7 @@ path.ot-sel-pack { fill: none; }
 .pt-tree .pt-l0 .lm-go { font-weight: 600; }
 .pt-tree .pt-l1 { margin-left: 22px; }
 .pt-tree .pt-l2 { margin-left: 44px; }
+.pt-list .lm-text > :first-child { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .pt-list { max-height: 420px; overflow: auto; }
 .pt-list li.pt-changed { box-shadow: inset 3px 0 0 var(--accent); padding-left: 8px; }
 .pt-split { max-height: 260px; overflow: auto; }

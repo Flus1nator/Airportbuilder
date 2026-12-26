@@ -278,7 +278,7 @@ $("#lm-clear").addEventListener("click", async () => {
   if (await ask("Liste leeren?", lines.map((t) => `<p>${t}</p>`).join(""), [["", "Abbrechen"], ["go", "Liste leeren", "primary"]]) !== "go") return;
   try {
     lmGot(await api("/api/landmarks_drop", { ids: LM.made.map((x) => x.id) }));
-    LM.off.clear(); await loadLibrary();
+    LM.off.clear(); LM.taken.clear(); await loadLibrary();
     logLine(n === 1 ? "1 Landmarke aus der Liste entfernt." : `${n} Landmarken aus der Liste entfernt.`);
   } catch (x) { alert(x.message); }
   lmDraw();
@@ -444,8 +444,7 @@ $("#lm-found-list").addEventListener("click", async (e) => {
 });
 // ------------------------------------------------------------------ Zwischenstand des Reiters „Landmarken“
 // Alles, was der Nutzer festgelegt hat. Ohne Untersuchung und ohne Übernommenes gibt es nichts zu speichern, die erzeugten liegen beim Programm.
-const lmTaken = () => LM.made.some((m) => LM.taken.has(m.id));
-const lmWork = () => LM.scanned || lmTaken();
+const lmWork = () => LM.scanned || LM.taken.size > 0;
 const lmKey = () => (lmWork() ? JSON.stringify([LM.title, LM.items.map((x) => [x.id, x.height]), [...LM.on].sort(), [...LM.build].sort(),
   LM.made.map((x) => [x.id, x.item]), [...LM.off].sort(), [...LM.photos], LM.groups, LM.mode]) : "");
 registerArea("landmarks", {
@@ -454,7 +453,7 @@ registerArea("landmarks", {
   phase() {
     if (!lmWork()) return "leer";
     if (LM.done && LM.done.key === lmKey()) return changePhase(LM.done.id);
-    return lmTaken() || LM.made.some((m) => LM.items.some((x) => x.id === m.id)) ? "erzeugt" : "offen";
+    return LM.made.some((m) => LM.taken.has(m.id) || LM.items.some((x) => x.id === m.id)) ? "erzeugt" : "offen";
   },
   dump: () => ({ title: LM.title, items: LM.items, on: [...LM.on], can: [...LM.can.values()], build: [...LM.build], photos: [...LM.photos],
     off: [...LM.off], open: [...LM.open], notes: LM.notes, scanned: LM.scanned, taken: [...LM.taken], change: LM.change, sel: LM.sel,
@@ -465,7 +464,7 @@ registerArea("landmarks", {
     if (d) await lmLoad();                     // zuerst die erzeugten vom Programm, sonst zählten sie danach als Änderung
     Object.assign(LM, { title: d?.title || "", items: d?.items || [], on: new Set(d?.on), can: new Map((d?.can || []).map((x) => [x.id, x])),
       build: new Set(d?.build), photos: new Map(d?.photos), off: new Set(d?.off), open: new Set(d?.open), notes: d?.notes || [],
-      scanned: !!d?.scanned, taken: new Set(d?.taken), change: d?.change || "", sel: d?.sel || null, done: null,
+      scanned: !!d?.scanned, taken: new Set((d?.taken || []).filter((id) => d.done || LM.made.some((m) => m.id === id))), change: d?.change || "", sel: d?.sel || null, done: null,
       mode: d?.mode || null, apart: new Set(), openGroup: null });      // Gruppen liegen wie die erzeugten Landmarken beim Programm
     lmMove(null); liOpen(false);
     if (d?.done) LM.done = { id: d.done, key: lmKey() };

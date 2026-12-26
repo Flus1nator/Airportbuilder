@@ -157,7 +157,7 @@ async function otRate() {
   if (sig === OT.rated) return;
   OT.rated = sig; OT.rates = null;
   const note = (text) => { $("#or-source-note").textContent = text; drawSources(); };
-  if (!ids.length) return note("Erst eine Kachel wählen, dann werden die Quellen geprüft.");
+  if (!ids.length) return note(all.length ? "Für die gewählten Kacheln fehlen Gelände oder Luftbilder." : "Erst eine Kachel wählen, dann werden die Quellen geprüft.");
   note("Bildquellen werden geprüft …");
   let items;
   try { items = (await api("/api/ortho_rate", { tiles: ids, zl })).items; }

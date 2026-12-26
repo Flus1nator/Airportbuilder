@@ -50,6 +50,15 @@ def test_global_airports_cannot_be_switched(ui):
     assert ui.page.locator(f"{ui.tool_row('Globale Airports')} input").is_disabled()
 
 
+def test_long_names_stay_beside_the_arrows(app, ui):
+    name = "b_Airportbuilder_Landmarken_Nordrhein_Westfalen"
+    listed(app, one_tower(cs(app), name))
+    ui.tools_step("pt-list")
+    row = ui.page.locator(ui.tool_row(name))
+    text, arrow = row.locator(".lm-text > :first-child").bounding_box(), row.locator('[data-pt="up"]').bounding_box()
+    assert text["x"] + text["width"] <= arrow["x"]
+
+
 def test_order(app, ui):
     ui.tools_step("pt-list")
     ui.click(f'{ui.tool_row(LIGHT)} [data-pt="down"]')

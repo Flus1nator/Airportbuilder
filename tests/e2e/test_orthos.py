@@ -110,6 +110,8 @@ def test_reason_is_shown_at_once(ui, lat, lon, text):
     ui.area("orthos")
     ui.click_map(lat, lon)
     assert text in ui.text("#ot-list") and ui.page.locator("#or-plan").is_disabled()
+    ui.step("scope")
+    ui.page.locator("#or-source-note", has_text="Für die gewählten Kacheln fehlen Gelände oder Luftbilder.").wait_for()
     assert ui.text("#or-note").endswith(BLOCKED)
     ui.click_map(39.5, 3.5)                                 # eine gute Kachel dazu: die Sperre bleibt
     assert ui.page.locator("#or-plan").is_disabled()

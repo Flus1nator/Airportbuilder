@@ -66,6 +66,20 @@ def test_imported_objects_can_be_saved_and_opened_again(ui, tmp_path):
     says(ui, "landmarks", "erzeugt, noch nicht importiert")
 
 
+def test_banner_is_green_after_the_import_without_a_search(ui, tmp_path):
+    take(ui, tmp_path)
+    ui.commit_landmarks()
+    says(ui, "landmarks", "Import abgeschlossen")
+
+
+def test_empty_list_has_no_banner(ui, tmp_path):
+    take(ui, tmp_path)
+    ui.click("#lm-clear")
+    ui.answer("Liste leeren")
+    ui.idle()
+    says(ui, "landmarks", "")
+
+
 def test_move_turn_scale(ui, tmp_path):
     ident = take(ui, tmp_path)
     ui.step("lm-view")

@@ -35,7 +35,11 @@
       await lmDone(result);
       if (inArea("landmarks")) { go("lm-view"); lmDraw(); }
       logLine(result.ids.length === 1 ? "1 Landmarke von Claude erzeugt und gemerkt." : `${result.ids.length} Landmarken von Claude erzeugt und gemerkt.`);
-      return async () => lmDone(await api("/api/landmarks_drop", { ids: result.ids }));
+      return async () => {
+        const d = await api("/api/landmarks_drop", { ids: result.ids });
+        result.ids.forEach((id) => LM.taken.delete(id));
+        await lmDone(d);
+      };
     },
   });
   $("#lm-claude").addEventListener("click", () => {
