@@ -1,8 +1,17 @@
 """Bedienung rund um „Neu starten“ und „Beenden“: Zustände, die dabei eine Rückfrage auslösen."""
-from .ui_base import BaseUi
+import time
+
+from .ui_base import WAIT, BaseUi
 
 
 class RestartUi(BaseUi):
+    def quits(self) -> bool:
+        """Endet das Programm? Fragt die Seite zwischendurch, sonst stünden deren Anfragen an die Testumgebung still."""
+        end = time.monotonic() + WAIT
+        while not (gone := self.state.quit_event.is_set()) and time.monotonic() < end:
+            self.page.evaluate("() => new Promise((ok) => requestAnimationFrame(ok))")
+        return gone
+
     def start_ortho_build(self) -> None:
         """Kachel +39+002 über den Vorschlag von „Region untersuchen“ prüfen und erzeugen."""
         self.scan_region("+39+002")

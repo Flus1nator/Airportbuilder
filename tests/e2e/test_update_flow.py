@@ -71,7 +71,7 @@ def test_install(ui, app, program):
     ui.click("#update-install")
     ui.answer("Installieren")
     ui.page.get_by_text("Version 99.0.0 wird eingespielt").wait_for()
-    assert app.state.quit_event.wait(10)
+    assert ui.quits()
     (command,), = [program["started"]]
     assert command[1] == "--finish-update" and (update.work_dir() / "neu" / "Airportbuilder" / update.exe_name()).is_file()
 

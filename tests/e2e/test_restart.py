@@ -10,7 +10,6 @@ import pytest
 from airportbuilder import app as program
 from airportbuilder import instance, ortho_build, server, update
 
-from .ui_base import WAIT
 
 
 @pytest.fixture
@@ -18,10 +17,6 @@ def spawned(monkeypatch):
     cmds: list[list[str]] = []
     monkeypatch.setattr(update, "_spawn", lambda cmd, cwd: cmds.append(cmd))
     return cmds
-
-
-def quits(app) -> bool:
-    return app.state.quit_event.wait(WAIT)
 
 
 def saved_names(app) -> list:
@@ -37,7 +32,7 @@ def test_restart_button_sits_left_of_changes(ui):
 
 def test_restart_without_anything_open_needs_no_question(app, ui, spawned):
     ui.click("#btn-restart")
-    assert quits(app) and spawned == [instance.restart_command()]
+    assert ui.quits() and spawned == [instance.restart_command()]
     assert ui.page.locator("#ask[open]").count() == 0
     ui.page.get_by_text("Airportbuilder startet neu").wait_for()
 
@@ -45,7 +40,7 @@ def test_restart_without_anything_open_needs_no_question(app, ui, spawned):
 def test_page_reloads_itself_when_the_new_program_answers(app, ui, spawned):
     ui.page.evaluate("window.alt = true")
     ui.click("#btn-restart")
-    assert quits(app)
+    assert ui.quits()
     app.restart()                                   # spielt den neuen Prozess: gleiche Adresse, neue Kennung
     ui.page.wait_for_function("window.alt === undefined && window.__ab && window.__ab.pending === 0")
     ui.page.locator("#btn-restart").wait_for()
@@ -88,7 +83,7 @@ def test_finished_textures_survive_a_forced_restart(app, ui, spawned, monkeypatc
     ui.page.locator("#rt-step", has_text="2 von").wait_for(state="attached")
     ui.click("#btn-restart")
     ui.answer("Trotzdem neu starten")
-    assert quits(app)
+    assert ui.quits()
     assert app.state.orthos.job.finished            # erst angehalten, dann beendet
     folder = next((app.root / "Output" / "Airportbuilder").rglob(ortho_build.MANIFEST)).parent
     kept = json.loads((folder / ortho_build.MANIFEST).read_text(encoding="utf-8"))["textures"]
@@ -121,7 +116,7 @@ def test_answer_is_carried_out(app, ui, spawned, answer, saved):
     ui.rename_first_building("Neue Halle")
     ui.click("#btn-restart")
     ui.answer(answer)
-    assert quits(app)
+    assert ui.quits()
     assert ("Neue Halle" in saved_names(app)) is saved
     assert spawned == [instance.restart_command()]
 
@@ -132,12 +127,12 @@ def test_unsaved_model_in_the_builder_is_named(app, ui):              # F3
     assert "Das Gebäude im Baukasten ist nicht gespeichert." in ui.dialog()
     assert ui.dialog_buttons() == ["Abbrechen", "Verwerfen und beenden"]
     ui.answer("Verwerfen und beenden")
-    assert quits(app)
+    assert ui.quits()
 
 
 def test_quit_without_anything_open(app, ui):
     ui.click("#btn-quit")
-    assert quits(app)
+    assert ui.quits()
     ui.page.get_by_text("Airportbuilder wurde beendet").wait_for()
 
 
@@ -202,4 +197,4 @@ def test_closing_the_window_asks_about_unsaved_work(app, ui, window):   # F3
     assert window.closing() is False
     ui.page.evaluate("setTimeout(quitApp)")
     ui.answer("Verwerfen und beenden")
-    assert quits(app) and window.closing() is not False
+    assert ui.quits() and window.closing() is not False

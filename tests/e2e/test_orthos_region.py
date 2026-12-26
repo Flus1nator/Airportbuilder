@@ -49,3 +49,5 @@ def test_tip_for_new_orthos_shows_the_amount(ui):
     ui.scan_region(TILE)
     _tip(ui, "erzeugen")
     assert ui.selected_tiles() == [TILE] and "Geprüft:" in ui.text("#or-note") and "Texturen" in ui.text("#or-note")
+    chosen = ui.page.locator("#ot-zl").evaluate("(s) => s.selectedOptions[0].textContent")
+    assert ui.text("#step-scope .step-sub").startswith(chosen + ",")            # die Zeile des Schritts nennt die übernommene Stufe

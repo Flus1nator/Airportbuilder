@@ -146,12 +146,13 @@ async function rgDo(a) {
     OT.sel = new Set(a.tiles);
     $("#ot-show").checked = true; $("#ot-area").value = "all";
     if (a.zl) $("#ot-zl").value = String(a.zl);
+    drawScope();
     go("tiles"); await loadTiles();
     $("#ot-list").scrollIntoView({ block: "center", behavior: "smooth" });
   } else if (a.do === "plan") {
     const d = await withBusy("Kacheln und Bildquellen werden geprüft …", () => api("/api/tiles/plan", { tiles: a.tiles.map((tile) => ({ tile, zl: a.zl, all: a.all })) }));
     if (!d) return;
-    OT.sel = new Set(a.tiles); $("#ot-zl").value = String(a.zl); $("#ot-area").value = a.all ? "all" : "fine";
+    OT.sel = new Set(a.tiles); $("#ot-zl").value = String(a.zl); $("#ot-area").value = a.all ? "all" : "fine"; drawScope();
     go("make"); showPlan(d);
   } else if (a.do === "overlays") {
     const d = await withBusy("Overlays werden erzeugt …", () => api("/api/region/overlays", { tiles: a.tiles }));
