@@ -332,4 +332,5 @@ def test_failed_import_keeps_the_downloads(st, monkeypatch):
         raise OSError(28, "Platte voll")
     monkeypatch.setattr(changes, "_pack_in", broken)
     assert _wait_import(st, c, ["orthos"])["error"]
+    assert ortho_api.free_after_import(st, changes.load(c["id"]), ["orthos"]) == 0      # erst, wenn die Kachel wirklich in X-Plane liegt
     assert sorted(p for p in st.orthos.cache.rglob("*") if p.is_file()) == before

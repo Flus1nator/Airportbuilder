@@ -134,6 +134,12 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "tests/test_claude_routes.py::test_unknown_tiles_levels_and_sources_are_rejected"),
     ("Rückgängig lässt die Kachelwahl stehen", "web/claude_map.js", "return () => otSet(before);", "return () => {};",
      "tests/e2e/test_claude_tasks.py::test_orthos_are_preselected_and_nothing_starts"),
+    ("Fremde Datei wird überschrieben", "changes.py", "if (f.is_file() and _sha(f)) != (want or False):", "if False:",
+     "tests/test_disk_safety.py::test_foreign_pack_changed_or_gone_since_making_is_not_touched"),
+    ("Zwischenspeicher wird vor dem Import gelöscht", "ortho_api.py", " or group[\"state\"] != changes.ACTIVE or ", " or ",
+     "tests/test_ortho_api.py::test_failed_import_keeps_the_downloads"),
+    ("Gruppe ist nach der Rücknahme verloren", "landmark_groups.py", "(changes.READY, changes.SAVED, changes.ACTIVE)", "(changes.READY, changes.ACTIVE)",
+     "tests/test_landmark_groups.py::test_group_survives_import_undo_and_reimport"),
 ]
 
 

@@ -291,7 +291,13 @@ def test_processes_write_all_textures(tmp_path, store, server, two_processes):
 
 
 def test_cancel_stops_all_processes(tmp_path, store, server, two_processes):
-    server.delay, stop = .02, threading.Event()             # die letzte Textur ist beim Abbruch sicher noch unterwegs
+    stop = threading.Event()
+
+    def last_waits(path, n):                                # die letzte Textur ist beim Abbruch sicher noch unterwegs
+        if int(path.split("/")[3]) >= CELLS[-1].x:
+            stop.wait(20)
+        return 200
+    server.answer = last_waits
     with pytest.raises(Cancelled):
         _build(tmp_path, store, server.source(), stop, lambda done, _: done == 2 and stop.set())
     d = json.loads((tmp_path / "paket" / ortho_build.MANIFEST).read_text(encoding="utf-8"))
