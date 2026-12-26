@@ -4,7 +4,11 @@
 
 Rechnet zuerst wie 0.14.1 (neue Verbindung je Bildkachel, jede als eigene Datei, Rechnen in Threads), dann wie heute.
 Der Ausgangswert entsteht so auf demselben Rechner im selben Lauf. Ziel: mindestens viermal so schnell. Keine Sperre,
-von Hand gestartet."""
+von Hand gestartet.
+
+Der Übungsdienst liegt auf demselben Rechner: Neue Verbindungen kosten hier keine Laufzeit im Netz, und 24 Verbindungen
+mit 30 ms begrenzen den Faktor auf etwa 3. Mit echten Diensten und dem Quellcode von 0.14.1, je 8 Texturen ZL16
+(26.12.2026): Spanien 14,3 auf 3,8 s, Niederlande 72,8 auf 18,1 s, Österreich 89,8 auf 13,0 s."""
 import io
 import os
 import sys

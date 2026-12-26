@@ -494,6 +494,19 @@ def test_a_failed_import_never_undoes_a_later_change(st, monkeypatch):
     assert scenery_ini.disabled(st.root, st.cs / "Alpha")
 
 
+def test_a_failed_import_leaves_nothing_to_take_back(st, monkeypatch):
+    listed(st, "Alpha")
+    put_ini(st, line("Alpha"))
+    first = packtools_api.api_list(st, {"off": [key("Alpha")]})
+    with monkeypatch.context() as m:
+        m.setattr(scenery_ini, "write", lambda *a: (_ for _ in ()).throw(PermissionError("gesperrt")))
+        with pytest.raises(OSError):
+            bring(st, first)
+    scenery_ini.switch(st.root, st.cs / "Alpha", False)                 # danach von Hand ausgeschaltet
+    changes.settle_packs(st.root, QUIET, st.settings)                   # nächster Start
+    assert scenery_ini.disabled(st.root, st.cs / "Alpha") and not changes.partial(changes.load(first["change"]["id"]))
+
+
 def test_undo_works_without_the_file_in_the_work_folder(st):
     listed(st, "Alpha")
     put_ini(st, line("Alpha"))

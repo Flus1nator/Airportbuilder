@@ -191,10 +191,18 @@ def test_pace_grows_after_64_answers_and_stops_at_the_limit():
         p.ok(30)
     assert p.width == 8
     p.ok(30)
-    assert p.width == 10
+    assert p.width == 16
     for _ in range(64 * 20):
         p.ok(30)
     assert p.width == 24
+
+
+def test_pace_grows_slowly_after_a_refusal():
+    p = Pace(start=16)
+    p.busy(None)
+    for _ in range(64):
+        p.ok(30)
+    assert p.width == 10
 
 
 def test_pace_never_drops_below_two(monkeypatch):

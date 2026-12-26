@@ -18,7 +18,7 @@ BURST_S = 1.0                   # Absagen auf gleichzeitige Abrufe zählen als e
 
 
 class Pace:
-    """Wie viele Abrufe gleichzeitig laufen dürfen: langsam steigend, bei Überlastung sofort halbiert."""
+    """Wie viele Abrufe gleichzeitig laufen dürfen: steigend, bei Überlastung sofort halbiert."""
 
     def __init__(self, low: int = 2, start: int = 8, high: int = 24) -> None:
         self.low, self.high, self.width = low, high, start
@@ -52,7 +52,8 @@ class Pace:
             if self._good >= STEP:
                 self._good = 0
                 if self._ms < SLOW_MS and self.width < self.high:
-                    self.width = min(self.high, self.width + 2)
+                    # bis zur ersten Absage zügig, danach vorsichtig
+                    self.width = min(self.high, self.width + (2 if self._braked > 0 else self.width))
                     self._free.notify_all()
 
     def busy(self, retry_after: float | None) -> None:
