@@ -7,10 +7,12 @@
     const d = [...e.attributes].map((a) => a.name).find((n) => n.startsWith("data-"));
     return d ? `[${d}]` : e.classList.length ? `.${e.classList[0]}` : e.tagName.toLowerCase();
   };
+  // Laufende Nummern und Zeitstempel gibt es nur in diesem Lauf: Solche Elemente zählen nach ihrer Form
+  const fixed = (e) => e.id && !/-\d+(-|$)|\d{6,}/.test(e.id);
   const key = (e) => {
-    if (e.id) return `#${e.id}`;
+    if (fixed(e)) return `#${e.id}`;
     let p = e.parentElement;
-    while (p && !p.id) p = p.parentElement;
+    while (p && !fixed(p)) p = p.parentElement;
     return `${p ? `#${p.id}` : "body"} ${short(e)}`;
   };
   const sent = { known: new Set(), used: new Set() };
@@ -22,10 +24,10 @@
   const look = (root) => {
     if (root.nodeType !== 1 && root.nodeType !== 9) return;
     const all = [...(root.matches?.(CONTROLS) ? [root] : []), ...root.querySelectorAll(CONTROLS)];
-    tell("known", all.filter((e) => !e.closest(VENDOR)).map(key));
+    tell("known", all.filter((e) => e.isConnected && !e.closest(VENDOR)).map(key));
   };
   const use = (e) => {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted && e.target.type !== "file") return;             // Dateien legt Playwright selbst ins Feld
     const c = e.target.closest?.(CONTROLS) || e.target.closest?.("label")?.control;
     // Ein Klick per Skript löst bei Kästchen trotzdem echte input- und change-Ereignisse aus: dort zählt nur der Klick selbst
     if (e.type !== "click" && c?.matches("[type=checkbox], [type=radio]")) return;

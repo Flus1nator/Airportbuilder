@@ -205,6 +205,7 @@ def check(root: Path) -> dict:
     problems: list[dict] = []
     seen: dict[str, int] = {}
     rows = []                               # (Zeile, Rang, Name, aktiv)
+    twice: list[tuple[str, tuple]] = []     # (Zeile davor, doppelter Eintrag)
     ground: dict[str, str] = {}
     hidden: dict[str, list[str]] = {}
     for x in lines:
@@ -220,6 +221,7 @@ def check(root: Path) -> dict:
         folder = _folder(root, path)
         if key in seen:
             problems.append({"kind": "doppelt", "pack": folder.name, "text": "steht mehrfach in der Liste", "fix": "Der zweite Eintrag wird entfernt."})
+            twice.append((rows[-1][0], (x.strip(), -1, folder.name, active)))
             continue
         seen[key] = 1
         if not folder.is_dir():
@@ -252,7 +254,7 @@ def check(root: Path) -> dict:
         problems.append({"kind": "neu", "pack": d.name, "text": "liegt in Custom Scenery, steht aber noch nicht in der Liste",
                          "fix": "Der Eintrag wird an der passenden Stelle ergänzt."})
         rows.append((entry(root, d), classify(d)[0], d.name, True))
-    return {"problems": problems, "rows": rows, "head": head}
+    return {"problems": problems, "rows": rows, "head": head, "twice": twice}
 
 
 def _misplaced(rows: list[tuple]) -> list[dict]:
@@ -290,6 +292,9 @@ def repair(root: Path, skip: set[str]) -> list[str]:
     for r in moved:
         at = next((i for i, f in enumerate(fixed) if f[1] not in (-1, 2) and f[1] > r[1]), len(fixed))
         fixed.insert(at, r)
+    for before, r in reversed(d["twice"]):              # ohne Haken bleibt auch der zweite Eintrag, wo er stand
+        if ("doppelt", r[2]) not in todo:
+            fixed.insert(next((i + 1 for i, f in enumerate(fixed) if f[0] == before), len(fixed)), r)
     head = list(d["head"])
     while head and not head[-1].strip():
         head.pop()

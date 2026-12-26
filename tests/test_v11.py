@@ -188,6 +188,20 @@ def test_scenery_check_finds_and_repairs(root):
     assert "Weg" not in (cs / "scenery_packs.ini").read_text() and list(cs.glob("*.bak"))
 
 
+def test_second_entry_stays_without_its_check_mark(root):
+    cs = root / "Custom Scenery"
+    for n in ("a EDLM", "b EDDG"):
+        (cs / n / "Earth nav data").mkdir(parents=True)
+        (cs / n / "Earth nav data" / "apt.dat").write_text("I")
+    ini, head = cs / "scenery_packs.ini", "I\n1000 Version\nSCENERY\n\n"
+    a, b = "SCENERY_PACK Custom Scenery/a EDLM/\n", "SCENERY_PACK Custom Scenery/b EDDG/\n"
+    ini.write_text(head + a + b + a + "SCENERY_PACK *GLOBAL_AIRPORTS*\n")
+    scenery_ini.repair(root, {"doppelt|a EDLM"})
+    assert ini.read_text() == head + a + b + a + "SCENERY_PACK *GLOBAL_AIRPORTS*\n"
+    scenery_ini.repair(root, set())
+    assert ini.read_text() == head + a + b + "SCENERY_PACK *GLOBAL_AIRPORTS*\n"
+
+
 # ------------------------------------------------------------------ Ortho-Kacheln
 
 def test_tiles_are_listed_and_switched(root, settings):
