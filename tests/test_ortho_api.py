@@ -27,7 +27,7 @@ def st(tmp_path, monkeypatch, net):
     install_tools(monkeypatch, tmp_path / "programm" / "tools")
     monkeypatch.setattr(settings, "broken_file", None)
     quiet_catalog(monkeypatch)
-    settings.save_settings({"xplane_root": str(make_root(tmp_path, net.marks))})
+    settings.save_settings({"xplane_root": str(make_root(tmp_path, net.marks)), "ortho_ahead": False})    # eigene Tests in test_ortho_speed.py
     s = server.AppState()
     yield s
     net.release()
@@ -310,6 +310,14 @@ def test_import_frees_the_downloads_of_this_tile_only(st):
     assert _wait_import(st, c, ["orthos"])["error"] == ""
     assert not mine.exists() and other.exists()
     assert [d.name[:7] for d in (st.orthos.cache / "dsf").iterdir()] == ["+39+003"]
+
+
+def test_same_plan_can_be_built_again_after_the_cache_is_empty(st):
+    plan = _plan(st, "+39+002")
+    ortho_build.free_cache(st.orthos.cache, (39, 2))
+    ortho_api.api_build(st, {"version": plan["version"]})
+    _wait(st)
+    assert ortho_api.api_status(st, {})["error"] == ""
 
 
 def test_failed_import_keeps_the_downloads(st, monkeypatch):

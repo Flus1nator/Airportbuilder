@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from airportbuilder import changes, ortho_api, ortho_build, ortho_mesh, ortho_plan, ortho_tex, scenery_ini
+from airportbuilder import changes, ortho_api, ortho_build, ortho_encode, ortho_mesh, ortho_plan, ortho_tex, scenery_ini
 from airportbuilder.ortho_grid import MIN_ZL, Cell, cell_at, cells_in, tile_xy
 from airportbuilder.ortho_sources import SOURCES, TileStore
 from airportbuilder.route import Route, Waypoint, parse_route
@@ -249,7 +249,7 @@ def _store(tmp_path, colour=(90, 110, 60)):
     """Kachelspeicher ohne Netz"""
     st = TileStore(tmp_path / "kacheln")
 
-    def fetch(url):
+    def fetch(url, *_):
         b = io.BytesIO()
         rng = np.random.default_rng(len(url))
         a = np.clip(np.array(colour) + rng.integers(-25, 25, (256, 256, 1)), 0, 255).astype(np.uint8)
@@ -307,7 +307,7 @@ def test_build_resume_and_terrain(tmp_path, monkeypatch):
                                   ortho_plan.LandMask(m), 15)
     monkeypatch.setattr(ortho_tex, "SIZE", 256)
     monkeypatch.setattr(ortho_build, "SIZE", 256)
-    monkeypatch.setattr(ortho_build, "cell_image", lambda *a, **k: ortho_tex.cell_image(*a, **{**k, "size": 256}))
+    monkeypatch.setattr(ortho_encode, "workers", lambda: 0)
     store, folder, src = _store(tmp_path), tmp_path / "zpaket", SOURCES[0]
     stop = threading.Event()
 

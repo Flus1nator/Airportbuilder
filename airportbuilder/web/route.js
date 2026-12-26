@@ -318,7 +318,9 @@ function routeLandmarks(change = "") {
 }
 
 // ------------------------------------------------------------------ Plan
-function clearPlan() {
+function clearPlan(replaced = false) {
+  // Andere Auswahl, Stufe oder Quelle: Für den alten Plan wird nicht länger vorgearbeitet. Einen neuen Plan beginnt der Server selbst.
+  if (RT.plan && !replaced && !RT.running) api("/api/tiles/ahead", { version: RT.plan.version }).catch(() => {});
   RT.plan = null; RT.msg = "";
   $("#rt-none").classList.remove("hidden");
   stepInfo("route-result", "Erst nach der Prüfung", false);
@@ -333,7 +335,7 @@ function clearPlan() {
   if (typeof OT !== "undefined") drawTiles();
 }
 function showPlan(d) {
-  clearPlan();
+  clearPlan(true);
   RT.plan = d;
   if (!d.single_tiles) RT.zl = d.quality;
   $("#rt-tiles-title").textContent = d.single_tiles ? "Ausgewählte Kacheln" : "Kacheln entlang der Route";

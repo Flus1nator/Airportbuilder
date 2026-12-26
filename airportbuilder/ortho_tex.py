@@ -40,6 +40,14 @@ def _near(tri: np.ndarray, b: tuple[float, float, float, float], margin: float =
     return tri[(lo[:, 0] < e + margin) & (hi[:, 0] > w - margin) & (lo[:, 1] < n + margin) & (hi[:, 1] > s - margin)]
 
 
+def near_land(cell: Cell, lands: list[np.ndarray]) -> np.ndarray:
+    """Die Landdreiecke, die für shore_alpha zählen. Das ganze Gelände wäre für einen Rechenprozess viel zu groß."""
+    s, w, n, e = cell.bounds
+    mx = meters_per_degree((s + n) / 2)[0]
+    found = [_near(land, cell.bounds, SHORE_M * 1.5 / mx)[..., :2] for land in lands]
+    return np.concatenate(found) if found else np.zeros((0, 3, 2))
+
+
 def shore_alpha(cell: Cell, lands: list[np.ndarray], size: int = MASK) -> np.ndarray | None:
     """Deckkraft: Land voll, ins Meer auf SHORE_M auslaufend. None, wenn die Textur ganz auf Land liegt."""
     import cv2
@@ -146,14 +154,19 @@ def apply_tones(im: Image.Image, bounds: tuple[float, float, float, float], tile
 
 # ------------------------------------------------------------------ Bild einer Textur
 
-def cell_image(store: TileStore, src: Source, cell: Cell, tile: Tile, tones: list[Tone], size: int = SIZE,
-               stop: threading.Event | None = None, lost: list[str] | None = None) -> Image.Image:
-    """Farbbild der Textur; für Vorschauen aus gröberen Kacheln."""
+def level(cell: Cell, size: int = SIZE) -> tuple[int, int, int, int]:
+    """(Detailstufe, x, y, Kacheln je Richtung) für ein Bild dieser Größe: kleine Bilder kommen aus gröberen Kacheln."""
     z, n = cell.zl, TILES
     while n * 256 > size and z > 14:
         z, n = z - 1, n // 2
     k = TILES // n
-    im = store.mosaic(src, z, cell.x // k, cell.y // k, n, stop, lost)
+    return z, cell.x // k, cell.y // k, n
+
+
+def cell_image(store: TileStore, src: Source, cell: Cell, tile: Tile, tones: list[Tone], size: int = SIZE,
+               stop: threading.Event | None = None, lost: list[str] | None = None) -> Image.Image:
+    """Farbbild der Textur; für Vorschauen aus gröberen Kacheln."""
+    im = store.mosaic(src, *level(cell, size), stop, lost)
     if im.width != size:
         im = im.resize((size, size), Image.LANCZOS)
     return apply_tones(im, cell.bounds, tile, tones)

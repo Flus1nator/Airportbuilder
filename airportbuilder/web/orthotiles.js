@@ -153,6 +153,11 @@ async function planTiles() {
 // Neue Detailstufe, anderer Bereich oder andere Auswahl: Der alte Plan gilt nicht mehr
 for (const id of ["#ot-zl", "#ot-area"]) $(id).addEventListener("change", () => { if (tilePlan()) clearPlan(); drawScope(); });
 $("#ot-with-lm").addEventListener("change", () => drawScope());
+// Texturen entstehen schon, während die Vorschau zu sehen ist. Aus: Vorgearbeitetes wird gelöscht
+$("#or-ahead")?.addEventListener("change", async (e) => {
+  try { await api("/api/tiles/ahead", { on: e.target.checked }); S.settings.ortho_ahead = e.target.checked; }
+  catch (x) { e.target.checked = !e.target.checked; alert(x.message); }
+});
 const regionMarks = () => (typeof RG === "undefined" ? 0 : RG.marks.size);         // region.js lädt später
 const withLandmarks = () => !regionMarks() && $("#ot-with-lm").checked;            // einzeln angekreuzte gehen vor
 function drawScope() { stepInfo("scope", `${$("#ot-zl").selectedOptions[0].textContent}, ${regionMarks() || withLandmarks() ? "mit Landmarken" : "nur Orthos"}`); }
@@ -204,6 +209,7 @@ let otWas = false;
 window.addEventListener("ab-nav", () => {
   const on = otTab();
   OT.hint = "";
+  if ($("#or-ahead")) $("#or-ahead").checked = S.settings?.ortho_ahead !== false;
   if (on && !otWas) { OT.look.clear(); loadTiles(); } else drawTiles();      // Einstellungen können sich geändert haben: neu fragen
   otWas = on;
 });
