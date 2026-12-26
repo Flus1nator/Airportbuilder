@@ -300,7 +300,7 @@ def test_check_shows_ready_made_sceneries_per_landmark(app, ui):
     ui.page.locator('#lm-can li:has-text("Leuchtturm Ost")', has_text="keine fertige Szenerie gefunden").wait_for()
     assert "1 gefunden" in ui.page.locator('#lm-can li:has-text("Leuchtturm Nord")').inner_text()
     assert "Weiter suchen nach" in ui.text("#lm-can") and "flightsim.to" in ui.text("#lm-can")
-    assert ui.page.locator("#lm-claude").is_disabled() and "noch nicht angeschlossen" in ui.text("#lm-claude-hint")
+    assert ui.page.locator("#lm-claude").is_enabled() and ui.text("#lm-claude") == "Ausgewählte erzeugen Claude (2)"
     assert ui.text("#lm-build") == "Ausgewählte erzeugen lokal (2)"
 
 

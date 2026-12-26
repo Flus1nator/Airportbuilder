@@ -126,6 +126,14 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "tests/test_claude_airport.py::test_buildings_on_runway_or_taxiway_are_rejected"),
     ("Halbes bleibt in der Bibliothek", "claude_airport.py", '                _delete(st, [i["id"] for i in items])', "                pass",
      "tests/test_claude_airport.py::test_a_failure_leaves_nothing_in_the_library"),
+    ("Unbestätigte Lage ist angekreuzt, wenn der Kartendienst ausfällt", "claude_landmarks.py", "if not found:", "if found is False:",
+     "tests/test_claude_landmarks.py::test_map_service_down_flags_instead_of_failing"),
+    ("Gruppe von Claude wächst einzeln nicht", "claude_landmarks.py", "if len(members) > 1:", "if len(members) > len(objs):",
+     "tests/test_claude_landmarks.py::test_group_grows_when_taken_one_by_one"),
+    ("Quelle ohne Bilder für die Kachel geht durch", "claude_routes.py", "if not src.covers(", "if False and not src.covers(",
+     "tests/test_claude_routes.py::test_unknown_tiles_levels_and_sources_are_rejected"),
+    ("Rückgängig lässt die Kachelwahl stehen", "web/claude_map.js", "return () => otSet(before);", "return () => {};",
+     "tests/e2e/test_claude_tasks.py::test_orthos_are_preselected_and_nothing_starts"),
 ]
 
 

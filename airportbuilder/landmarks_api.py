@@ -390,12 +390,17 @@ def api_make(st: AppState, body: dict) -> dict:
                 skipped.append(str(ex))
         if not done:
             raise ValueError(" ".join(skipped) or "Es ist keine Landmarke ausgewählt.")
-        state = landmarks.load_state()
-        state["made"].update({e["id"]: {k: v for k, v in e.items() if k not in ("score", "tags")} for e in done})
-        landmarks.save_state(state)
+        remember(done)
     finally:
         _lock.release()
     return {**api_list(st, {}), "count": len(done), "skipped": skipped}
+
+
+def remember(done: list[dict]) -> None:
+    """Erzeugte Landmarken merken: Sie stehen in „3D-Ansicht“ und „Importieren“."""
+    state = landmarks.load_state()
+    state["made"].update({e["id"]: {k: v for k, v in e.items() if k not in ("score", "tags")} for e in done})
+    landmarks.save_state(state)
 
 
 def _made(st: AppState) -> list[dict]:

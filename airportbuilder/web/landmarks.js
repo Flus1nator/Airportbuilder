@@ -219,6 +219,8 @@ function drawCan() {
     : '<p class="muted small">Die Prüfung sucht Umrisse, Höhen und freie Fotos zu jedem ausgewählten Fund.</p>';
   $("#lm-build").disabled = !LM.build.size;
   $("#lm-build").textContent = LM.build.size ? `Ausgewählte erzeugen lokal (${LM.build.size})` : "Ausgewählte erzeugen lokal";
+  $("#lm-claude").disabled = !LM.build.size;                       // der Klick steht in claude_map.js
+  $("#lm-claude").textContent = LM.build.size ? `Ausgewählte erzeugen Claude (${LM.build.size})` : "Ausgewählte erzeugen Claude";
 }
 $("#lm-can").addEventListener("change", (e) => {
   if (!e.target.classList.contains("lm-make")) return;

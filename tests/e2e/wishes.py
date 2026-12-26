@@ -20,6 +20,11 @@ WISHES: list[tuple[str, str]] = [
     ("Erste Nachricht der Claude-Hilfe", "test_claude.py::test_greeting_comes_first_every_time"),
     ("Erst erzeugen, dann importieren", "test_orthos.py::test_build_and_import_exactly_one_tile"),
     # 0.15.0
+    ("0.15 W1 Mit Claude in jedem Reiter: Prompt", "test_claude_tasks.py::test_answer_arrives_in_two_parts"),
+    ("0.15 W1 Mit Claude in jedem Reiter: Claude Desktop", "test_claude_tasks.py::test_desktop_way_shows_what_the_extension_delivers"),
+    ("0.15 W1 Mit Claude in jedem Reiter: Schlüssel", "test_claude_tasks.py::test_api_way_delivers_the_objects"),
+    ("0.15 W4 Automatisch einsetzen", "test_claude_tasks.py::test_claude_auto_takes_and_undo_stays_undone"),
+    ("0.15 W21 Ausgewählte erzeugen Claude", "test_claude_tasks.py::test_chosen_finds_go_to_claude"),
     ("0.15 W2 Claude baut den Flughafen", "test_claude_airport.py::test_claude_builds_a_building_and_undo_takes_it_back"),
     ("0.15 W5 4 × 4 km in 3D", "test_view_distance.py::test_far_corner_is_visible"),
     ("0.15 W7 Szenerie importieren", "test_landmark_import.py::test_kind_is_named_and_each_object_can_be_chosen"),
