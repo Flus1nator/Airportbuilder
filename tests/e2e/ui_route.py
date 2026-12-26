@@ -21,7 +21,7 @@ class RouteUi(BaseUi):
         return tuple(self.page.evaluate("""([a, b]) => { const p = map.latLngToContainerPoint([a, b]), r = map.getContainer().getBoundingClientRect();
             return [r.left + p.x, r.top + p.y]; }""", [lat, lon]))
 
-    def drag(self, selector, lat: float, lon: float) -> None:
+    def drag_mark(self, selector, lat: float, lon: float) -> None:
         """Eine Marke mit der Maus an eine Stelle der Karte ziehen."""
         box = selector.bounding_box()
         self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)

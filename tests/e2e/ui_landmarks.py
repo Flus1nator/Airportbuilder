@@ -117,7 +117,7 @@ class LandmarksUi(BaseUi):
         self.idle()
         self.page.wait_for_function("() => document.querySelector('#lm-status').classList.contains('hidden') && document.querySelector('#lm-title').textContent")
 
-    def picture(self) -> tuple[int, bytes]:
+    def landmark_picture(self) -> tuple[int, bytes]:
         """(Anzahl verschiedener Farben, Bild) der 3D-Ansicht."""
         import io
 

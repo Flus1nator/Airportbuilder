@@ -23,7 +23,7 @@ from .aptdat import Airport
 from . import custompack, userlib
 from .base import auto_base, connected, dims_text, pack_folder
 from .base import sources as list_sources
-from .builder import Prepared, assign_facades, build_project, default_cache_dir, default_output_dir, load_airport, prepare
+from .builder import Prepared, assign_facades, build_project, default_cache_dir, load_airport, prepare
 from .dsf import find_dsftool
 from .facades import placement_preview
 from .geo import expand_bbox
@@ -612,10 +612,6 @@ def api_build(st: AppState, body: dict) -> dict:
             "buildings": len(res.buildings), "log": st.log_lines}
 
 
-def api_output_dir(st: AppState, body: dict) -> dict:
-    return {"output_dir": str(default_output_dir(st.root, body["icao"]))}
-
-
 def api_scenery_search(st: AppState, body: dict) -> dict:
     """Kostenlose und Payware-Szenerien für den Airport suchen, nur Verbesserungen liefern."""
     from .aptdat import global_apt_dat
@@ -654,7 +650,7 @@ def busy_reason(st: AppState) -> str | None:
         return "Orthos werden gerade erzeugt."
     if st.task is not None and not st.task.finished:
         return f"{st.task.step} läuft."
-    if st.auto is not None and not st.auto.done:
+    if st.auto is not None and not st.auto.finished:
         return "Ein Gebäude wird gerade aus Fotos erzeugt."
     return None
 
@@ -750,7 +746,7 @@ def api_quit(st: AppState, body: dict) -> dict:
 POST_ROUTES = {
     "/api/settings": api_settings, "/api/open": api_open, "/api/save": api_save,
     "/api/facades": api_facades, "/api/suggest_lighting": api_suggest, "/api/build": api_build,
-    "/api/output_dir": api_output_dir, "/api/placement": api_placement,
+    "/api/placement": api_placement,
     "/api/import": api_import, "/api/import_data": api_import_data,
     "/api/import_replace": api_import_replace, "/api/libmap": api_libmap, "/api/libobjects": api_libobjects,
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,

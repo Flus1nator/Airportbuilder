@@ -406,7 +406,7 @@ async function addFiles(files) {
   }
   busy(false);
   if (last) { showPhoto(last); P.pane = "photo"; setSplit("both"); }
-  renderPhotos(); buttons(); drawPane();
+  renderFace(); renderPhotos(); buttons(); drawPane();       // auch die Auswahl „Foto“ kennt die neuen
   const next = P.afterPhoto; P.afterPhoto = null;
   if (last && next) next();
   if (errors.length) alert(errors.join("\n"));

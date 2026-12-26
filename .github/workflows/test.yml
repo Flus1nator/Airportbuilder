@@ -23,13 +23,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-22.04]
-        part: [Programm, Oberfläche 1, Oberfläche 2, Oberfläche 3, Oberfläche 4]
+        # „2/4“: Vier Rechner teilen sich die Tests, dieser nimmt jeden vierten ab dem zweiten. Windows braucht länger.
         include:
+          - {os: windows-latest, part: Programm, shard: 1/3}
+          - {os: windows-latest, part: Programm, shard: 2/3}
+          - {os: windows-latest, part: Programm, shard: 3/3}
+          - {os: windows-latest, part: Oberfläche, shard: 1/8}
+          - {os: windows-latest, part: Oberfläche, shard: 2/8}
+          - {os: windows-latest, part: Oberfläche, shard: 3/8}
+          - {os: windows-latest, part: Oberfläche, shard: 4/8}
+          - {os: windows-latest, part: Oberfläche, shard: 5/8}
+          - {os: windows-latest, part: Oberfläche, shard: 6/8}
+          - {os: windows-latest, part: Oberfläche, shard: 7/8}
+          - {os: windows-latest, part: Oberfläche, shard: 8/8}
+          - {os: ubuntu-22.04, part: Programm, shard: 1/1}
+          - {os: ubuntu-22.04, part: Oberfläche, shard: 1/4}
+          - {os: ubuntu-22.04, part: Oberfläche, shard: 2/4}
+          - {os: ubuntu-22.04, part: Oberfläche, shard: 3/4}
+          - {os: ubuntu-22.04, part: Oberfläche, shard: 4/4}
           # Unter Linux öffnet sich die Oberfläche im Standardbrowser, oft ist das Firefox
           - os: ubuntu-22.04
             part: Firefox
-    name: ${{ matrix.part }} (${{ matrix.os }})
+            shard: 1/1
+    name: ${{ matrix.part }} ${{ matrix.shard }} (${{ matrix.os }})
+    env:
+      AB_SHARD: ${{ matrix.shard }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -54,13 +72,11 @@ jobs:
         # --with-deps lädt unter Windows minutenlang Medienpakete, die hier niemand braucht
         run: python -m playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} ${{ matrix.part == 'Firefox' && 'firefox' || 'chromium' }}
       - name: Tests der Oberfläche
-        if: startsWith(matrix.part, 'Oberfläche')
+        if: matrix.part == 'Oberfläche'
         env:
           AB_LEDGER_DIR: build/buch
-          PART: ${{ matrix.part }}
           AB_WAIT: 60                          # die Windows-Rechner brauchen zum Laden der Seite manchmal über 20 Sekunden
-        # Vier Rechner teilen sich die Tests, jeder nimmt jeden vierten
-        run: AB_SHARD="${PART##* }/4" python -m pytest -q tests/e2e -n 3 --durations 10 --dist worksteal --cov=airportbuilder --cov-branch --cov-report=
+        run: python -m pytest -q tests/e2e -n 3 --durations 10 --dist worksteal --cov=airportbuilder --cov-branch --cov-report=
       - name: Oberfläche öffnet sich in Firefox
         if: matrix.part == 'Firefox'
         env:
@@ -68,11 +84,11 @@ jobs:
         run: python -m pytest -q tests/e2e/test_smoke.py
       - name: Messwerte für die Auswertung sammeln
         if: runner.os == 'Linux' && matrix.part != 'Firefox'
-        run: mkdir -p build/buch && mv .coverage "build/buch/.coverage.${{ matrix.part }}"
+        run: mkdir -p build/buch && mv .coverage "build/buch/.coverage.${{ matrix.part }}.${{ strategy.job-index }}"
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux' && matrix.part != 'Firefox'
         with:
-          name: Messwerte ${{ matrix.part }}
+          name: Messwerte ${{ matrix.part }} ${{ strategy.job-index }}
           path: build/buch/
           include-hidden-files: true
           if-no-files-found: error
@@ -80,7 +96,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: Fehler ${{ matrix.part }} ${{ matrix.os }}
+          name: Fehler ${{ matrix.part }} ${{ strategy.job-index }} ${{ matrix.os }}
           path: build/
           if-no-files-found: ignore
 

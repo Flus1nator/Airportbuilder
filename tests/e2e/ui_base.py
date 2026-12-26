@@ -145,6 +145,9 @@ class BaseUi:
     def click(self, selector: str, button: str = "left") -> None:
         self.page.locator(selector).first.click(button=button, timeout=WAIT * 1000)
 
+    def fill(self, selector: str, text: str) -> None:
+        self.page.locator(selector).fill(text)
+
     def check(self, selector: str, on: bool = True) -> None:
         self.page.locator(selector).set_checked(on, timeout=WAIT * 1000)
 
@@ -161,7 +164,7 @@ class BaseUi:
     def text(self, selector: str) -> str:
         """Text auch aus zugeklappten Teilen."""
         found = self.page.locator(selector)
-        return (found.first.text_content(timeout=2000) or "").strip() if found.count() else ""
+        return found.evaluate_all("(all) => (all[0]?.textContent || '').trim()")
 
     def resize(self, w: int, h: int) -> None:
         self.page.set_viewport_size({"width": w, "height": h})

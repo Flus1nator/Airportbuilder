@@ -38,6 +38,11 @@ class Job:
         self.fit: dict | None = None            # Form und Kameras, für eine neue Auswahl der Fotos
         self.pool: ProcessPoolExecutor | None = None
 
+    @property
+    def finished(self) -> bool:
+        """Wie bei den anderen Läufen, damit man alle gleich abfragen kann."""
+        return self.done
+
     def at(self, step: str, share: float) -> None:
         if self.stop.is_set():
             raise Cancelled

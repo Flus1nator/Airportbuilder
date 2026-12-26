@@ -10,7 +10,7 @@ def test_preview_shows_the_model_and_turns(ui):
     ui.make_landmarks(1)
     ui.view_3d()
     assert ui.text("#lm-title") == "Leuchtturm Nord" and "22 m hoch" in ui.text("#lm-info") and "Dreiecke" in ui.text("#lm-info")
-    colours, before = ui.picture()
+    colours, before = ui.landmark_picture()
     assert colours > 20
     box = ui.page.locator("#lm-canvas canvas").bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
@@ -22,7 +22,7 @@ def test_preview_shows_the_model_and_turns(ui):
     ui.page.set_viewport_size({"width": 1400, "height": 900})
     ui.page.set_viewport_size({"width": 1500, "height": 950})
     ui.idle()
-    assert ui.picture()[1] != before
+    assert ui.landmark_picture()[1] != before
     ui.page.keyboard.press("Escape")
     assert not _shown(ui)
 
@@ -118,7 +118,7 @@ def test_failed_step_does_not_keep_the_previous_model(ui, monkeypatch):
     from airportbuilder import server
     ui.make_landmarks(2)
     ui.view_3d()
-    first, shown = ui.text("#lm-title"), ui.picture()[1]
+    first, shown = ui.text("#lm-title"), ui.landmark_picture()[1]
 
     def broken(*_):
         raise ValueError("Netz kaputt")
@@ -130,4 +130,4 @@ def test_failed_step_does_not_keep_the_previous_model(ui, monkeypatch):
     ui.idle()
     other = next(n for n in ("Leuchtturm Nord", "Leuchtturm Süd") if n != first)
     assert ui.text("#lm-title") == other and ui.text("#lm-info") == ""
-    assert ui.picture()[1] != shown                      # das Modell der vorigen Landmarke ist weg
+    assert ui.landmark_picture()[1] != shown                      # das Modell der vorigen Landmarke ist weg

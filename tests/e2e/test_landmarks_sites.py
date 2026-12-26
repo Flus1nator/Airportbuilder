@@ -25,7 +25,7 @@ def test_site_is_found_built_and_shown(app, ui, cat, name, says):
     assert name in ui.text("#lm-made") and "Eigenes Modell" in ui.text("#lm-made")
     ui.view_3d()
     assert ui.text("#lm-title") == name and "Dreiecke" in ui.text("#lm-info") and "Eigenes Modell" in ui.text("#lm-info")
-    assert ui.picture()[0] > 20
+    assert ui.landmark_picture()[0] > 20
     ui.click("#lm-close")
     ui.commit_landmarks()
     assert app.packs() == ["b_Airportbuilder_Landmarken"]

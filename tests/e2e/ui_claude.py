@@ -64,12 +64,12 @@ class ClaudeUi(BaseUi):
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=WAIT) as r:
             return json.loads(r.read())
 
-    def cards(self) -> int:
+    def proposals(self) -> int:
         return self.page.locator(".cl-card").count()
 
     def receive_proposal(self, way: str, answer: str) -> None:
         self.open_claude()
-        before = self.cards()
+        before = self.proposals()
         if way == "prompt":
             self.click("#cl-paste")
             self.page.locator("#cl-answer").fill(answer)
@@ -90,9 +90,6 @@ class ClaudeUi(BaseUi):
 
     def wait_for_text(self, selector: str, part: str) -> None:
         self.page.wait_for_function("([s, t]) => document.querySelector(s)?.textContent.includes(t)", arg=[selector, part], timeout=WAIT * 1000)
-
-    def fill(self, selector: str, text: str) -> None:
-        self.page.locator(selector).fill(text)
 
     def value(self, selector: str) -> str:
         return self.page.locator(selector).input_value()

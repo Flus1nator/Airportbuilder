@@ -13,9 +13,6 @@ class SettingsUi(BaseUi):
         self.click("#btn-settings")
         self.idle()
 
-    def fill(self, selector: str, text: str) -> None:
-        self.page.locator(selector).fill(text)
-
     def status(self) -> str:
         return self.text("#set-status")
 

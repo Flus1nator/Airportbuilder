@@ -152,13 +152,13 @@ def test_change_points(ui):
     start = coords(ui)
     assert ui.page.locator("#rt-undo").is_disabled()
 
-    ui.drag(ui.points().nth(1), 39.50, 2.50)                # verschieben
+    ui.drag_mark(ui.points().nth(1), 39.50, 2.50)                # verschieben
     moved = coords(ui)
     assert moved == [start[0], (39.5, 2.5), start[2]]
     ui.page.locator(".rt-dot.mid").first.click()            # einfügen durch Klick
     ui.idle()
     assert len(coords(ui)) == 4
-    ui.drag(ui.page.locator(".rt-dot.mid").last, 39.47, 2.55)   # einfügen durch Ziehen
+    ui.drag_mark(ui.page.locator(".rt-dot.mid").last, 39.47, 2.55)   # einfügen durch Ziehen
     assert len(coords(ui)) == 5 and (39.47, 2.55) in coords(ui)
     ui.click("#rt-undo")
     ui.click("#rt-undo")
@@ -190,7 +190,7 @@ def test_round_trip_keeps_its_ends(ui):
         ui.click_map(*at)
     ui.page.locator(".rt-dot.first").click()
     ui.idle()
-    ui.drag(ui.points().nth(0), 39.50, 2.46)
+    ui.drag_mark(ui.points().nth(0), 39.50, 2.46)
     assert coords(ui)[0] == coords(ui)[-1] == (39.5, 2.46)
     ui.points().nth(0).click()
     ui.click('.rt-pop [data-a="del"]')

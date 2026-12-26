@@ -388,6 +388,7 @@ async function loadImports(force = false) {
 function renderImports() {
   const ul = $("#imp-list");
   const list = S.project?.imports || [];
+  const at = document.activeElement, act = ul.contains(at) ? at.dataset.act : "", guid = act && at.closest("[data-guid]")?.dataset.guid, eid = act && at.closest("li.card").dataset.id;
   ul.innerHTML = list.map((e) => {
     const s = e.summary || {};
     const d = S.importData[e.id] || { objects: [], types: [] };
@@ -430,6 +431,7 @@ function renderImports() {
       <button class="btn tiny danger" data-del="1">Import entfernen</button>
     </li>`;
   }).join("") || `<li class="muted small">Noch nichts importiert.</li>`;
+  if (guid) ul.querySelector(`[data-id="${CSS.escape(eid)}"] [data-guid="${CSS.escape(guid)}"] [data-act="${act}"]`)?.focus();     // sonst beginnt die Tabulatortaste wieder oben
 }
 async function saveLibMapping(eid, guid, patch) {
   const e = impEntry(eid);
@@ -691,13 +693,16 @@ function selectBuilding(id, pan = false) {
   $("#be-edit").textContent = b.obj ? "Verschieben" : "Form bearbeiten";
   $("#be-height").value = b.height_m;
   $("#be-excluded").checked = !!b.excluded;
-  const hs = { "nrw-gemessen": "gemessen (NRW)", "nrw-traufe": "Traufhöhe (NRW)", "osm-height": "OSM-Höhe",
-    "osm-levels": "aus Stockwerken (OSM)", library: "aus der Bibliothek", schaetzung: "geschätzt", manual: "eigene Angabe", base: "vom Original" }[b.height_source] || b.height_source;
-  $("#be-info").textContent = `Höhe: ${hs}${b.roof ? " · Dach: " + b.roof : ""}`;
+  showHeightSource(b);
   refreshFacadeChoices(b);
   showXpNote();
   showHeading();
   go("buildings");
+}
+function showHeightSource(b) {
+  const hs = { "nrw-gemessen": "gemessen (NRW)", "nrw-traufe": "Traufhöhe (NRW)", "osm-height": "OSM-Höhe",
+    "osm-levels": "aus Stockwerken (OSM)", library: "aus der Bibliothek", schaetzung: "geschätzt", manual: "eigene Angabe", base: "vom Original" }[b.height_source] || b.height_source;
+  $("#be-info").textContent = `Höhe: ${hs}${b.roof ? " · Dach: " + b.roof : ""}`;
 }
 
 function fillSubtypes(sel, category, value) {
@@ -799,7 +804,7 @@ function updateSelected(fn) {
 }
 $("#be-name").addEventListener("change", (e) => updateSelected((b) => { b.name = e.target.value; $("#be-title").textContent = b.name || "Gebäude"; }));
 $("#be-height").addEventListener("change", (e) => updateSelected((b) => {
-  b.height_m = Math.max(2, Number(e.target.value) || b.height_m); b.height_source = "manual"; refreshFacadeChoices(b);
+  b.height_m = Math.max(2, Number(e.target.value) || b.height_m); b.height_source = "manual"; showHeightSource(b); refreshFacadeChoices(b);
 }));
 function setModel(b, path) {
   const object = path && !/\.fac$/i.test(path);

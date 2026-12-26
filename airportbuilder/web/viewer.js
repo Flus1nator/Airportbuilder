@@ -122,6 +122,8 @@ function close() {
   cancelAnimationFrame(V.raf); V.raf = 0;
 }
 
+window.addEventListener("ab-nav", () => { if (V.area && V.area !== NAV.area) close(); });      // sonst verdeckt sie den nächsten Bereich
+
 // ------------------------------------------------------------------ Daten
 function url(path, params) {
   const q = new URLSearchParams({ ...params, t: window.AB_TOKEN });
@@ -485,7 +487,7 @@ window.AB3D = {
     $("#viewer").style.top = (top ? top.offsetHeight : 46) + "px";
     $("#viewer").style.bottom = (foot ? foot.offsetHeight : 30) + "px";
     $("#viewer").classList.remove("hidden");
-    V.ctx = ctx;
+    V.ctx = ctx; V.area = NAV.area;
     select(null);
     resize();
     if (!V.raf) loop();
