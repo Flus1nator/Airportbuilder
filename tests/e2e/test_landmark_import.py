@@ -1,5 +1,9 @@
 """„Szenerie importieren …“ in Landmarken: lesen, auswählen, übernehmen, verschieben, ersetzen."""
+import io
 import json
+import shutil
+
+from PIL import Image
 
 from airportbuilder import landmarks
 
@@ -8,18 +12,24 @@ from ..pack_fixture import overlay, tower
 PLACES = [(7.2, 50.2), (7.21, 50.2)]
 
 
-def source(base):
+def picture() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (64, 64), "#a33").save(out, "PNG")
+    return out.getvalue()
+
+
+def source(base, png=False):
     placed = "OBJECT_DEF objects/turm.obj\n" + "".join(f"OBJECT 0 {lon} {lat} 90\n" for lon, lat in PLACES)
-    return overlay(base / "fremd", "Region_West", placed, {"objects/turm.obj": tower(), "objects/turm.png": "bild"})
+    return overlay(base / "fremd", "Region_West", placed, {"objects/turm.obj": tower(), "objects/turm.png": picture() if png else "bild"})
 
 
 def state(ident):
     return next(e for e in landmarks.load_state()["custom"] if e["id"] == ident)
 
 
-def take(ui, base) -> str:
+def take(ui, base, png=False) -> str:
     """Beide übernehmen; liefert die Kennung der markierten Landmarke."""
-    ui.import_scenery(source(base))
+    ui.import_scenery(source(base, png))
     ui.click("#li-take")
     ui.idle()
     ui.page.locator("#lm-made li[data-id]").first.wait_for()
@@ -95,3 +105,44 @@ def test_encrypted_package(ui, tmp_path):
     ui.click("#li-scan")
     ui.idle()
     assert "verschlüsselt" in ui.dialog() and ui.page.locator("#li-found").is_hidden()
+
+
+def test_zip_from_the_browser_and_the_buttons_around_it(app, ui, tmp_path):
+    folder = source(tmp_path)
+    app.state.pick_folder = lambda start: str(folder)
+    ui.reload()
+    ui.area("landmarks")
+    ui.click("#lm-import-scn")
+    ui.click('[data-for="li-path"]')
+    ui.idle()
+    assert ui.value("#li-path") == str(folder)
+    path = shutil.make_archive(str(tmp_path / "region"), "zip", folder.parent, folder.name)
+    with ui.page.expect_file_chooser() as chooser:
+        ui.click("#li-zip")
+    chooser.value.set_files(path)
+    ui.page.locator("#li-found").wait_for()
+    ui.click("#li-list .lm-go")
+    assert abs(ui.page.evaluate("() => map.getCenter().lat") - 50.2) < 1e-3
+    ui.click("#li-close")
+    assert ui.page.locator("#li-card").is_hidden()
+
+
+def test_texture_of_an_imported_model(ui, tmp_path):
+    take(ui, tmp_path, png=True)
+    ui.step("lm-view")
+    ui.click("#lm-f-texture")
+    ui.job_done()
+    assert ui.page.locator("#texedit").is_visible()
+    ui.click("#te-close")
+
+
+def test_unreadable_zip_says_so(ui, tmp_path):
+    folder = source(tmp_path)
+    path = shutil.make_archive(str(tmp_path / "region"), "zip", folder.parent, folder.name)
+    ui.area("landmarks")
+    ui.click("#lm-import-scn")
+    ui.page.evaluate("() => { FileReader.prototype.readAsDataURL = function () { this.onerror(); }; }")
+    with ui.page.expect_file_chooser() as chooser:
+        ui.click("#li-zip")
+    chooser.value.set_files(path)
+    assert "Die Datei lässt sich nicht lesen." in ui.dialog()

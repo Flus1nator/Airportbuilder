@@ -3,7 +3,9 @@ import json
 import shutil
 from pathlib import Path
 
-from airportbuilder import landmarks, scenery_ini
+from PIL import Image
+
+from airportbuilder import landmark_pack, landmarks, scenery_ini
 
 from ..pack_fixture import REL, one_tower, overlay, three, tower
 
@@ -157,3 +159,135 @@ def test_split_an_own_group(app, ui):
     ui.tool_apply()
     d = json.loads(marker.read_text(encoding="utf-8"))
     assert d["groups"] == [] and len(d["landmarks"]) == 2
+
+
+def zipped(tmp_path, folder: Path) -> str:
+    return shutil.make_archive(str(tmp_path / f"paket_{folder.name}"), "zip", folder.parent, folder.name)
+
+
+def test_filter_and_reset_of_the_list(app, ui):
+    ui.tools_step("pt-list")
+    ui.fill("#pt-filter", "leucht")
+    names = ui.page.locator("#pt-list li").all_text_contents()
+    assert names and all("leucht" in n.lower() for n in names)
+    ui.fill("#pt-filter", "")
+    ui.check(f"{ui.tool_row(LIGHT)} input", False)
+    ui.click("#pt-list-reset")
+    ui.idle()
+    assert ui.page.locator(f"{ui.tool_row(LIGHT)} input").is_checked() and ui.text("#pt-count") == "0 Änderungen vorgemerkt"
+
+
+def test_sources_from_the_browser_and_from_xplane(app, ui, tmp_path):
+    here = listed(app, one_tower(cs(app), "Nord"))
+    path = zipped(tmp_path, one_tower(tmp_path / "quelle", "Ost", lon=7.6))
+    ui.tools_step("pt-merge")
+    ui.page.locator(f'#pt-merge-pick option[value="{here}"]').wait_for(state="attached")
+    ui.page.locator("#pt-merge-pick").press("ArrowDown")                            # das einzige andere Paket; die Auswahl springt danach zurück
+    with ui.page.expect_file_chooser() as chooser:
+        ui.click("#pt-source-zip")
+    chooser.value.set_files(path)
+    ui.page.wait_for_function("() => document.querySelectorAll('#pt-sources li').length === 2")
+    ui.check("#pt-to-new")
+    assert ui.page.locator("#pt-name").is_visible()
+    ui.check("#pt-to-set")
+    assert ui.page.locator("#pt-name").is_hidden()
+    ui.click('#pt-sources [data-i="0"]')
+    assert "Nord" not in ui.text("#pt-sources") and ui.page.locator("#pt-sources li").count() == 1
+
+
+def test_zip_is_opened_for_reading_and_closed(ui, tmp_path):
+    path = zipped(tmp_path, three(tmp_path / "quelle"))
+    ui.tools_step("pt-dive")
+    with ui.page.expect_file_chooser() as chooser:
+        ui.click("#pt-dive-zip")
+    chooser.value.set_files(path)
+    ui.page.locator("#pt-tree li[data-key]").first.wait_for()
+    ui.idle()
+    ui.click(f"{ui.tool_leaf(A)} .lm-go")
+    assert ui.page.locator('.pt-pop [data-do="toggle"]').count() == 0           # ein ZIP lässt sich nur ansehen
+    ui.click("#pt-dive-close")
+    assert ui.page.locator("#pt-view").is_hidden()
+
+
+def test_turned_object_and_view_in_3d(app, ui):
+    p = listed(app, three(cs(app)))
+    Image.new("RGB", (64, 64), "#a33").save(p / "objects/turm.png")
+    ui.tool_dive(p)
+    ui.click(f"{ui.tool_leaf(A)} .lm-go")
+    ui.click('.pt-pop [data-do="view"]')
+    ui.model_shown()
+    ui.click("#lm-close")
+    ui.page.locator(".pt-pop .pt-heading").fill("180")
+    ui.page.locator(".pt-pop .pt-heading").press("Tab")
+    assert ui.text("#pt-count") == "1 Änderung vorgemerkt"
+    ui.tool_apply()
+    placed = next(x for x in ui.page.evaluate("() => PT.D.items") if x["key"].endswith(":0") and abs(x["heading"] - 180) < .1)
+    assert abs(placed["lat"] - 50.2) < 1e-4
+
+
+def test_update_from_a_zip_of_the_browser(app, ui, tmp_path):
+    p = listed(app, three(cs(app)))
+    fresh = three(tmp_path / "v2")
+    (fresh / "neu.txt").write_text("Fassung 2")
+    path = zipped(tmp_path, fresh)
+    ui.tool_dive(p)
+    ui.click("#pt-update")
+    with ui.page.expect_file_chooser() as chooser:
+        ui.click("#pt-newer-zip")
+    chooser.value.set_files(path)
+    ui.tool_import()
+    assert (p / "neu.txt").is_file()
+
+
+def test_some_are_taken_out_of_a_group(app, ui):
+    ui.make_landmarks(3)
+    ui.group_mode("Leuchttürme")
+    ui.commit_landmarks()
+    ui.tool_dive(cs(app) / SET)
+    ui.click("#pt-split")
+    ui.page.locator("#pt-split-list .pt-one").first.check()
+    ui.answer("Angekreuzte herauslösen")
+    ui.tool_apply()
+    d = json.loads((cs(app) / SET / landmarks.MARKER).read_text(encoding="utf-8"))
+    g, = d["groups"]
+    assert len(g["members"]) == 2 and len(d["landmarks"]) == 3
+
+
+def test_deepdive_is_back_after_a_restart(app, ui):
+    p = listed(app, three(cs(app)))
+    ui.tool_dive(p)
+    ui.check(f"{ui.tool_leaf(A)} input", False)
+    ui.click('[data-save="tools"]')
+    ui.idle()
+    app.restart()
+    ui.open()
+    ui.area("tools")
+    ui.click('[data-restore="tools"]')
+    ui.page.locator("#pt-tree li[data-key]").first.wait_for()
+    ui.idle()
+    assert not ui.page.locator(f"{ui.tool_leaf(A)} input").is_checked() and ui.text("#pt-count") == "1 Änderung vorgemerkt"
+
+
+def test_steps_can_be_ticked_off(ui):
+    ui.tools_step("pt-list")
+    ui.click('[data-go="pt-check"]')
+    for step in ("pt-check", "pt-list", "pt-merge", "pt-dive"):
+        dot = ui.page.locator(f'[data-done="{step}"]')
+        was = dot.get_attribute("aria-pressed")
+        dot.click()
+        assert dot.get_attribute("aria-pressed") != was, step
+
+
+def test_the_group_to_split_can_be_chosen(app, ui, monkeypatch):
+    ui.make_landmarks(3)
+    ui.group_mode("Leuchttürme")
+    ui.commit_landmarks()
+    a, b, c = json.loads((cs(app) / SET / landmarks.MARKER).read_text(encoding="utf-8"))["groups"][0]["members"]
+    two = [{"id": "g000000000001", "name": "West", "members": [a, b]}, {"id": "g000000000002", "name": "Ost", "members": [c]}]
+    monkeypatch.setattr(landmark_pack, "groups", lambda *args, **kw: two)
+    ui.tool_dive(cs(app) / SET)
+    ui.click("#pt-split")
+    assert ui.page.locator("#pt-split-list .pt-one").count() == 2
+    ui.pick("#pt-split-group", "g000000000002")
+    assert ui.page.locator("#pt-split-list .pt-one").count() == 1
+    ui.answer("Abbrechen")

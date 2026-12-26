@@ -66,6 +66,10 @@ def st(tmp_path, monkeypatch):
     claude_context._jobs.clear()
 
 
+def _raise(*a, **kw):
+    raise ValueError("kaputt")
+
+
 def check(st, data):
     return claude_tasks.KINDS["airport"].check(st, {"icao": "EDXX"}, data)
 
@@ -176,3 +180,53 @@ def test_undo_removes_only_entries_no_project_needs(st):
     kept["buildings"].append(placed["add"][0])
     assert claude_airport.api_drop(st, {"project": kept, "ids": [*ids, "m0123456789"]}) == {"deleted": [ids[1]]}
     assert [i["id"] for i in userlib.items()] == [ids[0]]
+
+
+# ------------------------------------------------------------------ Grenzen und eigene Vorlagen
+
+def test_airport_must_be_open(st):
+    kind = claude_tasks.KINDS["airport"]
+    for ref in ({}, {"icao": "EDYY"}):
+        with pytest.raises(ValueError, match="öffnen"):
+            kind.context(st, ref)
+
+
+def test_what_is_left_out_is_named(st, monkeypatch):
+    for name, n in (("MAX_LISTED", 1), ("MAX_APRONS", 0), ("MAX_TAXI_POINTS", 0)):
+        monkeypatch.setattr(claude_airport, name, n)
+    st.project.buildings.append(ProjectBuilding(id="osm:3", ring=ring(0, 60)[:2], category="hangar", height_m=5, height_source="", name="Strich"))
+    claude_airport.api_state(st, {"project": st.project.to_json()})
+    text = "\n".join(p["text"] for p in claude_tasks.KINDS["airport"].context(st, {"icao": "EDXX"})["parts"])
+    assert "1 kleinere Gebäude" in text and "weitere befestigte Flächen" in text and "weitere Rollwegstücke" in text and "Strich" not in text
+
+
+def test_own_photos_of_this_airport_go_along(st, monkeypatch, tmp_path):
+    folder = tmp_path / "vorlage"
+    folder.mkdir()
+    Image.new("RGB", (400, 300), (200, 30, 30)).save(folder / "foto_abcdef0123456789.jpg")
+    recipe = {"photos": [{"id": "abcdef0123456789", "w": 400, "h": 300}, {"id": "fehlt"}], "bodies": [body()]}
+    (folder / userlib.RECIPE).write_text(json.dumps(recipe), encoding="utf-8")
+    entry = {"id": "eigen1", "name": "Alter Tower", "photo": True, "site": {"icao": "EDXX"}}
+    monkeypatch.setattr(userlib, "items", lambda: [{"id": "x"}, {**entry, "id": "fremd", "site": {"icao": "EDYY"}}, entry, {**entry, "id": "kaputt"}])
+    monkeypatch.setattr(userlib, "item_dir", lambda i: folder if i == "eigen1" else tmp_path / "weg")
+    assert [(it["id"], len(p)) for it, _, p in claude_airport._own_photos("EDXX")] == [("eigen1", 1)]
+    kind = claude_tasks.KINDS["airport"]
+    assert "1 Foto" in next(p["label"] for p in kind.context(st, {"icao": "EDXX"})["parts"] if p["key"] == "images")
+    assert any("Alter Tower" in i["caption"] for i in kind.images(st, {"icao": "EDXX"}, 3_000_000))
+    assert kind.images(st, {"icao": "EDXX"}, 0) == []
+    monkeypatch.setattr(claude_context, "_photos", _raise)
+    assert not any("Alter Tower" in i["caption"] for i in kind.images(st, {"icao": "EDXX"}, 3_000_000))
+
+
+def test_wrong_place_and_wrong_replaces_are_rejected(st):
+    with pytest.raises(ValueError, match="außerhalb der Erde"):
+        check(st, {**thing(), "lat": 89})
+    with pytest.raises(ValueError, match="Liste von ids"):
+        check(st, {**thing(), "replaces": "osm:1"})
+
+
+def test_hidden_and_floating_parts_do_not_block_the_taxiway(st):
+    high = body(ln=10, wd=10, id="k2", z=claude_airport.OVERHEAD_M, x=0, y=-100)
+    check(st, thing(bodies=[body(), high]))
+    with pytest.raises(ValueError, match="Rollweg"):
+        check(st, thing(bodies=[body(), {**high, "z": 0}]))

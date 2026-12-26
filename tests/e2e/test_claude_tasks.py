@@ -4,12 +4,14 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from airportbuilder import claude_api, settings
+from airportbuilder import claude_api, claude_tasks, settings
 
 GREETING = "Niemand hat die Absicht eine Mauer zu errichten \U0001F609 ."
 KEY = "sk-test-" + "x" * 30 + "WXYZ"
 MIDDLE = {"name": "Mitte am See", "lat": 50.93, "lon": 7.55}
 ROUTE = {"name": "Übungsflug", "start": "EDXX", "goal": "EDYY", "points": [MIDDLE], "rule": "VFR"}
+BODY = {"id": "k1", "name": "Schaft", "shape": "box", "l": 8, "w": 6, "n": 0, "d": 0, "pts": [], "x": 0, "y": 0, "rot": 0, "z": 0, "h": 20,
+        "top": 1, "roof": {"type": "flat", "h": 1, "dir": 0, "over": 0, "thick": .2}, "walls": None, "roof_paint": None}
 TILES = {"name": "Insel", "tiles": ["+39+002"], "zl": 16, "source": "Automatisch"}
 
 
@@ -212,3 +214,89 @@ def test_chosen_finds_go_to_claude(app, ui):
     ui.task_start(ui.value("#ct-wish"))
     sent = ui.value("#ct-prompt")
     assert "Leuchtturm Nord" in sent and "Lokale Vorlage" in sent and "Umrisse" in sent
+
+
+# ------------------------------------------------------------------ übrige Knöpfe des Fensters
+
+def test_parts_prompt_and_choice_follow_the_user(ui):
+    ui.task_open("route")
+    ui.page.locator("#ct-parts input").first.uncheck()
+    ui.task_start("Ein Rundflug")
+    ui.page.locator("#ct-prompt").fill("Mein eigener Text")
+    ui.click("#ct-close")
+    assert not ui.page.locator("#ct-root").is_visible()
+    ui.task_open("route")
+    assert ui.value("#ct-prompt") == "Mein eigener Text" and not ui.page.locator("#ct-parts input").first.is_checked()
+    ui.task_read(answer(ROUTE, {**ROUTE, "name": "Falsch", "goal": "XXXX"}))
+    ui.click("#ct-bad summary")
+    assert ui.page.locator("#ct-bad li").is_visible()
+    ui.click("#ct-list .ct-name")                          # zeigt den Vorschlag auf der Karte
+    ui.page.locator("#ct-list input").first.uncheck()
+    assert ui.page.locator("#ct-take").is_disabled()
+    ui.click("#ct-settings")
+    assert ui.page.locator("#setg-claude").get_attribute("open") is not None
+
+
+def test_files_for_claude_land_in_the_chosen_folder(app, ui, tmp_path):
+    folder = tmp_path / "gewählt"
+    folder.mkdir()
+    app.state.pick_folder = lambda start: str(folder)
+    ui.open_airport("EDXX")
+    ui.task_open("airport")                                 # hier gehört ein Luftbild dazu
+    ui.task_start("Bau ihn nach")
+    ui.click("#ct-images")
+    ui.idle()
+    assert "gespeichert" in ui.text("#ct-log") and [f for f in folder.iterdir() if f.suffix in (".jpg", ".png")]
+    way(ui, "desktop")
+    ui.task_open("route")
+    ui.task_start("Ein Rundflug")
+    ui.click("#ct-ext")
+    ui.idle()
+    assert (folder / "Airportbuilder.mcpb").is_file()
+
+
+def test_setting_takes_proposals_at_once(ui):
+    ui.area("settings")
+    ui.click("#setg-claude > summary")
+    ui.check("#claude-auto")
+    ui.idle()
+    assert settings.load_settings()["claude_auto"] is True
+
+
+def test_many_rounds_ask_before_they_cost_more(ui, monkeypatch):
+    monkeypatch.setattr(claude_tasks, "ROUNDS", 1)
+    done = []
+
+    def stream(**kw):
+        done.append(1)
+        last = len(done) > 1
+        call = NS(type="tool_use", id=f"t{len(done)}", name="auftrag_fertig" if last else "auftrag_objekt",
+                  input={"text": "Fertig."} if last else {"gesamt": 1, "objekt": ROUTE})
+        return Stream(NS(stop_reason="tool_use", content=[call], usage=None))
+
+    monkeypatch.setattr(claude_api, "_client", lambda key: NS(beta=NS(messages=NS(stream=stream))))
+    way(ui, "api")
+    ui.task_open("route")
+    ui.task_start("Ein Rundflug")
+    ui.page.locator("#ct-more").wait_for()
+    assert len(done) == 1
+    ui.click("#ct-more")
+    ui.wait_for_text("#ct-log", "Fertig.")
+
+
+def test_clicked_object_is_shown_from_all_sides(app, ui, empty_spots):
+    ui.scan_frame("sights")
+    ui.task_open("landmarks")
+    ui.task_start("Ein Turm")
+    ui.task_read(answer({"cat": "sights", "osm": "", "height": 20, "group": "", "name": "Turm", "lat": 39.5, "lon": 2.5, "bodies": [BODY]}))
+    ui.click("#ct-list .ct-name")
+    ui.page.locator("#ct-shot img").wait_for()
+    assert ui.page.evaluate("() => document.querySelector('#ct-img').naturalWidth") > 100
+
+
+def test_clicked_tiles_are_outlined(ui):
+    ui.task_open("orthos")
+    ui.task_start("Die Insel")
+    ui.task_read(answer(TILES))
+    ui.click("#ct-list .ct-name")
+    assert ui.page.locator('#map path[stroke-dasharray="8 6"]').count() == 1

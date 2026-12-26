@@ -77,3 +77,58 @@ def test_ifr_keeps_a_height_the_planner_reads_as_ifr(st):
     d = claude_routes.Routes().apply(st, {"alt": "5000"}, [out])
     assert d["vfr"] is False and d["cruise_ft"] == 24000.0
     assert claude_tasks.KINDS["route"].key == "route"
+
+
+# ------------------------------------------------------------------ Angaben an Claude und Grenzen
+
+def test_orthos_name_frame_and_tiles_on_disk(st, monkeypatch):
+    many = [{"tile": f"+51+{i:03d}", "state": "aktiv", "zl": [17, 16]} for i in range(claude_routes.MAX_LISTED + 2)]
+    monkeypatch.setattr(claude_routes.ortho_tiles, "inventory", lambda settings, root: many)
+    parts = {p["key"]: p["text"] for p in claude_routes.Orthos().context(st, {"bbox": [51, 7, 52, 8]})["parts"]}
+    assert "+51+000: aktiv, Stufen 16, 17" in parts["have"] and "2 weitere" in parts["have"]
+
+    def broken(settings, root):
+        raise OSError("Platte weg")
+
+    monkeypatch.setattr(claude_routes.ortho_tiles, "inventory", broken)
+    assert "have" not in {p["key"] for p in claude_routes.Orthos().context(st, {})["parts"]}
+
+
+def test_source_must_cover_every_tile(st, monkeypatch):
+    src = NS(key="nrw", title="Luftbild NRW", covers=lambda s, w, n, e: s == 51)
+    monkeypatch.setattr(claude_routes, "_sources", lambda st: [src])
+    monkeypatch.setattr(claude_routes.ortho_sources, "available", lambda settings, at: True)
+    out, _ = claude_routes.Orthos().check(st, {}, tiles(source="Luftbild NRW"))
+    assert out["source"] == "nrw"
+    with pytest.raises(ValueError, match="deckt die Kachel"):
+        claude_routes.Orthos().check(st, {}, tiles(tiles=["+39+002"], source="Luftbild NRW"))
+    monkeypatch.setattr(claude_routes.ortho_sources, "available", lambda settings, at: False)
+    with pytest.raises(ValueError, match="keine Bildquelle"):
+        claude_routes.Orthos().check(st, {}, tiles())
+
+
+def test_route_so_far_is_told(st):
+    parts = {p["key"]: p["text"] for p in claude_routes.Routes().context(st, {"route": [[51.5, 7.6, "EDLW"], [51.4, 7.2, ""], "x"]})["parts"]}
+    assert parts["route"].splitlines() == ["EDLW 51.5000, 7.6000", "freier Punkt 51.4000, 7.2000"]
+
+
+def test_without_navigation_data_the_route_is_marked(st, monkeypatch):
+    def missing(root):
+        raise ValueError("Keine Navigationsdaten.")
+
+    monkeypatch.setattr(navdata, "load", missing)
+    out, notes = claude_routes.Routes().check(st, {}, route())
+    assert out["_flag"] == "nicht geprüft" and "nicht geprüft" in notes[0]
+
+
+def test_points_are_checked_and_ends_are_not_doubled(st):
+    out, _ = claude_routes.Routes().check(st, {}, route(points=[{"name": "EDLW", "lat": 51.518, "lon": 7.612}]))
+    assert [p["name"] for p in out["points"]] == ["EDLW", "EDDL"]
+    for points in ("BOMBI", ["BOMBI"]):
+        with pytest.raises(ValueError):
+            claude_routes.Routes().check(st, {}, route(points=points))
+
+
+def test_height_that_is_no_number_gets_a_usual_one(st):
+    out, _ = claude_routes.Routes().check(st, {}, route(rule="VFR", points=[]))
+    assert claude_routes.Routes().apply(st, {"alt": "hoch"}, [out])["cruise_ft"] == 5000

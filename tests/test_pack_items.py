@@ -124,3 +124,38 @@ def test_forests_and_lines_are_counted_not_listed(st, tmp_path):
                 "POLYGON_POINT 7.4 50.4\nPOLYGON_POINT 7.41 50.4\nPOLYGON_POINT 7.41 50.41\nEND_WINDING\nEND_POLYGON\n", {"objects/turm.obj": "x"})
     info = pack_items.read(p, st)
     assert len(info.items) == 1 and info.notes[-1].startswith("1 Wälder")
+
+
+def test_groups_inside_a_pack_are_named(st, tmp_path):
+    p = one_tower(tmp_path, "Gruppen")
+    (p / landmarks.MARKER).write_text('{"groups": [{"id": "g1", "name": "Türme", "members": ["a"]}, "x"]}', encoding="utf-8")
+    info = pack_items.read(p, st)
+    assert info.groups == {"g1": "Türme"} and len(info.items) == 1
+
+
+def test_sources_without_a_pack_and_terrain_are_refused(st, tmp_path):
+    (tmp_path / "nichts").mkdir()
+    with pytest.raises(ValueError, match="kein X-Plane-Paket"):
+        pack_items.read(tmp_path / "nichts", st)
+    mesh = one_tower(tmp_path, "Gelaende")
+    (mesh / REL).write_bytes(text_to_dsf(HEAD.replace("PROPERTY sim/overlay 1\n", "") + "OBJECT_DEF a.obj\nOBJECT 0 7.2 50.2 0\n"))
+    with pytest.raises(ValueError, match="Gelände"):
+        pack_items.read(mesh, st)
+    with pytest.raises(ValueError, match="Gelände"):
+        pack_edit.rewrite(mesh, tmp_path / "neu", {"+50+007.dsf:0"}, {}, st.tool)
+
+
+def test_placement_only_knows_entries_that_exist(st, tmp_path):
+    p = three(tmp_path)
+    info = pack_items.PackInfo(p, "Region_West", False)
+    assert pack_items.placement(info, "+50+007.dsf:0").path == "objects/turm.obj"
+    for key in ("+50+007.dsf:99", "+50+007.dsf:x", "+99+007.dsf:0"):
+        with pytest.raises(ValueError, match="nicht"):
+            pack_items.placement(info, key)
+
+
+def test_damaged_packed_dsf_is_a_note(st, tmp_path):
+    p = one_tower(tmp_path, "Kaputt")
+    f = p / "Earth nav data" / "+50+000" / "+50+008.dsf"
+    f.write_bytes(packed((p / REL).read_bytes())[:20])
+    assert any("beschädigt" in n for n in pack_items.read(p, st).notes)

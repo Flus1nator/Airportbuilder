@@ -143,3 +143,26 @@ def test_broken_state_file_does_not_stop_the_page(app, ui):
     ui.click('[data-restore="orthos"]')
     assert "ließ sich nicht öffnen" in ui.dialog()
     one_tile(ui)
+
+
+def test_airport_state_is_offered_again(app, ui):
+    ui.open_airport("EDXX")
+    save(ui, "airport")
+    app.restart()
+    ui.open()
+    ui.click('[data-restore="airport"]')
+    ui.idle()
+    assert ui.page.evaluate("() => S.project?.icao") == "EDXX"
+
+
+def test_landmarks_and_tools_save_what_is_chosen(ui):
+    ui.make_landmarks(1)
+    save(ui, "landmarks")
+    ui.tools_step("pt-list")
+    ui.page.locator("#pt-list li input").first.click()
+    save(ui, "tools")
+    assert {"landmarks", "tools"} <= set(workstate_areas(ui))
+
+
+def workstate_areas(ui) -> list[str]:
+    return ui.page.evaluate("() => [...document.querySelectorAll('[data-restore]')].map((b) => b.dataset.restore)")

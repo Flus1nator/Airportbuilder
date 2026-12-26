@@ -111,3 +111,31 @@ def test_github_outage_is_told(app, ui):
     ui.click("#set-ortho4xp-load")
     ui.idle()
     assert "GitHub lässt gerade keine weiteren Abfragen zu" in ui.text("#set-extern-status")
+
+
+def test_keys_of_the_photo_sources_are_stored_and_removed(ui, monkeypatch):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url, *a: opened.append(url) or True)
+    ui.open_settings("photos")
+    for name, key in (("mapillary", "MLY|1234567890|" + "a" * 30), ("geograph", "uebung1234")):
+        field = f"#set-key-{name}"
+        ui.fill(field, "zu kurz!")
+        ui.expect_error("Antwort 400 von /api/photo_key")
+        ui.page.locator(field).press("Tab")
+        ui.wait_for_text(f"{field}-status", "Das sieht nicht wie ein Schlüssel")
+        ui.fill(field, key)
+        ui.page.locator(field).press("Tab")
+        ui.page.locator(f"{field}-clear").wait_for()
+        ui.idle()
+        assert settings.load_settings()[f"{name}_key"] == key and ui.value(field) == "" and key not in ui.page.content()
+        assert ui.page.locator(f"#set-photo-{name}").is_checked()
+        ui.click(f"{field}-clear")
+        ui.wait_for_text(f"{field}-status", "Schlüssel fehlt")
+        assert not settings.load_settings().get(f"{name}_key")
+    for name in ("panoramax", "geograph"):
+        ui.check(f"#set-photo-{name}", False)
+        ui.idle()
+        assert settings.load_settings()["photo_sources"][name] is False
+    ui.page.locator("#setg-photos [data-ext]").first.click()
+    ui.idle()
+    assert opened == ["https://www.mapillary.com/developer"]

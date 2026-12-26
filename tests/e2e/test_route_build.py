@@ -210,6 +210,11 @@ def test_view_in_3d(ui, app):
     width = ui.page.locator("#rt-canvas canvas").evaluate("(c) => c.width")
     ui.resize(1100, 700)
     assert ui.page.locator("#rt-canvas canvas").evaluate("(c) => c.width") < width
+    ui.area("orthos")                                       # geparkt und wieder da
+    assert not ui.page.locator("#rt-root").is_visible()
+    ui.area("route")
+    assert ui.page.locator("#rt-root").is_visible()
+    ui.page.wait_for_function(f"() => !{f}.renderer.getContext().isContextLost()")
     ui.click("#rt-close")
     assert not ui.page.locator("#rt-root").is_visible()
     ui.click("#rt-3d")

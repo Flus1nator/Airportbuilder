@@ -69,3 +69,43 @@ def test_airport_can_be_closed(ui):
     assert "Neu benannt" in [b.name for b in load_project("EDXX").buildings]
     assert ui.page.locator("#b-list li").count() == 0 and ui.page.locator("#btn-build").is_disabled()
     assert sees(ui, "#body-airport") and not sees(ui, "#btn-close-airport")
+
+
+def test_photos_and_automatic_building_come_back(ui):
+    ui.open_airport("EDXX")
+    ui.step("buildings")
+    ui.click('[data-view="library"]')
+    ui.click("#lib-photo")
+    ui.page.locator("#ab-root").wait_for()
+    ui.idle()
+    ui.area("orthos")
+    assert not sees(ui, "#ab-root")
+    ui.area("airport")
+    assert sees(ui, "#ab-root")
+    ui.click("#ab-web")
+    ui.page.locator(".pics-root").wait_for()
+    ui.click("#btn-finish")                                # schließt auch die Auswahl der Fotos
+    ui.answer("Verwerfen und beenden")
+    ui.idle()
+    assert not sees(ui, ".pics-root") and not sees(ui, "#ab-root")
+
+
+def test_claude_talk_waits_in_the_parked_builder(ui):
+    ui.open_builder()
+    ui.open_claude()
+    ui.page.locator("#cl-wish").fill("höher")
+    ui.area("route")
+    assert ui.page.locator(".cl-root:not(.hidden)").count() == 0
+    ui.area("airport")
+    assert ui.page.locator(".cl-root:not(.hidden)").count() == 1 and ui.value("#cl-wish") == "höher"
+
+
+def test_another_airport_asks_about_the_parked_builder(ui):
+    ui.open_airport("EDXX")
+    ui.unsaved_builder()
+    ui.area("landmarks")
+    ui.area("airport")
+    ui.page.evaluate("() => { document.querySelector('#icao').value = 'EDYY'; openAirport(false); }")
+    assert "Baukasten verwerfen?" in ui.dialog()
+    ui.idle()
+    assert ui.page.evaluate("() => S.project.icao") == "EDXX" and sees(ui, "#pb-root")

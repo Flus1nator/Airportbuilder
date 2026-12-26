@@ -1,10 +1,12 @@
 """Landmarken-Gruppen in der Oberfläche: einzeln oder als Gruppe, Aufteilen vor der 3D-Vorschau, gemeinsam bearbeiten."""
 import json
+import shutil
 import zipfile
 
 from airportbuilder import landmarks
 
 from ..dsf_fixture import box_obj
+from ..pack_fixture import one_tower
 from .ui_landmarks import HOUSE_AT, LOCK
 
 SET = "b_Airportbuilder_Landmarken"
@@ -112,3 +114,37 @@ def test_zip_from_another_session_joins_the_group(app, ui, tmp_path):
     d = marker(app)
     g, = d["groups"]
     assert len(d["landmarks"]) == 3 and sorted(g["members"]) == sorted(d["landmarks"]) and g["name"] == "Hafen"
+
+
+def test_groups_are_kept_and_a_zip_of_the_browser_joins(app, ui, tmp_path):
+    folder = one_tower(tmp_path / "quelle", "Nord", lon=2.51, lat=39.52)
+    app.state.pick_folder = lambda start: str(folder)
+    ui.make_landmarks(2)
+    ui.group_mode("Leuchttürme")
+    ui.click("#lm-set-3d")
+    ui.answer("Abbrechen")                                 # zu lang für ein Modell, die Gruppe bleibt
+    ui.idle()
+    ui.reload()
+    ui.area("landmarks")
+    ui.step("lm-import")
+    ui.click("#lm-more")
+    ui.click('[data-for="lm-more-path"]')
+    ui.idle()
+    assert ui.value("#lm-more-path") == str(folder)
+    ui.check('#lm-mode input[value="single"]')
+    path = shutil.make_archive(str(tmp_path / "nord"), "zip", folder.parent, folder.name)
+    with ui.page.expect_file_chooser() as chooser:
+        ui.click("#lm-more-zip")
+    chooser.value.set_files(path)
+    ui.page.wait_for_function("() => LM.made.length === 3")
+    ui.idle()
+    group = ui.page.evaluate("() => LM.groups[0]")
+    ui.step("lm-view")
+    ui.click(f'#lm-made li[data-id="{group["id"]}"] .lm-sel')               # die Karte zeigt die ganze Gruppe
+    assert ui.page.evaluate("(m) => LM.made.filter((x) => m.includes(x.id)).every((x) => map.getBounds().contains([x.lat, x.lon]))", group["members"])
+    ui.step("lm-import")
+    ui.check('#lm-mode-keep input')
+    ui.commit_landmarks()
+    d = marker(app)
+    g, = d["groups"]
+    assert len(g["members"]) == 2 and len(d["landmarks"]) == 3

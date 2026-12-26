@@ -115,7 +115,7 @@ def reply(stop, *content):
     return NS(stop_reason=stop, content=list(content), usage=NS(input_tokens=10, output_tokens=5, cache_read_input_tokens=None, cache_creation_input_tokens=0))
 
 
-def use(name, ident="t1", **data):
+def use(name, ident="t1", /, **data):
     return NS(type="tool_use", id=ident, name=name, input=data)
 
 
@@ -350,3 +350,133 @@ def test_failed_apply_marks_nothing(st, monkeypatch):
         claude_tasks.api_task_apply(st, {"id": ident, "ids": [o["id"]]})
     assert not poll(st, ident)["objects"][0]["applied"]
     assert claude_tasks.api_task_view(st, {"id": ident, "object": o["id"]})["image"]["type"] == "image/jpeg"
+
+
+# ------------------------------------------------------------------ Grenzen und seltene Antworten
+
+def test_calls_without_a_task_say_so(st):
+    with pytest.raises(ValueError, match="nicht mehr"):
+        claude_tasks.api_task_answer(st, {"id": "weg", "text": "x"})
+    with pytest.raises(ValueError, match="gibt es nicht"):
+        claude_tasks.api_task_open(st, {"kind": "unbekannt", "ref": {}})
+    assert poll(st, "weg") is None
+
+
+def test_start_needs_a_wish_of_sensible_length(st):
+    ident, _ = begin(st, "prompt")
+    for wish, text in ((" ", "eintragen"), ("x" * (claude_api.MAX_TEXT + 1), "zu lang")):
+        with pytest.raises(ValueError, match=text):
+            claude_tasks.api_task_start(st, {"id": ident, "wish": wish})
+
+
+def test_too_long_prompt_leaves_the_task_open(st, monkeypatch):
+    monkeypatch.setattr(claude_tasks, "MAX_PROMPT", 100)
+    st.settings["claude_way"] = "prompt"
+    ident = claude_tasks.api_task_open(st, {"kind": "probe", "ref": {}})["task"]["id"]
+    with pytest.raises(ValueError, match="abwählen"):
+        claude_tasks.api_task_start(st, {"id": ident, "wish": "Zwei Hallen"})
+    assert poll(st, ident)["state"] == "offen"
+
+
+def test_second_start_waits_for_the_first(st, monkeypatch):
+    ident, _ = work(monkeypatch, st, reply("tool_use", use("karte_suchen", suche="Kanal")), forever=True)
+    settled(st, ident, "frage")
+    with pytest.raises(ValueError, match="arbeitet noch"):
+        claude_tasks.api_task_start(st, {"id": ident, "wish": "Noch einmal"})
+    claude_tasks.api_task_stop(st, {"id": ident})
+    with pytest.raises(ValueError, match="wartet nicht"):
+        claude_tasks.api_task_answer(st, {"id": ident, "more": True})
+
+
+def test_pasted_text_has_a_limit_and_three_equal_names_stay_three(st):
+    ident, _ = begin(st, "prompt")
+    with pytest.raises(ValueError, match="zu lang"):
+        claude_tasks.api_task_answer(st, {"id": ident, "text": "x" * (4 * claude_tasks.claude_prompt.MAX_ANSWER + 1)})
+    claude_tasks.api_task_answer(st, {"id": ident, "text": answer(hall("Halle"), hall("Halle"), hall("Halle"))})
+    assert [o["name"] for o in poll(st, ident)["objects"]] == ["Halle", "Halle (2)", "Halle (3)"]
+
+
+def test_not_more_objects_than_allowed(st, monkeypatch):
+    monkeypatch.setattr(claude_tasks, "MAX_OBJECTS", 1)
+    ident, _ = begin(st, "desktop")
+    bridge(st, "task")
+    bridge(st, "object", id=ident, objekt=hall("Halle A"))
+    with pytest.raises(ValueError, match="Mehr als 1 Gebäude"):
+        bridge(st, "object", id=ident, objekt=hall("Halle B"))
+    with pytest.raises(ValueError, match="kein Objekt"):
+        bridge(st, "object", id=ident, objekt="Halle")
+    bridge(st, "object", id=ident, objekt=hall("Halle A", h=12))        # ersetzen geht weiter
+    assert len(poll(st, ident)["objects"]) == 1
+
+
+def test_desktop_searches_looks_and_stops(st, monkeypatch):
+    monkeypatch.setattr(claude_tasks, "_picture", lambda st, task, o: {"caption": o["name"], "type": "image/jpeg", "data": "AAAA"})
+    ident, _ = begin(st, "desktop")
+    bridge(st, "task")
+    assert "Gesucht: Schleuse" in bridge(st, "search", id=ident, suche="Schleuse")["text"]
+    with pytest.raises(ValueError, match="drei Zeichen"):
+        bridge(st, "search", id=ident, suche="ab")
+    bridge(st, "object", id=ident, objekt=hall("Halle A"))
+    assert bridge(st, "shot", id=ident, name="halle a")["images"][0]["caption"] == "Halle A" and bridge(st, "shot", id=ident)["images"]
+    with pytest.raises(ValueError, match="mit diesem Namen"):
+        bridge(st, "shot", id=ident, name="Halle Z")
+    claude_tasks.api_task_stop(st, {"id": ident})
+    with pytest.raises(ValueError):
+        bridge(st, "object", id=ident, objekt=hall("Halle B"))
+
+
+def test_key_way_reads_pages_looks_and_answers_wrong_calls(st, monkeypatch):
+    monkeypatch.setattr(Sample, "text", "\n".join(f"Gebäude {i}: Straße" for i in range(60_000)))
+    monkeypatch.setattr(claude_tasks, "_picture", lambda st, task, o: {"caption": o["name"], "type": "image/jpeg", "data": "AAAA"})
+    ident, fake = work(monkeypatch, st, reply("tool_use", use("auftrag_lesen", "a", seite=2), use("auftrag_lesen", "b", seite=99),
+                                              use("auftrag_objekt", "c", objekt=hall("Halle A")), use("auftrag_ansicht", "d", name="Halle A"),
+                                              use("gibt_es_nicht", "e")), DONE)
+    settled(st, ident)
+    assert "Seite 1 von" in fake.requests[0]["messages"][0]["content"][-1]["text"]
+    results = {r["tool_use_id"]: r for r in fake.requests[1]["messages"][-1]["content"]}
+    assert "Gebäude" in results["a"]["content"] and results["d"]["content"][1]["type"] == "image"
+    assert [k for k, r in results.items() if r.get("is_error")] == ["b", "e"]
+
+
+@pytest.mark.parametrize("bad,text", [(reply("max_tokens"), "keine brauchbare"), (json.JSONDecodeError("kaputt", "", 0), "keine brauchbare"),
+                                      (reply("model_context_window_exceeded"), "zu lang geworden")])
+def test_unusable_replies_end_with_a_reason(st, monkeypatch, bad, text):
+    ident, fake = work(monkeypatch, st, bad, forever=True)
+    assert text in settled(st, ident, "fehler")["problem"] and len(fake.requests) <= 3
+
+
+def test_calls_of_a_cut_reply_are_not_carried_out(st, monkeypatch):
+    ident, fake = work(monkeypatch, st, reply("end_turn", use("auftrag_objekt", objekt=hall("Halle A"))), DONE)
+    assert settled(st, ident)["objects"] == [] and fake.requests[1]["messages"][-1]["content"][0]["is_error"]
+
+
+def test_older_library_gets_the_fallback_as_extra_field(st, monkeypatch):
+    ident, fake = work(monkeypatch, st, DONE)
+    settled(st, ident)
+    plain, seen = fake.stream, []
+
+    def old(**kw):
+        if "fallbacks" in kw:
+            raise TypeError("stream() got an unexpected keyword argument 'fallbacks'")
+        seen.append(kw["extra_body"])
+        fake.replies = [DONE]
+        return plain(**kw)
+
+    fake.beta.messages.stream = old
+    begin(st, "api")
+    ident = list(st.claude_tasks)[-1]
+    settled(st, ident)
+    assert seen == [{"fallbacks": "default"}]
+
+
+def test_view_and_pictures_need_something_to_show(st, monkeypatch, tmp_path):
+    ident, _ = begin(st, "desktop")
+    bridge(st, "task")
+    bridge(st, "object", id=ident, objekt=hall("Halle A"))
+    with pytest.raises(ValueError, match="nicht mehr"):
+        claude_tasks.api_task_view(st, {"id": ident, "object": "weg"})
+    monkeypatch.setattr(Sample, "recipe", lambda self, st, ref, data: None)
+    with pytest.raises(ValueError, match="keine Ansicht"):
+        bridge(st, "shot", id=ident, name="Halle A")
+    monkeypatch.setattr(claude_tasks.claude_prompt, "target_folder", lambda st, name: (None, True))
+    assert claude_tasks.api_task_images(st, {"id": ident}) == {"count": 0, "folder": "", "chosen": True}

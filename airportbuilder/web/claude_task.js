@@ -15,7 +15,7 @@
      ref(): Angaben, die den Auftrag bestimmen (JSON-fähig). take(result, objects): Ergebnis von „Übernehmen“ in den Reiter setzen;
      liefert eine Funktion, die genau das wieder zurücknimmt. hide: true blendet das Fenster nach „Übernehmen“ aus.
      data(): schickt dem Programm vor dem Öffnen und Starten den Stand des Reiters. Er gehört nicht zu ref. */
-  function register(area, h) { KINDS.set(area, { ready: () => true, ref: () => ({}), ...h }); buttons(); }
+  function register(area, h) { KINDS.set(area, { ready: () => true, ...h }); buttons(); }
   function buttons() {
     for (const b of document.querySelectorAll("[data-task]")) {
       const h = KINDS.get(b.dataset.task), off = !h || !h.ready();
@@ -283,5 +283,5 @@
     if (box) box.open = true;
   });
 
-  window.AB_task = { register, open, drop, state: (area = NAV.area) => T.get(area)?.task || null, running: () => [...T.values()].some(running) };
+  window.AB_task = { register, open, drop };
 })();

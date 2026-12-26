@@ -316,3 +316,16 @@ def test_photo_source_without_key_says_so_and_holds_nothing_up(app, ui):
     ui.idle()
     d = ui.page.evaluate("() => api('/api/photo_search', {query: 'Tower', lat: 39.5, lon: 2.5})")
     assert d["photos"] and any("Mapillary: Schlüssel fehlt" in e for e in d["errors"])
+
+
+def test_links_to_sceneries_open_in_the_system_browser(ui, monkeypatch):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url, *a: opened.append(url) or True)
+    ui.scan_frame("sights")
+    ui.step("lm-pick")
+    _check(ui, "Leuchtturm Nord")
+    ui.click("#lm-check")
+    ui.idle()
+    ui.page.locator("#lm-can .lm-more-links a").first.click()
+    ui.idle()
+    assert len(opened) == 1 and opened[0].startswith("https://")
