@@ -12,16 +12,17 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import changes, changes_api, landmark_scan, landmark_sites, landmarks, landmesh, library_api, photo_api, photo_search, userlib
-from .geo import expand_bbox
+from . import changes, changes_api, landmark_groups, landmark_scan, landmark_sites, landmarks, landmesh, library_api, photo_api, photo_search, userlib
+from .geo import clean_ring, expand_bbox, to_local
 from .imagery import find_textures
 from .landmesh import textures
+from .scene import box_mesh
 
 if TYPE_CHECKING:
     from .server import AppState
 
 _lock = threading.Lock()                        # nur ein Bau gleichzeitig
-KEYS = ("id", "name", "group", "cat", "size", "reach", "chambers", "contains", "item", "draft", "photos", "made_note", "kind", "lat", "lon", "height", "default_height", "estimated", "source", "note", "custom", "status", "info")
+KEYS = ("id", "name", "group", "from", "scale", "heading", "cat", "size", "reach", "chambers", "contains", "item", "draft", "photos", "made_note", "kind", "lat", "lon", "height", "default_height", "estimated", "source", "note", "custom", "status", "info")
 
 
 def _public(e: dict) -> dict:
@@ -38,6 +39,13 @@ def _built(st: AppState) -> list[dict]:
             out.append({"change": c["id"], "title": c["title"], "state": g["state"], "size": g["size"],
                         "items": [_public(e) for e in c["landmarks"] if e["id"] in ids]})
     return out
+
+
+def _groups(st: AppState) -> list[dict]:
+    try:
+        return landmark_groups.known(st.root)
+    except ValueError:
+        return []
 
 
 def _find(st: AppState, ident: str) -> dict:
@@ -60,7 +68,7 @@ def api_list(st: AppState, body: dict) -> dict:
         built = _built(st)
     except ValueError:                          # noch kein X-Plane-Ordner: die Kategorien braucht die Seite trotzdem
         built = []
-    return {"items": [_public(e) for e in st.scan.values()], "built": built, "made": _made(st), "cats": cats}
+    return {"items": [_public(e) for e in st.scan.values()], "built": built, "made": _made(st), "cats": cats, "groups": _groups(st)}
 
 
 def api_scan(st: AppState, body: dict) -> dict:
@@ -101,9 +109,23 @@ def _png(img) -> str:
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def _raw_mesh(st: AppState, r: dict, e: dict) -> dict | None:
+    """Netz einer übernommenen Platzierung. Facades haben kein festes Modell, gezeigt wird ihr Umriss als Körper."""
+    path = r["path"].lower()
+    if path.endswith(".obj"):
+        return st.meshes.obj_json(r["path"], st.library())
+    if path.endswith(".fac") and r.get("windings") and len(r["windings"][0]) >= 3:
+        ring = clean_ring([(p[0], p[1]) for p in r["windings"][0]])
+        if len(ring) >= 3:
+            return box_mesh(to_local(ring, (e["lon"], e["lat"])), max(1.0, float(r.get("param") or e["height"]))).to_json(st.textures.key)
+    return None
+
+
 def api_mesh(st: AppState, body: dict) -> dict:
-    """Netz, Textur und Luftbilder der Umgebung für die Vorschau."""
+    """Netz, Textur und Luftbilder der Umgebung für die Vorschau. original: das übernommene Modell, auch wenn es schon ersetzt ist."""
     e = _find(st, str(body["id"]))
+    if body.get("original"):
+        e = next((x for x in landmarks.load_state()["custom"] if x["id"] == e["id"]), e)
     if e.get("model") == "site" and not e.get("item"):
         raise ValueError(f"„{e['name']}“ ist noch nicht erzeugt.")
     ortho = []
@@ -121,13 +143,15 @@ def api_mesh(st: AppState, body: dict) -> dict:
         d = st.meshes.obj_json(userlib.load_item(e["item"])["obj"], st.library())
         if not d:
             raise ValueError("Das Modell konnte nicht gelesen werden.")
-        return {**out, "triangles": len(d["idx"]) // 3, "note": "Eigenes Modell", "mesh": d, "tex": d.get("tex")}
+        return {**out, "scale": e.get("scale") or 1, "triangles": len(d["idx"]) // 3, "note": "Eigenes Modell", "mesh": d, "tex": d.get("tex")}
     if e.get("raw"):
-        path = e["raw"][0]["path"]
-        d = st.meshes.obj_json(path, st.library()) if path.lower().endswith((".obj", ".agp")) else None
-        if not d:
+        found = [d for d in (_raw_mesh(st, r, e) for r in e["raw"]) if d]
+        if not found:
             raise ValueError(f"„{e['name']}“ hat keine 3D-Vorschau. In X-Plane steht es wie im ursprünglichen Paket.")
-        return {**out, "triangles": len(d["idx"]) // 3, "note": "Aus einem vorhandenen Paket", "mesh": d, "tex": d.get("tex")}
+        flat = " Hier als einfacher Körper gezeigt." if any(r["path"].lower().endswith(".fac") for r in e["raw"]) else ""
+        return {**out, "heading": 0 if flat else out["heading"], "scale": e.get("scale") or 1, "triangles": sum(len(d["idx"]) for d in found) // 3,
+                "note": "Aus einem vorhandenen Paket." + flat, "mesh": found[0], "tex": found[0].get("tex"),
+                "more": [{"mesh": d, "tex": d.get("tex")} for d in found[1:]]}
     mesh = landmarks.build_mesh(e)
     return {**out, "triangles": mesh.triangles, "note": e.get("note", ""), "mesh": mesh.json(""), "texture": _png(textures(mesh)[0])}
 
@@ -223,7 +247,8 @@ def api_build(st: AppState, body: dict) -> dict:
         if change is None:
             change, fresh = changes.new(st.settings, st.root, str(body.get("title") or "") or region(st, items)), True
         try:
-            _write(st, change, items)
+            groups = landmark_groups.restrict(landmarks.load_state()["groups"], [e["id"] for e in items])
+            _write(st, change, items, groups)
         except BaseException:
             if fresh:
                 changes.discard(change)
@@ -353,9 +378,14 @@ def _made(st: AppState) -> list[dict]:
 def api_recipe(st: AppState, body: dict) -> dict:
     """Vorlage einer Landmarke für den Baukasten oder „Aus Fotos bauen“."""
     e = _find(st, str(body["id"]))
+    if landmarks.own_model(e["id"]) is None and (e.get("raw") or e.get("model") == "own"):
+        from . import landmark_import
+        return {"recipe": landmark_import.own_recipe(e), "id": None, "neighbors": [], "shadow": e["id"],
+                "notes": ["Das übernommene Modell liegt als Schatten im Baukasten. Ein fertiges Netz lässt sich nicht in Baukörper zerlegen"]}
     if e.get("item"):
         try:
-            return {**photo_api.api_photo_open(st, {"id": e["item"]}), "notes": []}
+            foreign = any(x["id"] == e["id"] and (x.get("raw") or x.get("model") == "own") for x in landmarks.load_state()["custom"])
+            return {**photo_api.api_photo_open(st, {"id": e["item"]}), "notes": [], "shadow": e["id"] if foreign else None}
         except ValueError:                      # Eintrag ohne Vorlage
             e = {k: v for k, v in e.items() if k != "item"}
     recipe, notes = landmark_sites.design(e, st.cache_dir)
@@ -386,6 +416,7 @@ def api_drop(st: AppState, body: dict) -> dict:
             userlib.delete(it["id"])
             state["models"].pop(ident, None)
             deleted = True
+        landmark_groups.release(state, [ident])
     if deleted:
         userlib.register(st.library())
     landmarks.save_state(state)
@@ -425,24 +456,36 @@ def api_commit(st: AppState, body: dict) -> dict:
         raise ValueError("Es ist keine Landmarke ausgewählt.")
     if not body.get("lib") and not body.get("xp"):
         raise ValueError("Bitte ankreuzen, wohin das Landmarkenset soll.")
+    if "group" in body:
+        state, ids = landmarks.load_state(), [e["id"] for e in items]
+        if body["group"]:
+            old = next((g for g in landmark_groups.known(st.root) if g["id"] == body.get("group_id")), None)
+            group = landmark_groups.make(str(body["group"]), [*items, *({"id": i} for i in (old or {"members": []})["members"])], old["id"] if old else "")
+            landmark_groups.store(state, group)
+        else:
+            landmark_groups.release(state, ids)
+        landmarks.save_state(state)
     out: dict = {"count": len(items), "change": None}
     if body.get("lib"):
         for e in items:
             _to_library(st, e)
         userlib.register(st.library())
     if body.get("xp"):
-        out["change"] = api_build(st, {"ids": [e["id"] for e in items], "change": body.get("change")})["change"]
+        out["change"] = api_build(st, {"ids": [e["id"] for e in items], "change": body.get("change"), "title": body.get("group") or ""})["change"]
     return {**api_list(st, {}), **out}
 
 
-def _write(st: AppState, change: changes.Change, items: list[dict]) -> None:
+def _write(st: AppState, change: changes.Change, items: list[dict], groups: list[dict]) -> None:
     g = change["groups"].get("landmarks")
     name = g["items"][0]["name"] if g else landmarks.PACK
     out = Path(g["items"][0]["where"]) if g else change.folder / "pakete" / name
     out.parent.mkdir(parents=True, exist_ok=True)
-    landmarks.build_pack(st.root, items, out, _tool(st), st.log)
-    change["landmarks"] = items
-    changes.set_group(change, "landmarks", [out], f"{len(items)} Landmarke{'n' if len(items) != 1 else ''}",
+    landmarks.build_pack(st.root, items, out, _tool(st), st.log, None, groups)
+    change["landmarks"], change["landmark_groups"] = items, groups
+    count = f"{len(items)} Landmarke{'n' if len(items) != 1 else ''}"
+    if len(groups) == 1 and len(groups[0]["members"]) == len(items):
+        count = f"Gruppe „{groups[0]['name']}“ mit {count}"
+    changes.set_group(change, "landmarks", [out], count,
                       kind="shared", ids=[e["id"] for e in items])
 
 
@@ -458,14 +501,15 @@ def api_import(st: AppState, body: dict) -> dict:
         raise ValueError("Es ist keine Landmarke ausgewählt.")
     if want != set(landmarks.pack_ids(Path(g["items"][0]["where"]))):
         st.log_lines.clear()
-        state, everything = g["state"], c["landmarks"]
-        _write(st, c, items)
+        state, everything, groups = g["state"], c["landmarks"], c.get("landmark_groups") or []
+        _write(st, c, items, landmark_groups.restrict(groups, want))
         c["groups"]["landmarks"]["state"] = state
-        c["landmarks"] = everything
+        c["landmarks"], c["landmark_groups"] = everything, groups
         c.save()
     out = changes_api.api_import(st, {"id": c["id"], "groups": ["landmarks"]})
     state = landmarks.load_state()
     state["made"] = {k: v for k, v in state["made"].items() if k not in want}
+    state["groups"] = [g for g in state["groups"] if set(g["members"]) & set(state["made"])]       # ganz importiert: steht jetzt in der Änderung
     landmarks.save_state(state)
     return out
 

@@ -31,6 +31,7 @@ from .geo import expand_bbox
 from .geo import centroid, point_in_ring
 from .imports import load_import_data, new_import, object_edit, replacement_category
 from . import airports, objmap
+from .landmark_group_api import ROUTES as LANDMARK_GROUP_ROUTES
 from .landmarks_api import ROUTES as LANDMARK_ROUTES
 from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
@@ -753,7 +754,7 @@ POST_ROUTES = {
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
     **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES, **ortho_api.ROUTES,
-    **LANDMARK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES, **route_api.ROUTES,
+    **LANDMARK_ROUTES, **LANDMARK_GROUP_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES, **route_api.ROUTES,
     **region.ROUTES, **photo_search.ROUTES, **refine.ROUTES, **claude_api.ROUTES, **CLAUDE_PROMPT_ROUTES, **CLAUDE_DESKTOP_ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,

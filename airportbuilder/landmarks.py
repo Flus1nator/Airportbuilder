@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from . import __version__, landmark_models, userlib
+from . import __version__, landmark_models, objscale, userlib
 from .dsf import compile_dsf, dsf_text, find_dsftool, tile_name, tile_of, tile_folder, tile_relpath
 from .dsfread import DsfError, DsfItem, read_dsf
 from .geo import centroid, offset_point, point_in_ring, to_local
@@ -117,14 +117,13 @@ def own_model(ident: str, state: dict | None = None) -> dict | None:
 
 def with_model(e: Entry, state: dict | None = None) -> Entry:
     """Lage und Höhe vom eigenen Modell übernehmen, falls es eines gibt."""
-    if e.get("raw"):                            # aus einem fremden Paket, wie es dort stand
-        return e
     it = own_model(e["id"], state)
     if it is None:
-        if e.get("model") == "own" and e.get("item"):       # übernommenes Modell, es kann an mehreren Stellen stehen
+        if e.get("raw") or (e.get("model") == "own" and e.get("item")):     # aus einem fremden Paket, wie es dort stand
             return e
         return {k: v for k, v in e.items() if k not in ("item", "zones")}
     s = it["site"]
+    e = {k: v for k, v in e.items() if k not in ("raw", "scale")}           # durch ein eigenes Modell ersetzt
     return {**e, "item": it["id"], "lat": s["lat"], "lon": s["lon"], "heading": s["heading"], "height": it["height_m"],
             "estimated": False, "zones": it.get("zones") or []}
 
@@ -188,6 +187,7 @@ def _raw(e: Entry, out_dir: Path) -> list[DsfItem]:
             if not (out_dir / home).is_dir():
                 userlib.load_item(iid)                      # verständliche Meldung, wenn der Eintrag gelöscht wurde
                 shutil.copytree(userlib.item_dir(iid), out_dir / home, ignore=shutil.ignore_patterns("item.json", userlib.RECIPE, "foto_*"))
+                objscale.folder(out_dir / home, e.get("scale"))
             it.path = f"{home}/{it.path.rsplit('/', 1)[1]}"
         out.append(it)
     return out
@@ -205,6 +205,7 @@ def build_landmarks(items: Iterable[Entry], out_dir: Path, log: Log = print) -> 
             path = f"objects/landmarken/{e['id']}/{userlib.load_item(e['item'])['obj'].rsplit('/', 1)[1]}"
             shutil.copytree(userlib.item_dir(e["item"]), out_dir / "objects" / "landmarken" / e["id"],
                             ignore=shutil.ignore_patterns("item.json", userlib.RECIPE, "foto_*"))
+            objscale.folder(out_dir / "objects" / "landmarken" / e["id"], e.get("scale"))
             log(f"  {e['name']}: eigenes Modell")
         else:
             m, path = build_mesh(e), f"objects/landmarken/{e['id']}.obj"
