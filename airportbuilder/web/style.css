@@ -250,6 +250,8 @@ body:has(.viewer:not(.hidden)) .update-bar { display: none; }     /* die Bänder
 .leaflet-popup-content { margin: 12px 14px; font-size: 13px; line-height: 1.4; }
 .ap-pop h3 { margin: 0 20px 2px 0; font-size: 16px; }
 .ap-pop h3 b { color: var(--accent); }
+.ap-ends { display: flex; gap: 8px; margin: 8px 0; }
+.ap-ends .btn { flex: 1; }
 .ap-pop .pills { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
 .ap-pop dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 8px 0; }
 .ap-pop dt { color: var(--muted); }
