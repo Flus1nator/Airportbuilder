@@ -172,7 +172,7 @@ async function otRate() {
 function drawSources() {
   const box = $("#or-sources"), items = OT.rates || [];
   const best = ["gut", "mittel", "schlecht"].find((l) => items.some((q) => q.level === l));
-  const rows = [{ key: "", title: "Automatisch", why: "wählt die beste Quelle", level: best }, ...items];
+  const rows = [{ key: "", title: "Automatisch", why: "nimmt die Quelle mit den meisten Bildern", level: best }, ...items];
   // Deckt die gewählte Quelle diese Kacheln nicht ab, nimmt die Prüfung eine andere: dann gilt „Automatisch“
   const chosen = OT.rates && !rows.some((q) => q.key === otSource()) ? "" : otSource();
   const tabbed = rows.some((q) => q.key === chosen) ? chosen : "";
