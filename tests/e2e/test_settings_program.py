@@ -32,7 +32,7 @@ def test_values_survive_a_reload(app, ui):
     ui.reload()
     ui.open_settings("buildings")
     assert ui.page.locator("#set-margin").input_value() == "700" and not ui.page.locator("#set-nrw").is_checked()
-    assert ui.text("#setg-photos-sub") == "Wikimedia Commons"
+    assert ui.text("#setg-photos-sub") == "Wikimedia Commons, Panoramax"
 
 
 def test_newest_version_is_said(ui):

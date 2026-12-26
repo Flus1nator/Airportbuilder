@@ -428,6 +428,7 @@ function renderImports() {
       <div class="muted small">${s.converted ?? "?"} Modell-Platzierungen aus ${s.models ?? "?"} Modellen${nEx ? `, ${nEx} bearbeitet` : ""}.
         ${up ? `${up} Texturen für XP12 aufbereitet.` : (s.enhanced === false ? "Texturen unverändert." : "")}
         ${(s.textures_failed || []).length ? `${s.textures_failed.length} Texturen nicht lesbar.` : ""}</div>
+      ${(s.notes || []).map((n) => `<div class="muted small">${esc(n)}</div>`).join("")}
       <label class="check"><input type="checkbox" data-k="enabled" ${e.enabled ? "checked" : ""}> Beim Bauen verwenden</label>
       <label class="check"><input type="checkbox" data-k="replace_generated" ${e.replace_generated ? "checked" : ""}> Ersetzt erzeugte Gebäude an gleicher Stelle</label>
       <label class="check"><input type="checkbox" data-k="use_library" ${e.use_library !== false ? "checked" : ""}> Zugeordnete Bibliotheksobjekte setzen</label>
@@ -1319,7 +1320,8 @@ function settingsInfo() {
   $("#set-extern-n").textContent = ext ? `${b} von ${ext} an` : "keine geladen";
   $("#setg-sources-sub").textContent = `${a + b} an`;
   $("#setg-xp-sub").textContent = $("#set-root").value ? ["Ordner eingetragen", $("#set-ortho").value && "Ortho-Verzeichnis", $("#set-backup").value && "Backup"].filter(Boolean).join(", ") : "X-Plane-Ordner fehlt noch";
-  $("#setg-photos-sub").textContent = [$("#set-photo-commons").checked && "Wikimedia Commons", $("#set-photo-openverse").checked && "Openverse"].filter(Boolean).join(", ") || "Aus";
+  $("#setg-photos-sub").textContent = [["commons", "Wikimedia Commons"], ["openverse", "Openverse"], ["panoramax", "Panoramax"], ["mapillary", "Mapillary"], ["geograph", "Geograph"]]
+    .filter(([k]) => $("#set-photo-" + k)?.checked).map(([, t]) => t).join(", ") || "Aus";
 }
 $("#tab-settings").addEventListener("change", settingsInfo);
 function fillSettings() {

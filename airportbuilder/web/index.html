@@ -57,11 +57,41 @@
     <ul id="pt-tree" class="pt-tree"></ul>
   </section>
 
+  <section id="ct-root" class="ct-root hidden" role="dialog" aria-labelledby="ct-title" tabindex="-1">
+    <header class="ct-head"><h2 id="ct-title">Mit Claude</h2><span id="ct-way" class="pill"></span><button type="button" id="ct-settings" class="cl-link">in den Einstellungen ändern</button><button type="button" id="ct-close" class="btn tiny" aria-label="Fenster schließen">✕</button></header>
+    <div class="ct-cols">
+      <div class="ct-left">
+        <div id="ct-log" class="ct-log" role="log"></div>
+        <label for="ct-wish">Auftrag</label><textarea id="ct-wish" rows="3" maxlength="8000"></textarea>
+        <div class="muted">Das bekommt Claude mit</div><div id="ct-parts"></div>
+        <button type="button" id="ct-start" class="btn primary wide">Auftrag starten</button>
+        <div id="ct-prompt-box" class="hidden"><label for="ct-prompt">Dieser Text geht an Claude. Du kannst ihn ändern.</label><textarea id="ct-prompt" rows="9" spellcheck="false"></textarea>
+          <div class="action-row"><button type="button" id="ct-copy" class="btn primary">Kopieren</button><button type="button" id="ct-images" class="btn">Bilder speichern</button></div>
+          <label for="ct-answer">Antwort von Claude</label><textarea id="ct-answer" rows="4" placeholder="Antwort hier einfügen (Strg+V)"></textarea>
+          <button type="button" id="ct-read" class="btn wide">Antwort einlesen</button></div>
+        <div id="ct-desktop-box" class="hidden"><ol class="cl-steps small"><li>Beim ersten Mal und nach einem Update des Airportbuilders: die Erweiterung speichern.<br><button type="button" id="ct-ext" class="btn tiny">Erweiterung speichern</button></li>
+          <li>Danach in Claude Desktop unter Einstellungen → Erweiterungen → Erweiterte Einstellungen auf „Erweiterung installieren“ klicken und Airportbuilder.mcpb wählen.</li>
+          <li>In Claude Desktop schreiben: „Lies den Auftrag im Airportbuilder und erledige ihn.“</li></ol></div>
+        <div id="ct-note" class="muted small"></div>
+      </div>
+      <div class="ct-right">
+        <div><b>Ergebnis</b> <span id="ct-count" class="muted" role="status"></span></div>
+        <progress id="ct-bar" class="ct-bar hidden" max="1" value="0" aria-label="Fortschritt"></progress>
+        <div id="ct-problem" class="ct-problem hidden" role="alert"></div>
+        <button type="button" id="ct-more" class="btn wide hidden">Weiterarbeiten lassen</button>
+        <ul id="ct-list" class="ct-list"></ul>
+        <details id="ct-bad" class="hidden"><summary></summary><ul class="small"></ul></details>
+        <div id="ct-shot" class="ct-shot hidden"><img id="ct-img" alt=""></div>
+      </div>
+    </div>
+    <footer class="ct-foot"><span class="muted small grow" id="ct-usage"></span><button type="button" id="ct-undo" class="btn hidden">Rückgängig</button><button type="button" id="ct-stop" class="btn">Abbrechen</button><button type="button" id="ct-take" class="btn primary" disabled>Übernehmen</button></footer>
+  </section>
+
   <aside class="sidebar">
     <section class="area" id="area-airport">
       <header class="area-head"><div class="work-banner hidden" data-banner="airport" role="status"></div>
         <div class="area-title"><h2>Flughafen bearbeiten</h2><button type="button" id="btn-save" class="btn" data-save="airport" disabled>Speichern</button></div><div class="muted small" id="sub-airport">Noch kein Flughafen geöffnet</div>
-        <button type="button" id="btn-close-airport" class="btn tiny hidden">Flughafen schließen</button>
+        <div class="area-acts"><button type="button" id="btn-close-airport" class="btn hidden">Flughafen schließen</button><button type="button" class="btn primary" data-task="airport" disabled>Mit Claude</button></div>
         <button type="button" class="btn wide hidden" data-restore="airport">Letzten Stand öffnen</button></header>
       <div class="steps">
         <section class="step" id="step-airport">
@@ -305,6 +335,7 @@
     <section class="area" id="area-orthos">
       <header class="area-head"><div class="work-banner hidden" data-banner="orthos" role="status"></div>
         <div class="area-title"><h2>Orthos</h2><button type="button" class="btn" data-save="orthos" disabled>Speichern</button></div><div class="muted small" id="sub-orthos">Kacheln und Detailstufe</div>
+        <div class="area-acts"><button type="button" class="btn primary" data-task="orthos" disabled>Mit Claude</button></div>
         <button type="button" class="btn wide hidden" data-restore="orthos">Letzten Stand öffnen</button></header>
       <div class="steps">
         <section class="step" id="step-tiles">
@@ -378,6 +409,7 @@
     <section class="area" id="area-landmarks">
       <header class="area-head"><div class="work-banner hidden" data-banner="landmarks" role="status"></div>
         <div class="area-title"><h2>Landmarken</h2><button type="button" class="btn" data-save="landmarks" disabled>Speichern</button></div><div class="muted small">Ohne Flughafen, für den Rahmen auf der Karte</div>
+        <div class="area-acts"><button type="button" class="btn primary" data-task="landmarks" disabled>Mit Claude</button></div>
         <button type="button" class="btn wide hidden" data-restore="landmarks">Letzten Stand öffnen</button></header>
       <div class="steps" id="tab-landmarks">
         <div class="acts lm-top"><button type="button" id="lm-import-scn" class="btn" aria-expanded="false" aria-controls="li-card">Szenerie importieren …</button></div>
@@ -475,6 +507,7 @@
     <section class="area" id="area-route">
       <header class="area-head"><div class="work-banner hidden" data-banner="route" role="status"></div>
         <div class="area-title"><h2>Anpassung entlang der Route</h2><button type="button" class="btn" data-save="route" disabled>Speichern</button></div><div class="muted small" id="sub-route">Noch keine Route</div>
+        <div class="area-acts"><button type="button" class="btn primary" data-task="route" disabled>Mit Claude</button></div>
         <button type="button" class="btn wide hidden" data-restore="route">Letzten Stand öffnen</button></header>
       <div class="steps">
         <section class="step" id="step-route-plan">
@@ -689,12 +722,14 @@
           <div class="muted small">Automatisch nimmt die Quelle mit den meisten Bildern in der Kachel. An Landesgrenzen ergänzen sich die eingeschalteten Quellen. Weitere Anbieter füllen nur Lücken, außer einer davon ist hier bevorzugt. Dieselbe Wahl wie der Stern bei den Orthos, Schritt 2.</div>
         </div></details>
         <details class="setg" id="setg-claude"><summary>Claude<small id="setg-claude-sub">Noch kein Schlüssel hinterlegt</small></summary><div>
-        <p class="muted small">So kommt „Claude um Hilfe bitten“ zu Claude. Es gilt immer genau ein Weg.</p>
+        <p class="muted small">So kommen „Claude um Hilfe bitten“ und „Mit Claude“ zu Claude. Es gilt immer genau ein Weg.</p>
         <div id="claude-ways" role="radiogroup" aria-label="Weg zu Claude">
           <label class="radio"><input type="radio" name="claude-way" value="prompt" checked><span><b>Prompt kopieren</b><span class="muted">Ohne Schlüssel. Du siehst den Text vorher und fügst ihn selbst bei Claude ein.</span></span></label>
-          <label class="radio"><input type="radio" name="claude-way" value="desktop"><span><b>Claude Desktop</b><span class="muted">Du schreibst in Claude Desktop, der Vorschlag erscheint im Baukasten. Für Windows und macOS.</span></span></label>
-          <label class="radio"><input type="radio" name="claude-way" value="api"><span><b>API-Schlüssel</b><span class="muted">Chat direkt im Baukasten. Abrechnung bei Anthropic nach Nutzung.</span></span></label>
+          <label class="radio"><input type="radio" name="claude-way" value="desktop"><span><b>Claude Desktop</b><span class="muted">Du schreibst in Claude Desktop, das Ergebnis erscheint hier im Programm. Für Windows und macOS.</span></span></label>
+          <label class="radio"><input type="radio" name="claude-way" value="api"><span><b>API-Schlüssel</b><span class="muted">Claude arbeitet direkt im Programm. Abrechnung bei Anthropic nach Nutzung.</span></span></label>
         </div>
+        <label class="check"><input id="claude-auto" type="checkbox"> Geprüfte Vorschläge sofort einsetzen</label>
+        <p class="muted small">Vorschläge mit einem Hinweis wartet das Programm trotzdem ab. Jeder eingesetzte Vorschlag lässt sich mit „Rückgängig“ zurücknehmen.</p>
         <div id="claude-key-box">
         <p class="muted small">Dafür braucht das Programm deinen eigenen API-Schlüssel von Anthropic. Er bleibt auf diesem Rechner und wird nur zum Abruf bei Anthropic verwendet. Abgerechnet wird dort nach Nutzung, unabhängig von einem Claude-Abo.</p>
         <label for="set-claude">API-Schlüssel</label>
@@ -1017,6 +1052,7 @@
 <script src="/static/packtools.js"></script>
 <script src="/static/region.js"></script>
 <script src="/static/claude.js"></script>
+<script src="/static/claude_task.js"></script>
 <script type="module" src="/static/viewer.js"></script>
 <script type="module" src="/static/fotobau.js"></script>
 <script type="module" src="/static/autobau.js"></script>

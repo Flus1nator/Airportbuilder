@@ -76,7 +76,6 @@ label.check input { width: auto; }
 .area-title { display: flex; align-items: center; gap: 8px; }
 .area-title h2 { flex: 1; min-width: 0; }
 .area-head [data-restore] { margin: 8px 0 0; }
-.area-head #btn-close-airport { margin-top: 6px; }
 .work-banner { margin: 0 0 10px; padding: 5px 10px; border-radius: 6px; border: 1px solid; font-size: 13px; font-weight: 600; }
 .work-banner.o { background: #4a3510; color: #ffcf6b; border-color: #8a6414; }
 .work-banner.g { background: #17402b; color: #8ff0bb; border-color: #2a7a4f; }

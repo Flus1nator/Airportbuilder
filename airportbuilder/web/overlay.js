@@ -24,6 +24,7 @@ function overlayReplace(root, unsaved, question) {
 }
 // Alle Ansichten eines Reiters (ohne Angabe: alle) schließen
 function closeOverlays(area) {
+  window.AB_task?.drop(area);           // Aufträge „Mit Claude“ gehören ebenso zum Reiter
   for (const [root, o] of [...OVERLAYS].reverse()) {
     if (area && o.area !== area) continue;
     OVERLAYS.delete(root);

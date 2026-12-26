@@ -272,6 +272,8 @@
     const use = button("Einsetzen", "btn accent", () => decide(true)), drop = button("Verwerfen", "btn", () => decide(false));
     use.dataset.use = drop.dataset.drop = p.id || "";
     row.append(use, drop);
+    // Auf Wunsch gleich einsetzen, aber nie mit Hinweis und nie über eine Änderung von Hand hinweg
+    if (S.settings?.claude_auto && !(p.notes || []).length && JSON.stringify(C.opts.getRecipe().bodies) === sentBodies) queueMicrotask(() => decide(true));
     return make("div", { className: "cl-card" }, [make("p", { textContent: p.summary }), row, state]);
   }
 
@@ -399,7 +401,7 @@
   function extensionHint() {
     if (!el("claude-ext-hint")) {
       el("claude-ways").after(make("div", { id: "claude-ext-hint", className: "muted small",
-        textContent: "Die Erweiterung speicherst du im Baukasten unter „Claude um Hilfe bitten“." }));
+        textContent: "Die Erweiterung speicherst du im Baukasten unter „Claude um Hilfe bitten“ oder im Fenster „Mit Claude“." }));
     }
     return el("claude-ext-hint");
   }
@@ -411,6 +413,7 @@
     el("setg-claude-sub").textContent = WAYS[way];
     el("claude-key-box").classList.toggle("hidden", way !== "api");
     extensionHint().classList.toggle("hidden", way !== "desktop");
+    if (el("claude-auto")) el("claude-auto").checked = !!S.settings?.claude_auto;
   }
 
   async function chooseWay(e) {
@@ -452,6 +455,11 @@
   function wire() {
     if (!el("set-claude")) return;
     for (const r of document.querySelectorAll('input[name="claude-way"]')) r.addEventListener("change", chooseWay);
+    el("claude-auto").addEventListener("change", async (e) => {
+      try { S.settings = (await api("/api/settings", { claude_auto: e.target.checked })).settings; }
+      catch (ex) { alert(ex.message); }
+      showWay();
+    });
     el("set-claude").addEventListener("change", save);
     el("set-claude-test").addEventListener("click", async () => {
       if (await (el("set-claude").value.trim() ? save() : saving) === false) return;
@@ -468,7 +476,7 @@
     settings();
   }
 
-  window.AB_claude = { open, close, park, unpark, settings, sent: () => C.sent, reported: () => C.seen };
+  window.AB_claude = { WAYS, chosenWay, open, close, park, unpark, settings, sent: () => C.sent, reported: () => C.seen };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
   else wire();
 })();
