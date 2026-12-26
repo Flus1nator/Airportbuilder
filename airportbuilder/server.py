@@ -45,6 +45,7 @@ from .replace import ROUTES as REPLACE_ROUTES
 from .claude_prompt import ROUTES as CLAUDE_PROMPT_ROUTES
 from .claude_desktop import ROUTES as CLAUDE_DESKTOP_ROUTES
 from .claude_tasks import ROUTES as CLAUDE_TASK_ROUTES
+from . import claude_landmarks, claude_routes  # noqa: F401  (melden ihre Auftragsarten an)
 from .subtypes import SUBTYPES, for_ui
 from .scene import MeshStore, TextureStore, base_scene, building_scene
 from .imagery import dds_to_jpeg, find_textures, texture_preview
