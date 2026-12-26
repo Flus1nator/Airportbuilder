@@ -7,19 +7,18 @@ function lmStoredCats() {
     const cats = JSON.parse(localStorage.getItem("ab-lm-cats"));
     if (Array.isArray(cats)) return new Set(cats);
   } catch { /* gilt wie nie gespeichert */ }
-  return new Set(["lock", "sights", "stadium", "industry", "harbour"]);
+  return new Set(["lock", "sights", "stadium", "industry", "harbour", "attraction", "church", "heliport"]);
 }
 
 const LM = {
-  cats: [{ id: "lock", title: "Schleusen", color: "#4fd0ff" }, { id: "sights", title: "Wahrzeichen", color: "#ffd45e" }, { id: "stadium", title: "Stadien", color: "#ff8fb0" },
-    { id: "industry", title: "Industrie und Kraftwerke", color: "#ff9d5c" }, { id: "harbour", title: "Häfen", color: "#9fe07a" }],
+  cats: [],                                   // Kategorien mit Titel und Farbe kommen vom Server (lmCats)
   want: lmStoredCats(),
   items: [], on: new Set(), can: new Map(), build: new Set(), photos: new Map(), made: [], off: new Set(), sel: null, open: new Set(), built: [],
   layer: L.layerGroup(), pins: new Map(), picking: false, title: "", change: "", notes: [], scanned: false,
 };
 const lmHere = () => inArea("landmarks");
 const lmItem = (id) => LM.made.find((x) => x.id === id) || LM.items.find((x) => x.id === id) || LM.built.flatMap((b) => b.items).find((x) => x.id === id);
-const lmCat = (it) => LM.cats.find((c) => c.id === (it.cat || "sights")) || LM.cats[1];
+const lmCat = (it) => LM.cats.find((c) => c.id === (it.cat || "sights")) || { id: "sights", title: "Wahrzeichen", color: "#ffd45e" };
 const lmNum = (v) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 });
 const lmMade = (id) => LM.made.some((x) => x.id === id);
 const lmOrder = () => LM.cats.filter((c) => LM.items.some((x) => lmCat(x) === c));
@@ -57,6 +56,12 @@ map.on("move zoom resize", showFrame);
 function drawCats() {
   $("#lm-cats").innerHTML = LM.cats.map((c) => `<button type="button" class="chip${LM.want.has(c.id) ? " on" : ""}" data-cat="${c.id}" aria-pressed="${LM.want.has(c.id)}" style="--c:${c.color}">${c.title}</button>`).join("");
 }
+let lmCatsAsked = null;
+function lmCats() {
+  lmCatsAsked ||= api("/api/landmarks", {}).then((d) => { LM.cats = d.cats; drawCats(); drawLegend(); }).catch((x) => { lmCatsAsked = null; console.warn(x.message); });
+  return lmCatsAsked;
+}
+lmCats();
 $("#lm-cats").addEventListener("click", (e) => {
   const c = e.target.dataset.cat;
   if (!c) return;
@@ -71,6 +76,7 @@ function lmTake(d, title, change = "") {
   LM.notes = [d.note, d.more ? `${d.more} weniger auffällige Bauwerke sind nicht aufgeführt. Näher heranzoomen zeigt sie.` : ""].filter(Boolean);
 }
 async function lmScan(body, title, change = "") {
+  await lmCats();
   const d = await withBusy("Karte und vorhandene Szenerie werden untersucht. Das kann eine Minute dauern …", () => api("/api/landmarks_scan", body));
   if (!d) return;
   lmTake(d, title, change);
@@ -85,6 +91,9 @@ $("#lm-scan").addEventListener("click", () => lmScan({ bbox: frameBox().bbox, ca
 // ------------------------------------------------------------------ 2. Funde auswählen
 function lmFacts(it) {
   if (it.cat === "lock") return `${it.chambers > 1 ? `${it.chambers} Kammern` : "1 Kammer"}, ${lmNum(it.size)} m lang`;
+  if (it.cat === "heliport") return "Platte mit H und Windsack";
+  if (it.cat === "church" || it.cat === "attraction") return `Grundriss rund ${lmNum(it.reach * 2)} m groß`;
+  if (it.contains?.length) return `Gelände rund ${lmNum(it.reach * 2)} m groß, mit ${it.contains.length === 1 ? "einem weiteren Fund" : `${it.contains.length} weiteren Funden`} darauf`;
   if (it.reach && !it.height) return `Gelände rund ${lmNum(it.reach * 2)} m groß`;
   return `${it.group !== lmCat(it).title && it.group !== "Mallorca" ? `${esc(it.group)}, ` : ""}${it.estimated ? "ca. " : ""}${lmNum(it.height)} m hoch`;
 }
@@ -298,6 +307,7 @@ function drawPins() {
   }
 }
 async function lmLoad() {
+  await lmCats();
   try { const d = await api("/api/landmarks", {}); LM.built = d.built; LM.made = d.made; } catch (_) { LM.built = []; }
   lmDraw();
 }

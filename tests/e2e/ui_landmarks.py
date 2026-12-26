@@ -81,7 +81,7 @@ class LandmarksUi(BaseUi):
         self.area("landmarks")
         self.step("lm-area")
         self._view(lat, lon, zoom)
-        for cat in ("lock", "sights", "stadium", "industry", "harbour"):
+        for cat in ("lock", "sights", "stadium", "industry", "harbour", "attraction", "church", "heliport"):
             chip = self.page.locator(f'#lm-cats [data-cat="{cat}"]')
             if (chip.get_attribute("aria-pressed") == "true") != (cat in cats):
                 self.click(f'#lm-cats [data-cat="{cat}"]')
