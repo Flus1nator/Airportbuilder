@@ -6,8 +6,20 @@ for (const type of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown
   addEventListener(type, () => { until = performance.now() + BUSY; }, { capture: true, passive: true });
 }
 
+// Eine verdeckte Ansicht zeichnet nicht und gibt ihren Bildspeicher frei, in großen Fenstern sind das mehrere Hundert MB
+function parked(view) {
+  const r = view.renderer, c = r.domElement, one = Math.ceil(r.getPixelRatio()), covered = getComputedStyle(c).visibility === "hidden";
+  const small = c.width <= one && c.height <= one;
+  if (covered && !small) {                              // auch wenn das Fenster zwischendurch seine Größe ändert
+    view.parked = [c.width / r.getPixelRatio(), c.height / r.getPixelRatio()];
+    r.setSize(1, 1, false);
+  } else if (!covered && small && view.parked) r.setSize(...view.parked, false);
+  return covered;
+}
+
 /* view: { renderer, scene, camera }. moved: Kamera oder Modell bewegen sich gerade von selbst. */
 export function showFrame(view, moved = false) {
+  if (parked(view)) return;
   const c = view.renderer.domElement, size = `${c.width}x${c.height}`, now = performance.now();
   const last = view.drawn;
   if (last && !last.cost) last.cost = now - last.from;       // Gezeichnet wird nebenher: Erst der nächste Aufruf zeigt, wie lange es gedauert hat
