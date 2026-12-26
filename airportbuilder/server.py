@@ -45,6 +45,7 @@ from .replace import ROUTES as REPLACE_ROUTES
 from .claude_prompt import ROUTES as CLAUDE_PROMPT_ROUTES
 from .claude_desktop import ROUTES as CLAUDE_DESKTOP_ROUTES
 from .claude_tasks import ROUTES as CLAUDE_TASK_ROUTES
+from .claude_airport import ROUTES as CLAUDE_AIRPORT_ROUTES      # meldet auch die Auftragsart an
 from .subtypes import SUBTYPES, for_ui
 from .scene import MeshStore, TextureStore, base_scene, building_scene
 from .imagery import dds_to_jpeg, find_textures, texture_preview
@@ -764,7 +765,7 @@ POST_ROUTES = {
     **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES, **ortho_api.ROUTES,
     **LANDMARK_ROUTES, **LANDMARK_GROUP_ROUTES, **PACK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES, **route_api.ROUTES,
     **region.ROUTES, **photo_search.ROUTES, **refine.ROUTES, **claude_api.ROUTES, **CLAUDE_PROMPT_ROUTES, **CLAUDE_DESKTOP_ROUTES,
-    **CLAUDE_TASK_ROUTES,
+    **CLAUDE_TASK_ROUTES, **CLAUDE_AIRPORT_ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
     "/api/pick_folder": api_pick_folder,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,

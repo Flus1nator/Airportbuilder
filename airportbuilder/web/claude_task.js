@@ -13,7 +13,8 @@
 
   /* area: Reiter. kind: Name der Art im Programm (claude_tasks.KINDS). ready(): Knopf „Mit Claude“ ist möglich.
      ref(): Angaben, die den Auftrag bestimmen (JSON-fähig). take(result, objects): Ergebnis von „Übernehmen“ in den Reiter setzen;
-     liefert eine Funktion, die genau das wieder zurücknimmt. hide: true blendet das Fenster nach „Übernehmen“ aus. */
+     liefert eine Funktion, die genau das wieder zurücknimmt. hide: true blendet das Fenster nach „Übernehmen“ aus.
+     data(): schickt dem Programm vor dem Öffnen und Starten den Stand des Reiters. Er gehört nicht zu ref. */
   function register(area, h) { KINDS.set(area, { ready: () => true, ref: () => ({}), ...h }); buttons(); }
   function buttons() {
     for (const b of document.querySelectorAll("[data-task]")) {
@@ -28,6 +29,8 @@
   async function open(area = NAV.area, more = {}) {
     const h = KINDS.get(area);
     if (!h || !h.ready()) return;
+    const sent = Promise.resolve(h.data?.());
+    sent.catch(() => {});               // wird unten abgewartet; beim Wiederöffnen genügt der alte Stand
     const ref = { ...h.ref(), ...more.ref }, key = JSON.stringify(ref), old = T.get(area);
     if (old?.task && old.key === key) { old.open = true; if (more.wish) old.wish = more.wish; show(); return; }
     if (old && running(old) && !confirm("Hier läuft noch ein anderer Auftrag. Er wird beendet. Fortfahren?")) { old.open = true; show(); return; }
@@ -36,6 +39,7 @@
     T.set(area, t);
     show();
     try {
+      await sent;
       const d = await api("/api/task_open", { kind: h.kind, ref, wish: more.wish || "" });
       if (T.get(area) !== t) return;
       Object.assign(t, { task: d.task, greeting: d.greeting, parts: d.parts, wish: d.wish, busy: false });
@@ -150,6 +154,8 @@
     const t = here(), wish = el("wish").value.trim();
     if (!t?.task || t.busy) return;
     t.wish = wish; t.busy = true; draw(t);
+    try { await KINDS.get(t.area).data?.(); }
+    catch (e) { t.busy = false; say(t, "error", e.message); return; }
     const d = await call(t, "/api/task_start", { wish, without: [...t.off] });
     t.busy = false;
     if (d) {
