@@ -86,7 +86,10 @@ async function showAirport(a) {
       ${row("Tower", p.tower ? esc(p.tower) + " MHz" : "")}
       ${row("Installiert", packs.join("<br>"))}
       <dt>Verfügbar bei</dt><dd data-scn class="muted">wird gesucht …</dd></dl>
-    <button class="btn primary" data-open-ap>${isOpen ? "Bereits geöffnet: zum Airport" : `${esc(p.icao || p.id)} öffnen`}</button>`;
+    <div class="ap-ends"><button type="button" class="btn" data-end="from">Start</button><button type="button" class="btn" data-end="to">Ziel</button></div>
+    <button class="btn primary wide" data-open-ap>${isOpen ? "Bereits geöffnet: zum Airport" : `${esc(p.icao || p.id)} öffnen`}</button>`;
+  // Start oder Ziel für den Routenplaner, ohne ICAO-Code mit der Kennung von X-Plane
+  el.querySelectorAll("[data-end]").forEach((b) => b.addEventListener("click", () => { map.closePopup(); routeEnd(b.dataset.end, p.icao || p.id); }));
   el.querySelector("[data-open-ap]").addEventListener("click", () => {
     map.closePopup();
     if (isOpen) { goArea("airport"); map.setView(S.layout.center, 15); return; }

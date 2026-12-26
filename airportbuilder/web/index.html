@@ -344,6 +344,9 @@
                 <label>Detailstufe <select id="ot-zl"><option value="19">Sehr hoch, ZL19</option><option value="18" selected>Hoch, ZL18</option><option value="17">ZL17</option><option value="16">Mittel, ZL16</option><option value="15">ZL15</option><option value="14">Niedrig, ZL14</option></select></label>
                 <label>Bereich <select id="ot-area"><option value="fine">nur feinste Flächen</option><option value="all">ganze Kachel</option></select></label>
               </div>
+              <div class="muted small" id="or-source-label">Bildquelle, Stern = Favorit</div>
+              <div id="or-sources" class="or-sources" role="radiogroup" aria-labelledby="or-source-label"></div>
+              <div id="or-source-note" class="muted small" role="status"></div>
               <label class="check"><input id="ot-with-lm" type="checkbox"> Landmarken in diesen Kacheln mit erzeugen</label>
               <div class="muted small">Aus: Es entstehen nur Orthos. An: Nach den Orthos erscheint die Auswahl der Landmarken.</div>
               <label class="check"><input id="or-ahead" type="checkbox" checked> Schon während der Vorschau laden</label>
@@ -679,7 +682,7 @@
             <div class="muted small">Google, Bing und Esri untersagen in ihren Bedingungen das Speichern der Bilder und können den Abruf sperren. Einschalten geschieht auf eigene Verantwortung. Solche Orthos und die Anbieterdatei bitte nicht weitergeben.</div>
           </details>
           <label>Bevorzugte Quelle, wo es mehrere gibt <select id="set-source"></select></label>
-          <div class="muted small">Automatisch nimmt die Quelle mit den meisten Bildern in der Kachel. An Landesgrenzen ergänzen sich die eingeschalteten Quellen. Weitere Anbieter füllen nur Lücken, außer einer davon ist hier bevorzugt.</div>
+          <div class="muted small">Automatisch nimmt die Quelle mit den meisten Bildern in der Kachel. An Landesgrenzen ergänzen sich die eingeschalteten Quellen. Weitere Anbieter füllen nur Lücken, außer einer davon ist hier bevorzugt. Dieselbe Wahl wie der Stern bei den Orthos, Schritt 2.</div>
         </div></details>
         <details class="setg" id="setg-claude"><summary>Claude<small id="setg-claude-sub">Noch kein Schlüssel hinterlegt</small></summary><div>
         <p class="muted small">So kommt „Claude um Hilfe bitten“ zu Claude. Es gilt immer genau ein Weg.</p>

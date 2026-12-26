@@ -214,6 +214,17 @@ body:has(.texedit:not(.hidden)) .viewer:not(.texedit) { visibility: hidden; }
 .scn-item .btn { margin-top: 6px; }
 .pill.free { background: #1f4d2c; color: #b7f0c4; }
 .pill.pay { background: #4d3f1f; color: #f3dca5; }
+/* Orthos, Schritt 2: Bildquellen mit Stern und Einstufung */
+.or-sources { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
+.or-src { display: flex; align-items: center; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.or-src.on { border-color: var(--accent); }
+.or-src button { background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; }
+.or-src .or-star { padding: 8px 4px 8px 10px; font-size: 16px; color: var(--muted); }
+.or-src .or-star[aria-pressed="true"] { color: var(--warn); }
+.or-src .or-pick { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; padding: 6px 10px 6px 6px; text-align: left; }
+.or-pick > span:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.or-pick b { font-weight: 500; }
+.or-src button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .scn-links { padding-left: 18px; margin: 4px 0 0; }
 .scn-links a { color: var(--accent); }
 #scn-hidden { padding-left: 18px; }
@@ -247,6 +258,8 @@ body:has(.viewer:not(.hidden)) .update-bar { display: none; }     /* die Bänder
 .leaflet-popup-content { margin: 12px 14px; font-size: 13px; line-height: 1.4; }
 .ap-pop h3 { margin: 0 20px 2px 0; font-size: 16px; }
 .ap-pop h3 b { color: var(--accent); }
+.ap-ends { display: flex; gap: 8px; margin: 8px 0; }
+.ap-ends .btn { flex: 1; }
 .ap-pop .pills { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
 .ap-pop dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 8px 0; }
 .ap-pop dt { color: var(--muted); }

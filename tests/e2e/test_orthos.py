@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from airportbuilder import ortho_api, ortho_build, ortho_sources, server
+from airportbuilder import ortho_api, ortho_build, ortho_rate, ortho_sources, server, settings
 from airportbuilder.dsf import tile_relpath
 from airportbuilder.ortho_grid import Cell
 
@@ -250,3 +250,57 @@ def test_other_choice_ends_the_preparation_and_the_switch_cleans_up(app, ui):
     ui.idle()
     assert not (app.root / "Output" / "Airportbuilder" / "_vorab").exists()
     assert app.state.settings["ortho_ahead"] is False
+
+
+def _two_sources(app, ui, monkeypatch):
+    """PNOA und ein nachgebildeter eigener Anbieter, der nur bis ZL15 reicht."""
+    monkeypatch.setattr(ortho_rate, "capture_date", lambda *_: "")      # sonst hinge die Farbe vom heutigen Datum ab
+    ui.net._hosts["luftbild.example"] = "luftbilder"
+    app.state.settings.update(ortho_providers=[{"key": "UEBUNG", "title": "Eigene Quelle", "max_zl": 15,
+                                                "url": "https://luftbild.example/{z}/{x}/{y}.jpg"}],
+                              ortho_provider_origin="eigene", ortho_sources={"UEBUNG": True})
+    ui.open()
+    ui.area("orthos")
+    ui.type_tile("+39+003")
+    ui.step("scope")
+    ui.pick("#ot-zl", "16")
+    ui.idle()
+
+
+def _source(ui, key):
+    return ui.page.locator(f'#or-sources [data-pick="{key}"]')
+
+
+def test_new_source_reloads_preview_and_size(app, ui, monkeypatch):
+    _two_sources(app, ui, monkeypatch)
+    assert "gut" in _source(ui, "PNOA").text_content() and "mittel" in _source(ui, "UEBUNG").text_content()
+    assert _source(ui, "").get_attribute("aria-checked") == "true"
+    ui.click("#or-plan")
+    ui.idle()
+    first = ui.page.evaluate("RT.plan.version")
+    assert "PNOA" in ui.text("#rt-tiles")
+    ui.step("scope")
+    _source(ui, "UEBUNG").focus()
+    _source(ui, "UEBUNG").press("Enter")                    # mit der Tastatur
+    ui.idle()
+    assert ui.page.evaluate("RT.plan.version") != first and "Eigene Quelle" in ui.text("#rt-tiles")
+    assert "auf der Festplatte" in ui.text("#or-note") and ui.page.locator("#body-scope").is_visible()
+
+
+def test_star_survives_a_reload_and_is_the_setting(app, ui, monkeypatch):
+    _two_sources(app, ui, monkeypatch)
+    ui.click('#or-sources [data-star="UEBUNG"]')
+    ui.idle()
+    assert settings.load_settings()["ortho_source"] == "UEBUNG" and ui.page.locator("#set-source").input_value() == "UEBUNG"
+    assert _source(ui, "").get_attribute("aria-checked") == "true"       # der Stern wählt nicht um
+    ui.open()
+    ui.area("orthos")
+    ui.type_tile("+39+003")
+    ui.step("scope")
+    ui.idle()
+    assert ui.page.locator('#or-sources [data-star="UEBUNG"]').get_attribute("aria-pressed") == "true"
+    assert _source(ui, "UEBUNG").get_attribute("aria-checked") == "true"
+    ui.click('#or-sources [data-star=""]')                  # auch „Automatisch“ lässt sich merken
+    ui.idle()
+    assert settings.load_settings()["ortho_source"] == ""
+    assert ui.page.locator('#or-sources [data-star=""]').get_attribute("aria-pressed") == "true"

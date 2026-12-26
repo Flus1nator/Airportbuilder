@@ -2,7 +2,8 @@
 "use strict";
 
 const PROFILE = -1;          // Qualitätsstufe „Flugprofil optimiert“
-const RT = { route: null, rules: "vfr", plan: null, renew: new Set(), group: L.featureGroup().addTo(map), grid: L.layerGroup(), img: null, timer: null };
+// ends: Start („from“) und Ziel („to“), die neu gewählt oder eingetippt sind
+const RT = { route: null, rules: "vfr", plan: null, renew: new Set(), ends: new Set(), group: L.featureGroup().addTo(map), grid: L.layerGroup(), img: null, timer: null };
 // Detailstufen von grob nach fein
 const ZL_COLORS = { 14: "#6a6fc9", 15: "#4a93d4", 16: "#2fb3ad", 17: "#7fcb5b", 18: "#f5d442", 19: "#ff9a3c" };
 window.RT = RT;
@@ -32,6 +33,7 @@ function setRoute(r, keepView) {
 }
 function showRoute() {
   const r = RT.route, single = isSingle();
+  RT.ends.clear();                                // nach jeder neuen Strecke beginnt die Wahl von Start und Ziel von vorn
   $("#rt-edit").classList.toggle("hidden", !r || single);
   $("#rt-width-row").classList.toggle("hidden", single);
   $("#rt-length").classList.toggle("hidden", !r || single);
@@ -163,11 +165,22 @@ for (const id of ["#rt-alt", "#rt-width"]) $(id).addEventListener("change", () =
 const cruise = () => Number($("#rt-alt").value) || 5000;
 
 // ------------------------------------------------------------------ Planen, SimBrief, Optimieren, Export
-$("#rt-find").addEventListener("submit", async (e) => {
-  e.preventDefault();
+async function findRoute() {
   const d = await withBusy("Route wird gesucht …", () => api("/api/route/find", { from: $("#rt-from").value, to: $("#rt-to").value, vfr: RT.rules === "vfr", cruise_ft: cruise() }));
   if (d) setRoute(d);
-});
+}
+$("#rt-find").addEventListener("submit", (e) => { e.preventDefault(); findRoute(); });
+const END_BOX = { from: "#rt-from", to: "#rt-to" };
+for (const [end, box] of Object.entries(END_BOX)) $(box).addEventListener("input", () => { if ($(box).value.trim()) RT.ends.add(end); else RT.ends.delete(end); });
+// „Start“ oder „Ziel“ aus dem Steckbrief eines Flughafens. Erst wenn beides feststeht, geht es in den Reiter „Route“
+async function routeEnd(end, code) {
+  $(END_BOX[end]).value = code;
+  RT.ends.add(end);
+  if (RT.ends.size < 2) { hintBriefly(end === "from" ? `Start: ${code}. Jetzt noch das Ziel wählen.` : `Ziel: ${code}. Jetzt noch den Start wählen.`); return; }
+  if (typeof navLeave === "function" && !await navLeave("route")) return;
+  go("route-plan");
+  await findRoute();
+}
 $("#rt-sb").addEventListener("click", () => {
   const open = $("#rt-sb-box").classList.toggle("hidden") === false;
   $("#rt-sb").setAttribute("aria-expanded", open);
