@@ -185,6 +185,12 @@ def test_archive(ui, app, tmp_path):
     ui.pick("#ch-archive-by", "icao")
     assert ui.page.locator(group).get_attribute("open") is not None
 
+    # Aufklappen und sofort neu zeichnen: Der Browser meldet das Aufklappen erst einen Augenblick später
+    ui.pick("#ch-archive-by", "type")
+    ui.page.evaluate("() => { document.querySelector('#ch-archive-list summary').click(); drawChanges(); }")
+    assert ui.page.locator(group).get_attribute("open") is not None
+    ui.pick("#ch-archive-by", "icao")
+
     ui.plan_route()                                         # derselbe Flug noch einmal: gleiches Ziel
     second = ui.save_to_fms()
     ui.area("changes")

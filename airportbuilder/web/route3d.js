@@ -140,7 +140,7 @@ async function patch(p, version, no) {
   const key = `${p.zl}/${p.x}/${p.y}`, have = F.meshes.get(key);
   if (have && have.userData.px >= p.px) return;
   const q = new URLSearchParams({ z: p.zl, x: p.x, y: p.y, px: p.px, v: version, t: window.AB_TOKEN });
-  const tex = await new THREE.TextureLoader().loadAsync(`/api/route/texture?${q}`);
+  const tex = await window.AB_pictureSlot(() => new THREE.TextureLoader().loadAsync(`/api/route/texture?${q}`));
   if (no !== F.no) { tex.dispose(); return; }
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = F.renderer.capabilities.getMaxAnisotropy();

@@ -8,7 +8,7 @@ import types
 import pytest
 
 from airportbuilder import app as program
-from airportbuilder import instance, ortho_build, server, update
+from airportbuilder import instance, ortho_api, ortho_build, server, update
 
 
 
@@ -44,6 +44,34 @@ def test_page_reloads_itself_when_the_new_program_answers(app, ui, spawned):
     app.restart()                                   # spielt den neuen Prozess: gleiche Adresse, neue Kennung
     ui.page.wait_for_function("window.alt === undefined && window.__ab && window.__ab.pending === 0")
     ui.page.locator("#btn-restart").wait_for()
+
+
+def test_slow_preview_pictures_leave_room_for_the_buttons(app, ui, monkeypatch):
+    """Der Browser hält sechs Verbindungen. Hängende Vorschaubilder belegten alle, dann tat „Beenden“ eine Minute lang nichts."""
+    go, now, most, lock = threading.Event(), [], [0], threading.Lock()
+
+    def hangs(o, z, x, y):
+        with lock:
+            now.append((z, x, y))
+            most[0] = max(most[0], len(now))
+        go.wait(60)
+        with lock:
+            now.remove((z, x, y))
+
+    monkeypatch.setattr(ortho_api, "preview_tile", hangs)
+    ui.scan_region("+39+002")
+    ui.page.locator("#rg-tips button[data-tip]").first.click()
+    try:
+        ui.page.wait_for_function("() => window.RT && !!RT.img && map.hasLayer(RT.img)")
+        while not now:
+            ui.page.evaluate("() => new Promise((ok) => requestAnimationFrame(ok))")
+        busy = "() => fetch('/api/ping', { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false)"
+        assert ui.page.evaluate(busy), "neben den Bildern kommt keine Anfrage mehr durch"
+        assert 1 <= most[0] <= 4
+    finally:
+        go.set()
+    ui.page.wait_for_function("() => !RT.img.isLoading()")            # danach kommen alle an die Reihe
+    assert ui.page.evaluate("() => Object.keys(RT.img._tiles).length") > 4
 
 
 @pytest.mark.parametrize("button,title,go", [("#btn-restart", "Neu starten?", "Trotzdem neu starten"),     # F3

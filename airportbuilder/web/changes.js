@@ -98,6 +98,8 @@ function drawArchive() {
   const sets = new Map();
   old.forEach((c) => keys(c).forEach((k) => sets.set(k, [...(sets.get(k) || []), c])));
   $("#ch-archive").classList.toggle("hidden", !old.length);
+  // „toggle“ meldet der Browser erst nach dem Aufklappen, bis dahin gilt, was gerade zu sehen ist
+  $$("#ch-archive-list details").forEach((d) => CH.open[d.open ? "add" : "delete"](d.dataset.key));
   $("#ch-archive-list").innerHTML = [...sets.keys()].sort((a, b) => a.localeCompare(b, "de")).map((k, i) => {
     const rows = sets.get(k);
     return `<details class="setg" data-key="${esc(`${by}|${k}`)}"${CH.open.has(`${by}|${k}`) ? " open" : ""}><summary>${esc(k)}<small>${rows.length} ${rows.length === 1 ? "Eintrag" : "Einträge"}</small></summary>${rows.map((c) => card(c, `g${i}`)).join("")}</details>`;

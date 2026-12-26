@@ -435,9 +435,38 @@ function renderProfile() {
     .map((z) => `<span><i style="background:${ZL_COLORS[z]}"></i>ZL${z}: ${n[z]} Texturen</span>`).join("");
 }
 
+// Der Browser hält sechs Verbindungen zum Programm. Vorschaubilder warten auf das Internet und bekommen zusammen höchstens
+// vier davon, sonst käme zum Beispiel „Beenden“ nicht mehr durch. start liefert ein Promise, danach ist der Platz wieder frei.
+const PICTURES = { most: 4, now: 0, queue: [] };
+function pictureSlot(start) {
+  return new Promise((ok, bad) => { PICTURES.queue.push(() => start().then(ok, bad)); nextPicture(); });
+}
+function nextPicture() {
+  while (PICTURES.now < PICTURES.most && PICTURES.queue.length) {
+    PICTURES.now += 1;
+    PICTURES.queue.shift()().finally(() => { PICTURES.now -= 1; nextPicture(); });
+  }
+}
+window.AB_pictureSlot = pictureSlot;
+const PreviewTiles = L.TileLayer.extend({
+  createTile(coords, done) {
+    const img = document.createElement("img"), url = this.getTileUrl(coords);
+    img.alt = "";
+    pictureSlot(() => new Promise((ok) => {
+      if (img.gone) { ok(); return; }                          // inzwischen weggeschoben
+      const end = (e) => { ok(); done(e.type === "error" ? e : null, img); };
+      img.addEventListener("load", end, { once: true });
+      img.addEventListener("error", end, { once: true });
+      img.src = url;
+    }));
+    return img;
+  },
+});
+
 function drawPlan() {
-  RT.img = L.tileLayer(`/api/route/tile?z={z}&x={x}&y={y}&v=${RT.plan.version}&t=${encodeURIComponent(TOKEN)}`, { minZoom: 10, maxZoom: 21, maxNativeZoom: 21,
+  RT.img = new PreviewTiles(`/api/route/tile?z={z}&x={x}&y={y}&v=${RT.plan.version}&t=${encodeURIComponent(TOKEN)}`, { minZoom: 10, maxZoom: 21, maxNativeZoom: 21,
     attribution: [...new Set(RT.plan.tiles.map((t) => t.credit).filter(Boolean))].map(esc).join(", ") });
+  RT.img.on("tileunload", (e) => { e.tile.gone = true; });
   const canvas = L.canvas({ padding: .3 });
   for (const t of RT.plan.tiles) {
     const done = t.state === "vorhanden";
