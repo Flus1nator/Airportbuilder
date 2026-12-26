@@ -118,5 +118,5 @@ def test_start_waits_for_all_scripts(ui):
     ui.page.evaluate("() => new Promise((ok) => setTimeout(ok, 0))")
     assert ui.page.evaluate("document.readyState") == "loading", "library.js fehlt noch"
     held.pop().continue_()
+    ui.page.wait_for_function("() => document.querySelector('#version').textContent.startsWith('v')")
     ui.idle()
-    assert ui.text("#version").startswith("v")

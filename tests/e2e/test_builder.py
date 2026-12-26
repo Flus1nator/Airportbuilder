@@ -17,10 +17,17 @@ def test_bodies_add_edit_hide_and_delete(ui):
     ui.manual_builder()
     assert len(ui.bodies()) == 1 and ui.page.locator("#pb-undo").is_disabled()
     ui.click('#pb-root [data-pb-add="box"]')
-    ui.click('#pb-root [data-pb-add="tube"]')
+    ui.idle()
+    held = []
+    ui.page.route("**/api/photo_scene", held.append)        # eine langsame Berechnung wischt den Hinweis nicht weg
+    with ui.page.expect_request("**/api/photo_scene"):
+        ui.click('#pb-root [data-pb-add="tube"]')
     # Körper über den Hauptbau schieben und obenauf setzen
     ui.page.locator("#pb-bodies li").nth(2).click()
-    ui.pb("Obenauf setzen")
+    ui.page.locator("#pb-body button", has_text="Obenauf setzen").click()
+    held.pop().continue_()
+    ui.page.unroute("**/api/photo_scene")
+    ui.idle()
     assert "liegt kein anderer Körper" in ui.text("#pb-status")
     ui.page.locator("#pb-body details summary").first.click()
     ui.pb_field("Lage rechts (m)", "0")

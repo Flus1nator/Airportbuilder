@@ -51,8 +51,8 @@ def pytest_collection_modifyitems(items):
     mine = [i for i in items if HERE in i.path.parents]
     books.RUN.collected = len(mine)
     for i in mine:
-        if not i.get_closest_marker("timeout"):
-            i.add_marker(pytest.mark.timeout(max(60, WAIT * 6)))
+        own = i.get_closest_marker("timeout")           # für den eigenen Rechner gedacht, langsame bekommen mit AB_WAIT mehr
+        i.add_marker(pytest.mark.timeout(own.args[0] * max(1, WAIT / 20) if own else max(60, WAIT * 6)), append=False)
 
 
 @pytest.hookimpl(wrapper=True)

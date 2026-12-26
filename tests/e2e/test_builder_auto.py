@@ -20,6 +20,8 @@ def quick_computing(monkeypatch):
     """Ohne Prozesspool und mit Klassen aus den Farben des künstlichen Fotos statt aus dem Netz."""
     monkeypatch.setenv("AIRPORTBUILDER_SERIAL", "1")
     monkeypatch.setattr(vision, "classes", truth)
+    full = autofit.cma                                  # ein Drittel der Schritte: Wie genau es trifft, prüft tests/test_v09.py
+    monkeypatch.setattr(autofit, "cma", lambda fn, x0, sigma, n=600, **k: full(fn, x0, sigma, n // 3, **k))
     autofit._photo.cache_clear()
 
 

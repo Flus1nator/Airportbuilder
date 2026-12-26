@@ -661,8 +661,8 @@ function highlight() {
 function refreshSoon() { clearTimeout(P.timer); P.timer = setTimeout(refresh, 120); }
 async function refresh(framed = false) {
   clearTimeout(P.timer);
-  const no = ++P.no;
-  el("status").textContent = "Wird berechnet …";
+  const no = ++P.no, wait = "Wird berechnet …";
+  say(wait);
   let sc;
   try { sc = await api("/api/photo_scene", { recipe: P.recipe }); }
   catch (e) { if (no === P.no) el("status").textContent = e.message; return; }
@@ -686,7 +686,7 @@ async function refresh(framed = false) {
   if (framed === true) frame();
   highlight(); G.kit.sync(); renderFace(); drawPane();
   if (P.show) reveal();
-  el("status").textContent = [`${num(w, 1)} × ${num(d, 1)} m, ${num(h, 1)} m hoch`, ...sc.problems].join(" · ");
+  if (el("status").textContent === wait) say([`${num(w, 1)} × ${num(d, 1)} m, ${num(h, 1)} m hoch`, ...sc.problems].join(" · "));      // ein Hinweis von unterwegs bleibt stehen
 }
 
 // ------------------------------------------------------------------ Öffnen, Schließen, Speichern

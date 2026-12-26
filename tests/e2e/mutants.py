@@ -95,7 +95,8 @@ def survives(mutant: tuple[str, str, str, str, str]) -> str | None:
         env = {k: v for k, v in os.environ.items() if k not in ("AB_LEDGER_DIR", "PYTHONPATH")}
         r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", test], cwd=copy, env=env,
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if r.returncode == 1 and " failed" in r.stdout:         # 1: Tests liefen und einer war rot; 2 bis 5: gar nicht erst gelaufen
+    end = r.stdout.rstrip().rpartition("\n")[2]              # „1 passed, 1 error“: Der Test lief, die Kontrolle danach fand Fehler der Seite
+    if r.returncode == 1 and (" failed" in end or " passed" in end and " error" in end):        # 2 bis 5: gar nicht erst gelaufen
         return None
     return f"{name}: {test} endete mit Code {r.returncode}\n" + "\n".join(r.stdout.splitlines()[-5:])
 
