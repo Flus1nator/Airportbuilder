@@ -20,13 +20,13 @@ def browser(browser):
 @pytest.mark.timeout(150)
 def test_side_panels_are_drawn_down_to_the_bottom(ui):
     """Rückmeldung zu 0.14.0: Im Fenster mit 3436 × 1370 Punkten war die Leiste „Claude Desktop“ unten schwarz."""
-    ui.resize(3436, 1370)
     ui.set_claude_way("desktop")
     ui.open_airport("EDXX")
     ui.buildings_view()
     ui.building("Terminal 1")
     ui.click("#be-3d")
     ui.wait3d()
+    ui.resize(3436, 1370)                  # erst jetzt: Karte und 3D in dieser Größe zu laden dauert ohne Grafikkarte sehr lange
     ui.click("#v-info-change")
     ui.page.locator("#pb-body label").first.wait_for()
     ui.idle()

@@ -65,6 +65,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "tests/e2e/test_claude.py::test_desktop_gets_place_photos_and_views"),
     ("Neue Fotos erreichen Claude Desktop nicht", "web/claude.js", "[r.bodies, r.photos,", "[r.bodies, [],",
      "tests/e2e/test_claude.py::test_desktop_gets_place_photos_and_views"),
+    ("Protokollabfragen stauen sich", "web/app.js", "() => polling || pollLog()", "readLog",
+     "tests/e2e/test_restart.py::test_slow_log_requests_do_not_pile_up"),
     ("Vorschaubilder belegen alle Verbindungen", "web/route.js", "{ most: 4,", "{ most: 40,",
      "tests/e2e/test_restart.py::test_slow_preview_pictures_leave_room_for_the_buttons"),
     ("Aufgeklappte Gruppe im Archiv klappt zu", "web/changes.js", 'CH.open[d.open ? "add" : "delete"](d.dataset.key)', "d",

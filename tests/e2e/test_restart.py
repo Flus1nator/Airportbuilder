@@ -74,6 +74,23 @@ def test_slow_preview_pictures_leave_room_for_the_buttons(app, ui, monkeypatch):
     assert ui.page.evaluate("() => Object.keys(RT.img._tiles).length") > 4
 
 
+def test_slow_log_requests_do_not_pile_up(app, ui):
+    """Antwortet der Server langsam, kamen alle 0,7 Sekunden weitere Abfragen dazu: Zeilen doppelt, Wartemeldung ohne Ende."""
+    held, slow = [], [True]
+    ui.page.route("**/api/log?*", lambda r: held.append(r) if slow else r.continue_())
+    app.state.log_lines[:] = ["Zeile eins", "Zeile zwei"]
+    ui.page.evaluate("() => { window.__work = withBusy('Dauert …', () => new Promise((ok) => { window.__done = ok; })); window.__from = performance.now(); }")
+    ui.page.wait_for_function("() => performance.now() - window.__from > 3000")
+    assert len(held) == 1
+    slow.clear()
+    held[0].continue_()
+    app.state.log_lines.append("Zeile drei")
+    ui.page.evaluate("() => { window.__done(); return window.__work; }")
+    ui.idle()
+    lines = ui.page.locator("#log").text_content().splitlines()
+    assert [x for x in lines if x.startswith("Zeile")] == ["Zeile eins", "Zeile zwei", "Zeile drei"]
+
+
 @pytest.mark.parametrize("button,title,go", [("#btn-restart", "Neu starten?", "Trotzdem neu starten"),     # F3
                                              ("#btn-quit", "Beenden?", "Trotzdem beenden"),
                                              ("#update-install", "Aktualisieren?", "Trotzdem aktualisieren")])
