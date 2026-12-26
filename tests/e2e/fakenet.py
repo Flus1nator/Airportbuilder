@@ -99,7 +99,7 @@ def no_proxy_env(monkeypatch) -> None:
 
 class FakeNet:
     SERVICES = ["overpass", "wikidata", "osm", "luftbilder", "update", "anbieter", "simbrief", "commons", "openverse", "fotos",
-                "gateway", "simmarket", "lod2", "werkzeuge"]
+                "gateway", "simmarket", "lod2", "werkzeuge", "panoramax", "mapillary", "geograph"]
 
     def __init__(self) -> None:
         self.calls: list[str] = []
@@ -117,6 +117,7 @@ class FakeNet:
             **{_host(u): "overpass" for u in (*landmark_scan.MIRRORS, *osm.OVERPASS_ENDPOINTS)},
             _host(landmark_scan.WIKIDATA): "wikidata", _host(OSM_API): "osm", _host(route_api.SIMBRIEF): "simbrief",
             _host(photo_search.COMMONS): "commons", _host(photo_search.OPENVERSE): "openverse",
+            _host(photo_search.PANORAMAX): "panoramax", _host(photo_search.MAPILLARY): "mapillary", _host(photo_search.GEOGRAPH): "geograph",
             **{h: "fotos" for h in ("upload.wikimedia.org", "thumb.wikimedia.org", "live.staticflickr.com")},
             "gateway.x-plane.com": "gateway", "secure.simmarket.com": "simmarket",
             _host(nrw.BASE_URL): "lod2", **{_host(u): "werkzeuge" for u, _ in tools.DOWNLOADS.values()},
@@ -280,6 +281,22 @@ class FakeNet:
     def _openverse(self, url, q, form):
         return {"results": [{"title": "Tower", "creator": "Übung", "license": "by", "license_version": "4.0", "url": "https://live.staticflickr.com/1/tower.jpg",
                              "width": 1600, "height": 1200, "foreign_landing_url": "https://example.org/tower"}]}
+
+    def _panoramax(self, url, q, form):
+        return {"features": [{"id": "4bca8527-ffef", "providers": [{"name": "Übung"}],
+                              "assets": {"sd": {"href": "https://live.staticflickr.com/1/panoramax.jpg"}, "thumb": {"href": "https://live.staticflickr.com/1/thumb.jpg"}},
+                              "properties": {"license": "CC-BY-SA-4.0", "datetime": "2024-12-05T17:04:20+00:00",
+                                             "pers:interior_orientation": {"sensor_array_dimensions": [3168, 1584]}}}]}
+
+    def _mapillary(self, url, q, form):
+        return {"data": [{"id": "123", "thumb_256_url": "https://live.staticflickr.com/1/thumb.jpg", "thumb_2048_url": "https://live.staticflickr.com/1/mapillary.jpg",
+                          "creator": {"username": "uebung"}, "is_pano": False, "width": 4000, "height": 3000}]}
+
+    def _geograph(self, url, q, form):
+        if "/api/photo/" in url:
+            return {"title": "Tower", "realname": "Übung", "imgserver": "https://s0.geograph.org.uk", "thumbnail": "/geophotos/1_120x120.jpg",
+                    "image": "/geophotos/1.jpg", "sizeinfo": ["640", "480"]}
+        return {"items": [{"guid": "8471272"}]}
 
     def _fotos(self, url, q, form):
         out = io.BytesIO()

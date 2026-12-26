@@ -103,8 +103,8 @@ Regeln:
 # ------------------------------------------------------------------ Schlüssel
 
 def public_settings(settings: dict) -> dict:
-    """Einstellungen ohne den Schlüssel, für alles, was an die Oberfläche geht."""
-    return {k: v for k, v in settings.items() if k != "claude_key"}
+    """Einstellungen ohne die Schlüssel (Claude, Fotoquellen), für alles, was an die Oberfläche geht."""
+    return {k: v for k, v in settings.items() if k not in ("claude_key", "mapillary_key", "geograph_key")}
 
 
 def _state(st: "AppState") -> dict:

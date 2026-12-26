@@ -1,13 +1,23 @@
 /* Bereich „Landmarken“: Rahmen untersuchen, Funde auswählen, prüfen, erzeugen, ansehen und als Set übernehmen. */
 "use strict";
 
-// Unlesbares im Browserspeicher darf die Seite nicht anhalten
+// Unlesbares im Browserspeicher darf die Seite nicht anhalten.
+// Eine vor 0.15 gespeicherte Auswahl kennt die drei neuen Kategorien nicht: Sie kommen einmal dazu, danach gilt die eigene Wahl.
 function lmStoredCats() {
+  let cats = null;
+  try { cats = JSON.parse(localStorage.getItem("ab-lm-cats")); } catch { /* gilt wie nie gespeichert */ }
+  const stored = Array.isArray(cats);
+  if (!stored) cats = ["lock", "sights", "stadium", "industry", "harbour", "attraction", "church", "heliport"];
   try {
-    const cats = JSON.parse(localStorage.getItem("ab-lm-cats"));
-    if (Array.isArray(cats)) return new Set(cats);
-  } catch { /* gilt wie nie gespeichert */ }
-  return new Set(["lock", "sights", "stadium", "industry", "harbour", "attraction", "church", "heliport"]);
+    if (!localStorage.getItem("ab-lm-cats-neu")) {
+      if (stored) {
+        cats = [...new Set([...cats, "attraction", "church", "heliport"])];
+        localStorage.setItem("ab-lm-cats", JSON.stringify(cats));
+      }
+      localStorage.setItem("ab-lm-cats-neu", "1");
+    }
+  } catch { /* ohne Speicher gilt die Auswahl nur jetzt */ }
+  return new Set(cats);
 }
 
 const LM = {
@@ -15,6 +25,7 @@ const LM = {
   want: lmStoredCats(),
   items: [], on: new Set(), can: new Map(), build: new Set(), photos: new Map(), made: [], off: new Set(), sel: null, open: new Set(), built: [],
   layer: L.layerGroup(), pins: new Map(), picking: false, moving: null, title: "", groups: [], apart: new Set(), openGroup: null, mode: null, change: "", notes: [], scanned: false,
+  scen: new Map(), scenFor: null,            // fertige Szenerien je Fund; scenFor: wonach die Suchlinks suchen
 };
 const lmHere = () => inArea("landmarks");
 const lmItem = (id) => LM.made.find((x) => x.id === id) || LM.items.find((x) => x.id === id) || LM.built.flatMap((b) => b.items).find((x) => x.id === id);
@@ -58,6 +69,7 @@ map.on("move zoom resize", showFrame);
 // ------------------------------------------------------------------ 1. Bereich untersuchen
 function drawCats() {
   $("#lm-cats").innerHTML = LM.cats.map((c) => `<button type="button" class="chip${LM.want.has(c.id) ? " on" : ""}" data-cat="${c.id}" aria-pressed="${LM.want.has(c.id)}" style="--c:${c.color}">${c.title}</button>`).join("");
+  $("#lm-filter-n").textContent = LM.cats.length ? `${LM.cats.filter((c) => LM.want.has(c.id)).length} von ${LM.cats.length}` : "";
 }
 let lmCatsAsked = null;
 function lmCats() {
@@ -73,7 +85,7 @@ $("#lm-cats").addEventListener("click", (e) => {
   drawCats(); showFrame();
 });
 function lmTake(d, title, change = "") {
-  Object.assign(LM, { items: d.items, title, change: change || "", scanned: true, can: new Map(), build: new Set(), photos: new Map() });
+  Object.assign(LM, { items: d.items, title, change: change || "", scanned: true, can: new Map(), build: new Set(), photos: new Map(), scen: new Map(), scenFor: null });
   LM.on = new Set();
   LM.open = new Set(lmOrder().slice(0, 1).map((c) => c.id));
   LM.notes = [d.note, d.more ? `${d.more} weniger auffällige Bauwerke sind nicht aufgeführt. Näher heranzoomen zeigt sie.` : ""].filter(Boolean);
@@ -157,14 +169,45 @@ $("#lm-check").addEventListener("click", async () => {
   LM.can = new Map(d.items.map((x) => [x.id, x]));
   LM.build = new Set(d.items.filter((x) => x.ok).map((x) => x.id));
   LM.photos = new Map(d.items.map((x) => [x.id, (x.photos || []).filter((p) => p.match).slice(0, 4).map((p) => p.id)]));
+  LM.scen = new Map(); LM.scenFor = null;
   go("lm-check"); lmDraw();
+  lmScenery(LM.can);
 });
+// läuft nebenher: Die Prüfung ist schon zu sehen, während der Shop noch antwortet
+async function lmScenery(can) {
+  const ids = [...can.keys()];
+  for (let i = 0; i < ids.length && LM.can === can; i += 8) {
+    const part = ids.slice(i, i + 8);
+    let got = {};
+    try { got = (await api("/api/landmarks_scenery", { ids: part })).items; } catch (x) { console.warn(x.message); }
+    if (LM.can !== can) return;                                 // inzwischen neu geprüft oder neu gesucht
+    part.forEach((id) => LM.scen.set(id, got[id] || { results: [], links: [], error: "Suche nach fertigen Szenerien nicht möglich" }));
+    drawCan();
+  }
+}
+function lmSceneryRow(id) {
+  const s = LM.scen.get(id);
+  if (!s) return '<div class="muted small lm-scn">fertige Szenerien werden gesucht …</div>';
+  if (s.skipped) return '<div class="muted small lm-scn">ohne eigenen Namen nicht nach fertigen Szenerien gesucht</div>';
+  if (s.error) return `<div class="muted small lm-scn">${esc(s.error)}</div>`;
+  if (!s.results.length) return '<div class="muted small lm-scn">keine fertige Szenerie gefunden</div>';
+  return `<div class="small lm-scn"><span class="pill rt-new">${s.results.length} gefunden</span> ${s.results.map((r) =>
+    `<a href="#" data-url="${esc(r.url)}">${esc(r.source)}: ${esc(r.title)}${r.price ? ` (${esc(r.price)})` : ""}</a>`).join(" · ")}</div>`;
+}
+// eine Zeile Suchlinks für die Liste; sie gelten dem zuletzt angeklickten Fund
+function lmSceneryLinks() {
+  const id = LM.scen.get(LM.scenFor)?.links.length ? LM.scenFor : [...LM.scen].find(([, s]) => s.links.length && !s.skipped)?.[0] || [...LM.scen].find(([, s]) => s.links.length)?.[0];
+  if (!id) return "";
+  return `<p class="muted small lm-more-links">Weiter suchen nach „${esc(LM.can.get(id)?.name || lmItem(id)?.name || "")}“: ${LM.scen.get(id).links.map((l) =>
+    `<a href="#" data-url="${esc(l.url)}">${esc(l.title)}</a>`).join(" · ")}</p>`;
+}
 function drawCan() {
   const all = [...LM.can.values()], row = (x) => {
     const n = (LM.photos.get(x.id) || []).length, it = lmItem(x.id);
     return `<li data-id="${esc(x.id)}"><input type="checkbox" class="lm-make" aria-label="${esc(x.name || x.id)}"${LM.build.has(x.id) ? " checked" : ""}${x.ok ? "" : " disabled"}>
       <div class="lm-text"><b>${esc(x.name || it?.name || "")}</b><div class="muted small">${esc(x.ok ? x.notes.join(". ") : x.error)}</div>
-      ${x.ok && x.photos.length ? `<button type="button" class="lm-pics">${n ? `${n} Foto${n > 1 ? "s" : ""} ausgewählt, ansehen` : `${x.photos.length} Fotos aus der Nähe ansehen`}</button>` : ""}</div></li>`;
+      ${x.ok ? `<button type="button" class="lm-pics">${n ? `${n} Foto${n > 1 ? "s" : ""} ausgewählt, ansehen` : x.photos.length ? `${x.photos.length} Fotos aus der Nähe ansehen` : "Fotos suchen"}</button>` : ""}
+      ${lmSceneryRow(x.id)}</div></li>`;
   };
   const part = (title, text, its) => (its.length ? `<div class="card"><div class="card-title">${title}<span class="muted small">${its.length}</span></div><p class="muted small">${text}</p><ul class="list lm-list">${its.map(row).join("")}</ul></div>` : "");
   const fail = all.find((x) => x.photo_error);
@@ -172,15 +215,20 @@ function drawCan() {
     + part("Mit Fotos", "Die Fotos geben die Wandfarben vor. Ganze Fassaden legst du danach mit „Aus Fotos bauen“ auf.", all.filter((x) => x.ok && x.match))
     + part("Ohne passende Fotos", "Aufgebaut aus Umrissen und Höhen der Karte.", all.filter((x) => x.ok && !x.match))
     + part("Lässt sich nicht bauen", "Du kannst das Bauwerk trotzdem im Baukasten selbst bauen.", all.filter((x) => !x.ok))
+    + lmSceneryLinks()
     : '<p class="muted small">Die Prüfung sucht Umrisse, Höhen und freie Fotos zu jedem ausgewählten Fund.</p>';
   $("#lm-build").disabled = !LM.build.size;
-  $("#lm-build").textContent = LM.build.size ? `Ausgewählte erzeugen (${LM.build.size})` : "Ausgewählte erzeugen";
+  $("#lm-build").textContent = LM.build.size ? `Ausgewählte erzeugen lokal (${LM.build.size})` : "Ausgewählte erzeugen lokal";
 }
 $("#lm-can").addEventListener("change", (e) => {
   if (!e.target.classList.contains("lm-make")) return;
   LM.build[e.target.checked ? "add" : "delete"](e.target.closest("li").dataset.id); drawCan();
 });
 $("#lm-can").addEventListener("click", async (e) => {
+  const link = e.target.closest("a[data-url]");
+  if (link) { e.preventDefault(); api("/api/open_url", { url: link.dataset.url }).catch((x) => alert(x.message)); return; }
+  const li = e.target.closest("li[data-id]");
+  if (li && LM.scenFor !== li.dataset.id && !e.target.closest("input, button")) { LM.scenFor = li.dataset.id; drawCan(); return; }
   if (!e.target.classList.contains("lm-pics")) return;
   const id = e.target.closest("li").dataset.id, x = LM.can.get(id), it = lmItem(id);
   const got = await window.AB_pics.pick({ title: x.name, back: "Zurück zu den Landmarken", query: x.name, lat: it.lat, lon: it.lon, photos: x.photos, on: LM.photos.get(id), max: 4 });

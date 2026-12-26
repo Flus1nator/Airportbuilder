@@ -238,6 +238,8 @@ def api_settings(st: AppState, body: dict) -> dict:
               "ortho_sources", "ortho_source", "photo_sources", "port", "claude_way"):
         if k in body:
             new[k] = body[k]
+    if isinstance(body.get("photo_sources"), dict):      # nur die genannten Quellen ändern, die übrigen bleiben
+        new["photo_sources"] = {**(st.settings.get("photo_sources") or {}), **body["photo_sources"]}
     root = body.get("xplane_root")
     if root and root != st.settings.get("xplane_root") and not is_xplane_root(root):
         raise ValueError("Das ist kein X-Plane-12-Ordner. Der bisherige Ordner bleibt eingestellt.")

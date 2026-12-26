@@ -1,4 +1,4 @@
-/* Fotos suchen und auswählen: freie Bilder von Wikimedia Commons und Openverse. */
+/* Fotos suchen und auswählen: freie Bilder aus mehreren Archiven; dazu deren Schalter und Schlüssel in den Einstellungen. */
 "use strict";
 
 window.AB_pics = (() => {
@@ -10,7 +10,7 @@ window.AB_pics = (() => {
     <p class="muted small pics-hint" data-x="hint"></p><div class="pics-grid" data-x="grid"></div>`;
   document.body.append(root);
   const x = Object.fromEntries([...root.querySelectorAll("[data-x]")].map((e) => [e.dataset.x, e]));
-  const HINT = "Freie Bilder von Wikimedia Commons und Openverse. Prüfe, ob wirklich das Bauwerk zu sehen ist. Urheber und Lizenz werden mit dem Modell gespeichert.";
+  const HINT = "Freie Bilder aus den Archiven, die in den Einstellungen eingeschaltet sind. Prüfe, ob wirklich das Bauwerk zu sehen ist. Urheber und Lizenz werden mit dem Modell gespeichert.";
   let o = null, photos = [], on = new Set(), done = null;
 
   function draw() {
@@ -61,4 +61,40 @@ window.AB_pics = (() => {
       return new Promise((ok) => { done = ok; });
     },
   };
+})();
+
+// ------------------------------------------------------------------ Einstellungen: weitere Fotoquellen und ihre Schlüssel
+// Wikimedia Commons und Openverse speichert „Übernehmen“ (app.js). Die übrigen gelten sofort.
+(() => {
+  const el = (id) => document.getElementById(id);
+  if (!el("set-photo-panoramax")) return;
+  const KEYED = ["mapillary", "geograph"];
+  function show(d) {
+    for (const s of ["panoramax", ...KEYED]) el(`set-photo-${s}`).checked = d.sources[s];
+    for (const s of KEYED) {
+      const k = d.keys[s];
+      el(`set-key-${s}`).placeholder = k.set ? `Gespeichert ${k.hint}` : "Schlüssel einfügen";
+      el(`set-key-${s}-clear`).classList.toggle("hidden", !k.set);
+      el(`set-key-${s}-status`).textContent = k.set ? "" : "Schlüssel fehlt";
+    }
+  }
+  async function ask(body, status) {
+    try {
+      const d = await api("/api/photo_key", body);
+      show(d);
+      return d;
+    } catch (e) { if (status) el(status).textContent = e.message; else console.warn(e.message); }
+  }
+  for (const s of ["panoramax", ...KEYED]) el(`set-photo-${s}`).addEventListener("change", async (e) => {
+    try { S.settings = (await api("/api/settings", { photo_sources: { [s]: e.target.checked } })).settings; } catch (x) { alert(x.message); ask({}); }
+  });
+  for (const s of KEYED) {
+    el(`set-key-${s}`).addEventListener("change", async (e) => {
+      const key = e.target.value.trim();
+      if (key && await ask({ source: s, key }, `set-key-${s}-status`)) e.target.value = "";
+    });
+    el(`set-key-${s}-clear`).addEventListener("click", () => ask({ source: s, clear: true }, `set-key-${s}-status`));
+  }
+  el("setg-photos").addEventListener("toggle", (e) => { if (e.target.open) ask({}); });
+  ask({});
 })();

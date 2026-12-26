@@ -108,3 +108,17 @@ def test_new_kinds_are_recognised():
                                                           ("Rathaus", "attraction")]
     query = landmark_scan._site_query(["(1,2,3,4)"], {"heliport"}, 10)
     assert query.endswith('(node[aeroway~"^(helipad|heliport)$"](1,2,3,4););out body 500;')
+
+
+def test_ready_made_scenery_needs_a_name_of_its_own_and_every_word(monkeypatch, tmp_path):
+    from airportbuilder import scenery_search
+    item = ('data-product-grid-item="{n}" data-product-card-name><a href="https://secure.simmarket.com/{n}.phtml">{t}</a>'
+            '<span data-product-simulator-chip>X-Plane 12</span>')
+    asked = []
+    monkeypatch.setattr(scenery_search, "_get", lambda url: asked.append(url) or item.format(n=1, t="Schleuse Dorsten XP12")
+                        + item.format(n=2, t="Flugplatz Marl XP12"))
+    got = scenery_search.search_landmark("Schleuse Dorsten", "", tmp_path, print)
+    assert [r["title"] for r in got["results"]] == ["Schleuse Dorsten XP12"] and asked[0].endswith("keywords=Dorsten")
+    assert [x["title"] for x in got["links"]] == ["X-Plane.to", "flightsim.to", "X-Plane.org"]
+    assert scenery_search.search_landmark("Schleuse Dorsten", "", tmp_path, print)["results"] and len(asked) == 1
+    assert scenery_search.search_landmark("Wasserturm", "", tmp_path, print)["skipped"] and len(asked) == 1

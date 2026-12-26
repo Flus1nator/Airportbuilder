@@ -126,8 +126,92 @@ def test_host_check(net, tmp_path, monkeypatch):
 
 def test_settings_and_limits(net, tmp_path):
     with pytest.raises(ValueError, match="abgeschaltet"):
-        ps.api_photo_search(state(tmp_path, photo_sources={"commons": False, "openverse": False}), {"query": "a"})
+        ps.api_photo_search(state(tmp_path, photo_sources=dict.fromkeys(ps.SOURCES, False)), {"query": "a"})
     ps.api_photo_search(state(tmp_path, photo_sources={"openverse": False}), {"query": "a"})
     assert all("openverse" not in u for u in net.calls)
     with pytest.raises(ValueError, match="höchstens"):
         ps.api_photo_fetch(state(tmp_path), {"ids": [str(i) for i in range(13)]})
+
+
+# ------------------------------------------------------------------ Panoramax, Mapillary, Geograph
+
+def pano(ident, lic="CC-BY-SA-4.0", fov=None):
+    lens = {"sensor_array_dimensions": [3168, 1584]}
+    if fov:
+        lens["field_of_view"] = fov
+    return {"id": ident, "providers": [{"name": "Britzz"}],
+            "assets": {"sd": {"href": f"https://bilder.example.org/{ident}.jpg"}, "thumb": {"href": f"https://bilder.example.org/{ident}_t.jpg"}},
+            "properties": {"license": lic, "datetime": "2024-12-05T17:04:20+00:00", "pers:interior_orientation": lens}}
+
+
+@pytest.fixture
+def street(monkeypatch):
+    n = SimpleNamespace(calls=[], answers={}, fail={})
+
+    def opener(req, timeout):
+        url = req.full_url
+        n.calls.append(req)
+        host = url.split("/")[2]
+        if host in n.fail:
+            raise n.fail[host]
+        if "/api/photo/" in url:
+            return io.BytesIO(json.dumps(n.answers["photo"]).encode())
+        return io.BytesIO(json.dumps(n.answers.get(host, {})).encode())
+
+    monkeypatch.setattr(ps, "urlopen", opener)
+    return n
+
+
+def test_panoramax_takes_only_free_flat_pictures(street, tmp_path):
+    street.answers["api.panoramax.xyz"] = {"features": [pano("aaaaaaaa-1"), pano("bbbbbbbb-2", "etalab-2.0"),
+                                                        pano("cccccccc-3", "proprietary"), pano("dddddddd-4", fov=360)]}
+    found = ps.search("x", 51.6, 6.9, cache=tmp_path, sources=("panoramax",))["photos"]
+    assert [p["license"] for p in found] == ["CC BY-SA 4.0", "Licence Ouverte 2.0"]
+    assert ps.credits(found)[0] == ("Aufnahme vom 2024-12-05 (aaaaaaaa), Britzz, CC BY-SA 4.0, "
+                                    "https://explore.panoramax.fr/#focus=pic&pic=aaaaaaaa-1")
+
+
+def test_mapillary_token_stays_out_of_address_and_log(street, tmp_path):
+    token, log = "MLY|1234567890|abcdefabcdefabcd", []
+    street.answers["graph.mapillary.com"] = {"data": [
+        {"id": "77", "thumb_2048_url": "https://scontent.example.org/a.jpg", "creator": {"username": "erika"}, "width": 4000, "height": 3000},
+        {"id": "78", "thumb_2048_url": "https://scontent.example.org/b.jpg", "is_pano": True}]}
+    found = ps.search("x", 51.6, 6.9, cache=tmp_path, sources=("mapillary",), keys={"mapillary": token}, log=log.append)["photos"]
+    assert [p["title"] for p in found] == ["Mapillary-Bild 77"]
+    assert ps.credits(found) == ["Mapillary-Bild 77, erika (mapillary.com/app/user/erika), CC BY-SA 4.0, "
+                                 "https://www.mapillary.com/app/?pKey=77&focus=photo"]
+    assert token not in street.calls[0].full_url and street.calls[0].get_header("Authorization") == "OAuth " + token
+    street.fail["graph.mapillary.com"] = urllib.error.HTTPError("u", 401, "no", Message(), None)
+    with pytest.raises(ValueError, match="lehnt den Schlüssel ab"):
+        ps.search("x", 52.0, 6.9, cache=tmp_path, sources=("mapillary",), keys={"mapillary": token}, log=log.append)
+    assert token not in " ".join(log)
+
+
+def test_geograph_takes_the_address_from_the_answer(street, tmp_path):
+    street.answers["api.geograph.org.uk"] = {"items": [{"guid": "8471272"}]}
+    street.answers["photo"] = {"title": "Westminster", "realname": "Chris Allen", "imgserver": "https://s0.geograph.org.uk",
+                               "image": "/geophotos/a.jpg", "thumbnail": "/geophotos/a_120x120.jpg", "sizeinfo": ["640", "480"]}
+    found = ps.search("x", 51.5, -0.12, cache=tmp_path, sources=("geograph",), keys={"geograph": "abc123def4"})["photos"]
+    assert found[0]["url"] == "https://s0.geograph.org.uk/geophotos/a.jpg"
+    assert ps.credits(found) == ["Westminster, Chris Allen, CC BY-SA 2.0, https://www.geograph.org.uk/photo/8471272"]
+    n = len(street.calls)
+    assert ps.search("x", 51.6, 6.9, cache=tmp_path, sources=("geograph",), keys={"geograph": "abc123def4"})["photos"] == []
+    assert len(street.calls) == n                                       # außerhalb von Großbritannien nicht gefragt
+
+
+def test_missing_key_is_named_and_the_others_answer(net, tmp_path):
+    r = ps.search("Schleuse", cache=tmp_path, sources=("commons", "mapillary", "geograph"))
+    assert r["photos"] and [e.split(":")[0] for e in r["errors"]] == ["Mapillary", "Geograph"]
+    assert all("Schlüssel fehlt" in e for e in r["errors"])
+
+
+def test_keys_are_never_returned(tmp_path, monkeypatch):
+    from airportbuilder import claude_api
+    monkeypatch.setattr(ps, "save_settings", lambda d: None)
+    st = state(tmp_path)
+    out = ps.api_photo_key(st, {"source": "mapillary", "key": "MLY|1234567890|abcdefabcdefabcd"})
+    assert out["keys"]["mapillary"] == {"set": True, "hint": "…abcd"} and out["sources"]["mapillary"]
+    assert "MLY" not in json.dumps(out) and "mapillary_key" not in claude_api.public_settings(st.settings)
+    with pytest.raises(ValueError):
+        ps.api_photo_key(st, {"source": "geograph", "key": "a b"})
+    assert ps.api_photo_key(st, {"source": "mapillary", "clear": True})["keys"]["mapillary"]["set"] is False
