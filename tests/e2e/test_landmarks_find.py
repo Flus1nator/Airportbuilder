@@ -29,9 +29,14 @@ def _check(ui, name):
 def test_category_buttons_decide_what_is_searched(app, ui):
     ui.fake_sites()
     ui.area("landmarks")
+    ui.step("lm-area")
+    assert not ui.page.locator("#lm-cats").is_visible()                 # der Filter ist eingeklappt
+    assert ui.text("#lm-filter-n") == "8 von 8"
+    ui.open_filter()
     for cat in ("lock", "sights", "stadium", "industry", "harbour", "attraction", "church", "heliport"):
         ui.click(f'#lm-cats [data-cat="{cat}"]')
     assert ui.page.locator("#lm-scan").is_disabled()                    # ohne Kategorie keine Suche
+    assert ui.text("#lm-filter-n") == "0 von 8"
     ui.scan_frame("sights")
     assert set(ui.found()) == set(TOWERS)
     assert "Bereich auf der Karte: 3 Funde" in ui.text("#step-lm-area")
@@ -160,7 +165,7 @@ def test_found_but_unticked_is_not_built(ui):
     ui.click("#lm-check")
     ui.idle()
     ui.page.get_by_role("checkbox", name="Leuchtturm Ost", exact=True).last.uncheck()
-    assert ui.text("#lm-build") == "Ausgewählte erzeugen (1)"
+    assert ui.text("#lm-build") == "Ausgewählte erzeugen lokal (1)"
     ui.click("#lm-build")
     ui.page.locator("#lm-made li[data-id]").first.wait_for()
     ui.idle()
@@ -261,3 +266,53 @@ def test_own_building_is_built_and_opens_in_the_builder(app, ui):
     ui.edit_landmark(0)
     ui.step("lm-view")
     assert "Eigenes Modell" in ui.text("#lm-made") and "gemerkt" in ui.text("#lm-made")
+
+
+def test_selection_from_before_gets_the_new_categories_once(ui):
+    ui.page.evaluate("(v) => { localStorage.setItem('ab-lm-cats', v); localStorage.removeItem('ab-lm-cats-neu'); }", json.dumps(["lock"]))
+    ui.page.reload()
+    ui.idle()
+    ui.area("landmarks")
+    ui.step("lm-area")
+    ui.open_filter()
+    on = lambda: {c.get_attribute("data-cat") for c in ui.page.locator('#lm-cats [aria-pressed="true"]').all()}       # noqa: E731
+    assert on() == {"lock", "attraction", "church", "heliport"}
+    ui.click('#lm-cats [data-cat="church"]')
+    ui.page.reload()
+    ui.idle()
+    ui.area("landmarks")
+    ui.step("lm-area")
+    ui.open_filter()
+    assert on() == {"lock", "attraction", "heliport"}                   # danach gilt die eigene Wahl
+
+
+def test_check_shows_ready_made_sceneries_per_landmark(app, ui):
+    page = ('<div data-product-grid-item="1"><h3 data-product-card-name><a href="https://secure.simmarket.com/nord.phtml">Leuchtturm Nord X-Plane 12</a></h3>'
+            '<span data-product-simulator-chip>X-Plane 12</span></div>')
+    plain = app.net._simmarket
+    app.net._simmarket = lambda url, q, form: _answer(plain(url, q, form), url, page)
+    ui.scan_frame("sights")
+    ui.step("lm-pick")
+    _check(ui, "Leuchtturm Nord")
+    _check(ui, "Leuchtturm Ost")
+    ui.click("#lm-check")
+    ui.idle()
+    ui.page.locator('#lm-can li:has-text("Leuchtturm Ost")', has_text="keine fertige Szenerie gefunden").wait_for()
+    assert "1 gefunden" in ui.page.locator('#lm-can li:has-text("Leuchtturm Nord")').inner_text()
+    assert "Weiter suchen nach" in ui.text("#lm-can") and "flightsim.to" in ui.text("#lm-can")
+    assert ui.page.locator("#lm-claude").is_disabled() and "noch nicht angeschlossen" in ui.text("#lm-claude-hint")
+    assert ui.text("#lm-build") == "Ausgewählte erzeugen lokal (2)"
+
+
+def _answer(answer, url, html):
+    return type(answer)(url, f"<html><body>{html}</body></html>".encode(), "text/html")
+
+
+def test_photo_source_without_key_says_so_and_holds_nothing_up(app, ui):
+    ui.area("settings")
+    ui.click("#setg-photos > summary")
+    ui.page.locator("#set-key-mapillary-status", has_text="Schlüssel fehlt").wait_for()
+    ui.check("#set-photo-mapillary")
+    ui.idle()
+    d = ui.page.evaluate("() => api('/api/photo_search', {query: 'Tower', lat: 39.5, lon: 2.5})")
+    assert d["photos"] and any("Mapillary: Schlüssel fehlt" in e for e in d["errors"])

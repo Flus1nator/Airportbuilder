@@ -5,6 +5,7 @@
 Läuft wöchentlich (live.yml) und nie mit den übrigen Tests, deshalb heißt die Datei nicht test_*. Ein überlasteter oder
 nicht erreichbarer Dienst ist ein Hinweis (übersprungen), eine veränderte Antwort ist rot."""
 import json
+import os
 import re
 import urllib.error
 import urllib.request
@@ -112,9 +113,17 @@ def test_openstreetmap(line):
     assert data["elements"] and {"type", "id"} <= set(data["elements"][0])
 
 
+# Panoramax, Mapillary und Geograph suchen nach dem Standort; Geograph nur in Großbritannien
+PLACES = {"panoramax": (48.8584, 2.2945), "mapillary": (51.4940079, 6.8702), "geograph": (51.5007, -0.1246)}
+
+
 @pytest.mark.parametrize("source", photo_search.SOURCES)
 def test_photo_search(line, tmp_path, source):
-    got = ask(photo_search.search, "Gasometer Oberhausen", cache=tmp_path, sources=[source])
+    keys = {s: os.environ.get(f"AIRPORTBUILDER_{s.upper()}_KEY", "") for s in photo_search.KEYED}
+    if source in keys and not keys[source]:
+        pytest.skip(f"Ohne Schlüssel: AIRPORTBUILDER_{source.upper()}_KEY ist nicht gesetzt")
+    lat, lon = PLACES.get(source, (None, None))
+    got = ask(photo_search.search, "Gasometer Oberhausen", lat, lon, cache=tmp_path, sources=[source], keys=keys)
     if not line.seen:
         pytest.skip(str(got))
     compare(line)

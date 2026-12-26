@@ -380,8 +380,10 @@
         <section class="step" id="step-lm-area">
           <div class="step-row"><button type="button" class="step-no" data-done="lm-area" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="lm-area" aria-expanded="false" aria-controls="body-lm-area"><span class="step-title">Bereich untersuchen</span><span class="step-sub muted small">Rahmen auf der Karte festlegen</span></button></h3></div>
           <div class="step-body" id="body-lm-area">
-            <p class="muted small">Wonach soll gesucht werden?</p>
-            <div id="lm-cats" class="chips" role="group" aria-label="Suchen nach"></div>
+            <details id="lm-filter" class="card">
+              <summary>Gruppen filtern <span id="lm-filter-n" class="pill"></span></summary>
+              <div id="lm-cats" class="chips" role="group" aria-label="Suchen nach"></div>
+            </details>
             <p class="small"><span id="lm-size" class="pill"></span> <span id="lm-where" class="muted"></span></p>
             <div class="acts"><button type="button" id="lm-add" class="btn" title="Ein beliebiges Bauwerk auf der Karte anklicken"></button>
               <button type="button" id="lm-scan" class="btn primary">Bereich untersuchen</button></div>
@@ -403,7 +405,9 @@
           <div class="step-row"><button type="button" class="step-no" data-done="lm-check" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="lm-check" aria-expanded="false" aria-controls="body-lm-check"><span class="step-title">Prüfen, was sich bauen lässt</span><span class="step-sub muted small">Noch nicht geprüft</span></button></h3></div>
           <div class="step-body" id="body-lm-check">
             <div id="lm-can"><p class="muted small">Die Prüfung sucht Umrisse, Höhen und freie Fotos zu jedem ausgewählten Fund.</p></div>
-            <div class="acts"><button type="button" id="lm-build" class="btn accent">Ausgewählte erzeugen</button></div>
+            <button type="button" id="lm-build" class="btn wide accent">Ausgewählte erzeugen lokal</button>
+            <button type="button" id="lm-claude" class="btn wide primary" disabled aria-describedby="lm-claude-hint" title="Noch nicht angeschlossen">Ausgewählte erzeugen Claude</button>
+            <p id="lm-claude-hint" class="muted small">„Ausgewählte erzeugen Claude“ ist noch nicht angeschlossen.</p>
           </div>
         </section>
         <section class="step" id="step-lm-view">
@@ -637,6 +641,19 @@
         <p class="muted small">Hier sucht das Programm nach frei lizenzierten Fotos für Gebäude und Landmarken. Urheber und Lizenz werden mitgespeichert.</p>
         <label class="check"><input id="set-photo-commons" type="checkbox"> Wikimedia Commons</label>
         <label class="check"><input id="set-photo-openverse" type="checkbox"> Openverse</label>
+        <label class="check"><input id="set-photo-panoramax" type="checkbox"> Panoramax <span class="muted small">(Aufnahmen vom Boden)</span></label>
+        <label class="check"><input id="set-photo-mapillary" type="checkbox"> Mapillary <span class="muted small">(Aufnahmen vom Boden)</span></label>
+        <label for="set-key-mapillary">Zugriffsschlüssel für Mapillary (Client Token)</label>
+        <div class="turn"><input id="set-key-mapillary" type="password" autocomplete="off" spellcheck="false">
+          <button type="button" id="set-key-mapillary-clear" class="btn hidden">Entfernen</button></div>
+        <div id="set-key-mapillary-status" class="small" role="status"></div>
+        <div class="muted small">Kostenlos unter <a href="#" data-ext="https://www.mapillary.com/developer">mapillary.com/developer</a>.</div>
+        <label class="check"><input id="set-photo-geograph" type="checkbox"> Geograph <span class="muted small">(Großbritannien und Irland)</span></label>
+        <label for="set-key-geograph">API-Schlüssel für Geograph</label>
+        <div class="turn"><input id="set-key-geograph" type="password" autocomplete="off" spellcheck="false">
+          <button type="button" id="set-key-geograph-clear" class="btn hidden">Entfernen</button></div>
+        <div id="set-key-geograph-status" class="small" role="status"></div>
+        <div class="muted small">Kostenlos unter <a href="#" data-ext="https://www.geograph.org.uk/get-api-key.php">geograph.org.uk</a>.</div>
         </div></details>
         <details class="setg" id="setg-buildings"><summary>Flughäfen und Gebäude<small id="setg-buildings-sub">Suchrand, Gebäudedaten</small></summary><div>
         <label>Suchrand um den Airport (m) <input id="set-margin" type="number" min="0" max="3000" step="50"></label>

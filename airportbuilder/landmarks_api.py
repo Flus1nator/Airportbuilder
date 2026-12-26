@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import changes, changes_api, landmark_groups, landmark_scan, landmark_sites, landmarks, landmesh, library_api, photo_api, photo_search, userlib
+from . import changes, changes_api, landmark_groups, landmark_scan, landmark_sites, landmarks, landmesh, library_api, photo_api, photo_search, scenery_search, userlib
 from .geo import clean_ring, expand_bbox, to_local
 from .imagery import find_textures
 from .landmesh import textures
@@ -318,6 +318,22 @@ def api_check(st: AppState, body: dict) -> dict:
         return {"items": list(pool.map(one, ids))}
 
 
+def api_scenery(st: AppState, body: dict) -> dict:
+    """Fertige Szenerien zu ausgewählten Funden. Läuft nach der Prüfung nebenher und hält sie nicht auf."""
+    ids = list(dict.fromkeys(str(i) for i in body.get("ids") or []))[:80]
+    cache = st.cache_dir
+
+    def one(ident: str) -> tuple[str, dict] | None:
+        try:
+            e = _find(st, ident)
+        except ValueError:
+            return None
+        return ident, scenery_search.search_landmark(e["name"], str(body.get("region") or ""), cache, st.log)
+
+    with ThreadPoolExecutor(4) as pool:
+        return {"items": dict(x for x in pool.map(one, ids) if x)}
+
+
 def _save_recipe(st: AppState, e: dict, recipe: dict) -> dict:
     """Vorlage als gemerktes Gebäude ablegen und der Landmarke zuordnen."""
     state = landmarks.load_state()
@@ -521,4 +537,5 @@ ROUTES = {"/api/landmarks": api_list, "/api/landmarks_scan": api_scan, "/api/lan
           "/api/landmarks_mesh": api_mesh, "/api/landmarks_osm": api_osm, "/api/landmarks_add": api_add,
           "/api/landmarks_remove": api_remove, "/api/landmarks_build": api_build, "/api/landmarks_import": api_import,
           "/api/landmarks_check": api_check, "/api/landmarks_make": api_make, "/api/landmarks_recipe": api_recipe, "/api/landmarks_use": api_use,
-          "/api/landmarks_drop": api_drop, "/api/landmarks_commit": api_commit}
+          "/api/landmarks_drop": api_drop, "/api/landmarks_commit": api_commit,
+          "/api/landmarks_scenery": api_scenery}

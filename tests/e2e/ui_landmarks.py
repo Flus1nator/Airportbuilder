@@ -81,12 +81,18 @@ class LandmarksUi(BaseUi):
         self.area("landmarks")
         self.step("lm-area")
         self._view(lat, lon, zoom)
+        self.open_filter()
         for cat in ("lock", "sights", "stadium", "industry", "harbour", "attraction", "church", "heliport"):
             chip = self.page.locator(f'#lm-cats [data-cat="{cat}"]')
             if (chip.get_attribute("aria-pressed") == "true") != (cat in cats):
                 self.click(f'#lm-cats [data-cat="{cat}"]')
         self.click("#lm-scan")
         self.idle()
+
+    def open_filter(self) -> None:
+        """„Gruppen filtern“ aufklappen (ab Werk zu)."""
+        if self.page.locator("#lm-filter").get_attribute("open") is None:
+            self.click("#lm-filter > summary")
 
     def found(self) -> list[str]:
         """Namen der Funde in der Reihenfolge der Liste."""
