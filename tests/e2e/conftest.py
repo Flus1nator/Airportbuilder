@@ -173,7 +173,7 @@ def world(tmp_path, monkeypatch, net) -> Path:
         monkeypatch.setattr(settings, "broken_file", None)
     quiet_catalog(monkeypatch)
     root = make_root(tmp_path, net.marks)
-    settings.save_settings({"xplane_root": str(root)})
+    settings.save_settings({"xplane_root": str(root), "ortho_ahead": False})
     return root
 
 

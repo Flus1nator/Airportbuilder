@@ -8,7 +8,7 @@ import types
 import pytest
 
 from airportbuilder import app as program
-from airportbuilder import instance, ortho_api, ortho_build, server, update
+from airportbuilder import instance, ortho_api, ortho_build, ortho_fetch, server, update
 
 
 
@@ -116,15 +116,15 @@ def test_no_way_out_cuts_off_a_job(app, ui, spawned, button, title, go, monkeypa
 
 @pytest.mark.timeout(180)                           # zwei volle Erzeugungen
 def test_finished_textures_survive_a_forced_restart(app, ui, spawned, monkeypatch):
-    real, made = ortho_build.cell_image, []
+    real, made = ortho_fetch.load, []
 
-    def two_then_wait(store, src, cell, tile, tones, stop=None, lost=None, **kw):
-        if len(made) >= 2 and stop is not None:
+    def two_then_wait(store, src, cell, stop, *a):
+        if len(made) >= 2:
             stop.wait(30)                           # hängt, bis der Neustart den Auftrag anhält
         made.append(cell)
-        return real(store, src, cell, tile, tones, stop=stop, lost=lost, **kw)
+        return real(store, src, cell, stop, *a)
 
-    monkeypatch.setattr(ortho_build, "cell_image", two_then_wait)
+    monkeypatch.setattr(ortho_fetch, "load", two_then_wait)
     monkeypatch.setattr(ortho_build, "WORKERS", 1)
     ui.start_ortho_build()
     ui.page.locator("#rt-step", has_text="2 von").wait_for(state="attached")
@@ -136,7 +136,7 @@ def test_finished_textures_survive_a_forced_restart(app, ui, spawned, monkeypatc
     kept = json.loads((folder / ortho_build.MANIFEST).read_text(encoding="utf-8"))["textures"]
     assert len(kept) == 2
     before = {n: (folder / "textures" / f"{n}.dds").stat().st_mtime_ns for n in kept}
-    monkeypatch.setattr(ortho_build, "cell_image", real)
+    monkeypatch.setattr(ortho_fetch, "load", real)
     app.restart()
     # die Seite bemerkt den neuen Start und lädt sich selbst neu
     ui.page.wait_for_function("() => !document.querySelector('.farewell') && document.readyState === 'complete'")

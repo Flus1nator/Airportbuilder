@@ -6,7 +6,7 @@ import os
 import threading
 import webbrowser
 
-from . import __version__, instance, server
+from . import __version__, instance, ortho_ahead, server
 from .server import AppState, start_server
 from .settings import load_settings, settings_path
 
@@ -104,5 +104,6 @@ def run_app(wait: float = 0, reopen: bool = True) -> None:
             except KeyboardInterrupt:
                 pass
     finally:
+        ortho_ahead.stop(st)
         srv.shutdown()
         srv.server_close()

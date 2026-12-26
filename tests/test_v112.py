@@ -291,6 +291,7 @@ def test_outage_only_matters_on_land(tmp_path, monkeypatch, on_land):
             raise RuntimeError("Dienst weg")
         return jpg(Image.new("RGB", (256, 256), (90, 120, 70)))
     monkeypatch.setattr(store, "get", get)
+    monkeypatch.setattr(store, "_fetch", lambda *a: (_ for _ in ()).throw(RuntimeError("Dienst weg")))
     south = mid - (n - s) / 8
     p = [(w, s), (e, s), (e, south), (w, south)]
     land = np.array([[(*p[i], 0) for i in t] for t in ((0, 1, 2), (0, 2, 3))], float)

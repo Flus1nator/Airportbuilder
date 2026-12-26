@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 
 from airportbuilder import ortho4xp_import, server
+from airportbuilder.net import Reply, Session
 from airportbuilder.ortho_sources import SOURCES, TileStore, allowed, catalog, choose, tile_url
 from airportbuilder.provider_file import external, read
 
@@ -117,11 +118,11 @@ def test_missing_detail_is_enlarged(tmp_path, monkeypatch):
 def test_blocked_provider_is_not_asked_again(tmp_path, monkeypatch):
     calls = []
 
-    def refuse(req, timeout):
-        calls.append(req.full_url)
-        assert req.get_header("User-agent").startswith("Airportbuilder/")
-        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, None)
-    monkeypatch.setattr("airportbuilder.ortho_sources.urlopen", refuse)
+    def refuse(self, url, headers, timeout):
+        calls.append(url)
+        assert headers["User-Agent"].startswith("Airportbuilder/")
+        return Reply(403, {}, b"")
+    monkeypatch.setattr(Session, "get", refuse)
     monkeypatch.setattr("airportbuilder.ortho_sources.time.sleep", lambda s: None)
     store = TileStore(tmp_path / "k")
     for _ in range(3):
