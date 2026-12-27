@@ -1,10 +1,10 @@
 # Roadmap
 
-Stand: 27.12.2026, veröffentlicht ist 0.15.1.
+Stand: 27.12.2026, veröffentlicht ist 0.16.0.
 
-## Zuletzt veröffentlicht: 0.15.1
+## Zuletzt veröffentlicht: 0.16.0
 
-**Inhalt:** gemeldete Fehler in Route, Tools und Protokoll, dazu Linien, Lichter, Schilder und Bäume in der 3D-Vorschau des Flughafens und eigene Baumflächen. Umfang (F1 bis F14) und Aufgaben stehen im Plan `docs/superpowers/plans/2026-12-27-airportbuilder-0.15.1.md`, frühere Versionen in `releases/`.
+**Inhalt:** Szeneriepakete im Deepdive ordnen, prüfen und reparieren. Dazu Brücken und Gelände mit Claude, Schilder und `apt.dat` im Custom-Paket, ein fester Overlay-Ordner und ein Knopf zum Abbrechen. Umfang (G1 bis G13) im Plan `docs/superpowers/plans/2026-12-27-airportbuilder-0.16.0.md`, frühere Versionen in `releases/`.
 
 ### Freigabekriterien
 
@@ -16,13 +16,16 @@ Sie gelten für jede Version.
 - [x] Update von der vorigen Version mit dem fertigen Programm geprüft.
 - [x] Screenshots gezeigt, Freigabe erhalten.
 
-## Nächste Version: 0.16.0
+## Nächste Version: 0.17.0
 
-**Ziel:** Szeneriepakete im Deepdive ordnen, prüfen und reparieren. Dazu Brücken und Gelände mit Claude, Schilder und `apt.dat` im Custom-Paket, ein fester Overlay-Ordner und ein Knopf zum Abbrechen. Umfang (G1 bis G13) im Plan `docs/superpowers/plans/2026-12-27-airportbuilder-0.16.0.md`. Umgesetzt, wartet auf die Freigabe.
+**Ziel:** Den Airportbuilder als kostenloses, inoffizielles Community-Projekt unter MIT-Lizenz veröffentlichen können. Beginnt mit Plan und Mockups, umgesetzt wird erst nach deren Freigabe.
 
-## Vorgemerkt für 0.17.0
-
-- **Wiederkehrende Testfehler zuerst beheben**, bevor die Tests der Version beginnen: Wettläufe unter Windows, Hintergrundarbeit, die einen Test überlebt, Klicks während die Karte zoomt, Verbindungsgrenze der Vorschau.
+1. **Wiederkehrende Testfehler zuerst beheben**, bevor die Tests der Version beginnen: Wettläufe unter Windows, Hintergrundarbeit, die einen Test überlebt, Klicks während die Karte zoomt, Verbindungsgrenze der Vorschau.
+2. **Lizenz und Pakete:** `LICENSE`, `THIRD_PARTY_LICENSES` in beiden Paketen, kein `readline` im Linux-Paket, der Release-Lauf prüft beides.
+3. **Hinweise:** `DISCLAIMER.md`, `PRIVACY.md`, `DATA_SOURCES.md`, im Programm „Über und Lizenzen“ und ein Hinweis beim ersten Start und beim Import.
+4. **Dienste und Quellen:** Bildanbieter von Ortho4XP nur auf Knopfdruck, Quellenangaben auf jeder Karte, simMarket nur noch als Suchlink, Lizenzen aller Luftbildquellen geprüft.
+5. **Erzeugte Pakete:** Textdatei mit Quellen, Lizenzen und Aussage zur Weitergabe.
+6. **Repo:** README für neue Nutzer, `README.en.md`, `CONTRIBUTING.md`, Entwurf für die Ankündigung.
 
 ## Danach
 

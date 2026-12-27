@@ -38,6 +38,7 @@ function drawLegend() {
 L.DomEvent.disableClickPropagation(document.getElementById("map-legend"));
 L.DomEvent.disableScrollPropagation(document.getElementById("map-legend"));
 document.getElementById("map-legend").open = localStorage.getItem("ab-legend") !== "zu";
-document.getElementById("map-legend").addEventListener("toggle", (e) => localStorage.setItem("ab-legend", e.target.open ? "auf" : "zu"));
+// Beim Klick ist noch der alte Zustand da. „toggle“ käme erst später und ginge beim schnellen Beenden verloren.
+document.querySelector("#map-legend summary").addEventListener("click", () => localStorage.setItem("ab-legend", document.getElementById("map-legend").open ? "zu" : "auf"));
 window.addEventListener("ab-nav", drawLegend);
 window.addEventListener("ab-legend", drawLegend);
