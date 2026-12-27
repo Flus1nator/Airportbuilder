@@ -5,11 +5,12 @@ import * as THREE from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { showFrame } from "./frames.js";
 import { applyRange, fitDistance, followShadow } from "./view3d.js";
+import { drawField, drawTrees, markField, pickField, updateField } from "./airfield3d.js";
 
 const $ = (s) => document.querySelector(s);
 const V = {
   renderer: null, scene: null, camera: null, controls: null, groups: {}, ctx: null,
-  loadNo: 0, texCache: new Map(), meshCache: new Map(), pickables: [], selected: null, raf: 0, origin: null,
+  loadNo: 0, fieldNo: 0, treeNo: 0, waiting: new Set(), field: null, moving: false, texCache: new Map(), meshCache: new Map(), pickables: [], selected: null, raf: 0, origin: null,
 };
 
 function status(t) { $("#v-status").textContent = t || ""; $("#v-status").classList.toggle("hidden", !t); }
@@ -40,7 +41,7 @@ function init() {
   Object.assign(sun.shadow.camera, { near: 10, far: 3000 });          // Ausschnitt: followShadow
   sun.shadow.bias = -0.0004;
   V.scene.add(sun); V.sun = sun;
-  for (const k of ["ground", "base", "generated", "imports", "library"]) {
+  for (const k of ["ground", "base", "generated", "imports", "library", "lines", "lights", "signs", "trees", "surface", "mark"]) {
     V.groups[k] = new THREE.Group(); V.scene.add(V.groups[k]);
   }
   window.addEventListener("resize", resize);
@@ -52,6 +53,11 @@ function init() {
   });
   const vis = (id, g) => $(id).addEventListener("change", (e) => { V.groups[g].visible = e.target.checked; });
   vis("#v-ortho", "ground"); vis("#v-base", "base"); vis("#v-generated", "generated"); vis("#v-imports", "imports"); vis("#v-library", "library");
+  for (const k of ["lines", "lights", "signs", "trees", "surface"]) vis("#v-" + k, k);
+  $("#v-radius").addEventListener("change", (e) => { window.AB_trees.radius(Number(e.target.value)); loadTrees(); });
+  $("#vf-save").addEventListener("click", saveField);
+  $("#vf-move").addEventListener("click", () => { V.moving = !V.moving; $("#vf-move").classList.toggle("active", V.moving); status(V.moving ? "Klick auf den Boden setzt die neue Stelle. Esc bricht ab." : ""); });
+  $("#vf-remove").addEventListener("click", () => { window.AB_field.remove(V.field.item); loadField(); });
   $("#v-close").addEventListener("click", close);
   $("#v-all").addEventListener("click", showAll);
   $("#v-reload").addEventListener("click", () => V.ctx && load(V.ctx, true));
@@ -80,7 +86,9 @@ function init() {
   $("#v-all-orig").addEventListener("click", () => swap({ action: "all_original" }));
   $("#v-restore").addEventListener("click", () => swap({ action: "restore_removed" }));
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("#viewer").classList.contains("hidden") && $("#texedit").classList.contains("hidden")) close();
+    if (e.key !== "Escape" || $("#viewer").classList.contains("hidden") || !$("#texedit").classList.contains("hidden")) return;
+    if (V.moving) { stopMoving(); return status(""); }
+    close();
   });
 }
 
@@ -117,6 +125,7 @@ function loop() {
   V.raf = requestAnimationFrame(loop);
   const moved = V.controls.update();
   followShadow(V.sun, V.camera, V.controls);
+  updateField(V.groups.lines, V.camera, V.controls.target);
   showFrame(V, moved);
 }
 
@@ -124,6 +133,8 @@ function close() {
   dropOverlay($("#viewer"));
   $("#viewer").classList.add("hidden");
   cancelAnimationFrame(V.raf); V.raf = 0;
+  V.loadNo++; V.fieldNo++; V.treeNo++;              // laufende Antworten gelten nicht mehr
+  for (const stop of [...V.waiting]) stop();        // sonst fragt die geschlossene Vorschau nach Modellen, die es vielleicht nicht mehr gibt
 }
 // Beim Reiterwechsel geparkt (overlay.js): nicht zeichnen und keinen Grafikspeicher halten
 function park() { cancelAnimationFrame(V.raf); V.raf = 0; gpuPark(V.renderer); }
@@ -142,17 +153,32 @@ function url(path, params) {
 }
 function texture(key) {
   if (!key) return null;
-  if (!V.texCache.has(key)) {
-    let done;
-    const ready = new Promise((resolve) => { done = resolve; });
-    const t = new THREE.TextureLoader().load(url("/api/tex", { k: key }), done, undefined, done);
-    t.userData.ready = ready;
+  let t = V.texCache.get(key);
+  if (!t) {
+    t = new THREE.Texture();
+    t.userData.key = key;
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = V.renderer ? V.renderer.capabilities.getMaxAnisotropy() : 4;
     V.texCache.set(key, t);
   }
-  return V.texCache.get(key);
+  if (!$("#viewer").classList.contains("hidden")) fetchTexture(t);
+  return t;
+}
+/* Bild einer Textur holen, falls es noch fehlt. Das Versprechen endet auch bei Fehler und Abbruch */
+function fetchTexture(t) {
+  const u = t.userData;
+  if (u.done || u.ready) return u.ready;
+  const img = new Image();
+  u.ready = new Promise((resolve) => {
+    const end = (done) => { V.waiting.delete(stop); img.onload = img.onerror = null; u.done = done; if (!done) u.ready = null; resolve(); };
+    const stop = () => { end(false); img.src = ""; };
+    V.waiting.add(stop);
+    img.onload = () => { t.image = img; t.needsUpdate = true; end(true); };
+    img.onerror = () => end(true);
+    img.src = url("/api/tex", { k: u.key });
+  });
+  return u.ready;
 }
 function material(texKey, color, opts = {}) {
   const map = texture(texKey);
@@ -196,14 +222,117 @@ async function objMesh(ref) {
       return { geo: geometry(d), mat: material(d.tex, "#c9ccd2") };
     })());
   }
-  return V.meshCache.get(ref);
+  const r = await V.meshCache.get(ref);
+  if (r?.mat) texture(r.mat.userData.tex);          // war das Laden beim Schließen abgebrochen, geht es hier weiter
+  return r;
 }
 
 function clear(group) {
   for (const c of [...group.children]) {
     group.remove(c);
-    c.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); });
+    c.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
   }
+}
+
+// ------------------------------------------------------------------ Rollfeld und Bäume
+async function loadField() {
+  selectField(null);
+  const no = ++V.fieldNo;
+  try {
+    const f = await window.AB_api("/api/field", { icao: V.ctx.project.icao, edits: V.ctx.project.layout_edits });
+    if (no !== V.fieldNo) return;
+    V.origin = V.origin || f.origin; V.fieldData = f;
+    for (const k of ["lines", "lights", "signs"]) clear(V.groups[k]);
+    drawField(V.groups, f);
+    V.drawn = null;
+  } catch (err) { status("Fehler: Rollfeld: " + err.message); }
+}
+
+async function loadTrees() {
+  const no = ++V.treeNo;
+  const box = $("#v-tree-info");
+  box.textContent = "Bäume werden gelesen …";
+  try {
+    const d = await window.AB_api("/api/trees", { project: V.ctx.project });
+    if (no !== V.treeNo) return;
+    for (const k of ["trees", "surface"]) clear(V.groups[k]);
+    drawTrees(V.groups, d);
+    V.drawn = null;
+    const n = d.count.toLocaleString("de");
+    box.textContent = !d.count ? "Im Umkreis stehen keine Bäume."
+      : `${n} Bäume${d.thinned ? " (weiter weg ausgedünnt)" : ""}. ${d.over ? `${d.over.toLocaleString("de")} rote ragen in eine Anflugfläche.` : "Keiner ragt in eine Anflugfläche."}`;
+    box.title = "Gerechnet mit ebenem Gelände auf Höhe der Schwelle. Wo genau ein Baum steht, entscheidet X-Plane selbst.";
+  } catch (err) { if (no === V.treeNo) box.textContent = "Bäume nicht lesbar: " + err.message; }
+}
+
+const FIELD_NAMES = { sign: "Schild", line: "Linie", light: "Licht", windsock: "Windsack", beacon: "Leuchtfeuer", runway: "Runway-Befeuerung" };
+// Eingaben je Element: [Schlüssel, Beschriftung, Auswahl oder Art, Wert]
+function fieldInputs(it) {
+  const o = V.fieldData.options, one = (list) => (list.length > 1 ? "" : list[0] ?? 0);
+  if (it.kind === "sign") return [["text", "Text", "text", it.text], ["heading", "Ausrichtung (Grad)", "number", it.heading], ["size", "Größe", o.sign_sizes, it.size]];
+  if (it.kind === "line") return [["type", "Art und Farbe", o.line_types, one(it.types)], ["light", "Lichter", o.line_lights, one(it.lights)]];
+  if (it.kind === "light") return [["light_type", "Art", o.light_types, it.type], ["heading", "Ausrichtung (Grad)", "number", it.heading], ["angle", "Gleitwinkel (Grad)", "number", it.angle]];
+  if (it.kind === "windsock") return [["lit", "Beleuchtung", { 0: "unbeleuchtet", 1: "beleuchtet" }, it.type]];
+  if (it.kind === "beacon") return [["beacon_type", "Art", o.beacon_types, it.type]];
+  const rw = V.fieldData.runways[it.runway], app = /app(\d)$/.exec(it.id);
+  if (!app) return [["edge_lights", "Randbefeuerung", o.edge_lights, rw.edge_lights], ["centre_lights", "Mittellinie", { 0: "aus", 1: "an" }, rw.centre_lights]];
+  const e = rw.ends[app[1]], k = `end${app[1]}_`;
+  return [[k + "approach_lights", `Anflugbefeuerung ${e.number}`, o.approach_lights, e.approach_lights], [k + "tdz", "Aufsetzzone", { 0: "aus", 1: "an" }, e.tdz],
+    [k + "reil", "REIL", { 0: "aus", 1: "rundum", 2: "einseitig" }, e.reil]];
+}
+
+function selectField(item, point) {
+  stopMoving();
+  V.field = item ? { item, point } : null;
+  markField(item, V.groups.mark);
+  V.drawn = null;
+  $("#v-field").classList.toggle("hidden", !item);
+  if (!item) return;
+  const plain = (item.front || []).map((p) => p.t).join(" ");
+  $("#vf-title").textContent = item.kind === "sign" ? `Schild „${plain}“` : item.name && item.kind !== "line" ? item.name : FIELD_NAMES[item.kind] + (item.name ? ` „${item.name}“` : "");
+  $("#vf-sub").textContent = item.edge ? "Rand einer Rollfläche. Entfernen nimmt Linie und Lichter weg, die Fläche bleibt."
+    : item.kind === "line" ? [...item.types.map((t) => V.fieldData.options.line_types[t] || `Linienart ${t}`), ...item.lights.map((t) => V.fieldData.options.line_lights[t])].join(", ")
+      : item.kind === "sign" ? "{@Y} Richtung, {@L} Standort, {@R} Gebot, {@@} Rückseite" : item.runway && item.kind === "light" ? `Runway ${item.runway}` : "";
+  const box = $("#vf-inputs");
+  box.replaceChildren(...fieldInputs(item).map(([key, label, kind, value]) => {
+    const l = document.createElement("label"), i = document.createElement(typeof kind === "object" ? "select" : "input");
+    l.textContent = label + " ";
+    i.dataset.key = key;
+    if (typeof kind === "object") {
+      if (value !== "" && !(value in kind)) kind = { ...kind, [value]: `Art ${value}` };
+      if (value === "") i.add(new Option("unverändert (gemischt)", ""));
+      for (const [k, t] of Object.entries(kind)) i.add(new Option(t, k));
+    } else { i.type = kind; if (kind === "number") i.step = "any"; }
+    i.value = String(value);
+    i.dataset.was = i.value;
+    l.append(i);
+    return l;
+  }));
+  $("#vf-move").classList.toggle("hidden", item.kind === "runway" || !!item.edge);
+  $("#vf-remove").classList.toggle("hidden", item.kind === "runway");
+}
+
+async function saveField() {
+  const change = {};
+  for (const i of $("#vf-inputs").querySelectorAll("[data-key]")) if (i.value !== i.dataset.was) change[i.dataset.key] = i.dataset.key === "text" ? i.value : Number(i.value);
+  if (!Object.keys(change).length) return status("Es ist nichts geändert.");
+  window.AB_field.change(V.field.item, change);
+  await loadField();
+  status("Geändert. Beim nächsten Erzeugen kommt es in das Paket.");
+}
+
+function stopMoving() { V.moving = false; $("#vf-move").classList.remove("active"); }
+
+// Neue Stelle auf dem Boden: x und z in Metern zurück in Grad
+async function moveField(ray) {
+  const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+  if (!at) return;
+  const { item, point } = V.field, my = Math.PI * 6371008.8 / 180, mx = my * Math.cos(V.origin[1] * Math.PI / 180);
+  if (item.kind === "line") window.AB_field.shift(item, -(at.z - point.z) / my, (at.x - point.x) / mx);
+  else window.AB_field.change(item, { lat: V.origin[1] - at.z / my, lon: V.origin[0] + at.x / mx });
+  stopMoving();
+  await loadField();
+  status("Verschoben.");
 }
 
 function lonlatToLocal(lon, lat) {
@@ -239,7 +368,7 @@ function drawGround(ctx) {
       const ring = f.geometry.coordinates[0].map(([lon, lat]) => lonlatToLocal(lon, lat));
       const shape = new THREE.Shape(ring.map(([x, z]) => new THREE.Vector2(x, -z)));
       const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({
-        color: k === "runway" ? "#3b3f45" : "#55595f", roughness: 1 }));
+        color: k === "runway" ? "#3b3f45" : "#55595f", roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: k === "runway" ? -12 : -6 }));
       m.rotation.x = -Math.PI / 2; m.position.y = k === "runway" ? 0.02 : 0.01;
       m.receiveShadow = true;
       g.add(m);
@@ -377,7 +506,11 @@ function pick(e) {
   const p = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   const ray = new THREE.Raycaster();
   ray.setFromCamera(p, V.camera);
+  if (V.moving) return moveField(ray);
   const hits = ray.intersectObjects(V.pickables.filter((g) => g.parent && g.parent.visible), true);
+  const f = pickField(ray, [V.groups.lines, V.groups.lights, V.groups.signs], V.camera, V.controls.target);
+  if (f && (!hits.length || f.distance < hits[0].distance)) { select(null); return selectField(f.item, f.point); }
+  selectField(null);
   if (!hits.length) return select(null);
   let o = hits[0].object;
   while (o && !V.pickables.includes(o)) o = o.parent;
@@ -400,6 +533,9 @@ function showBaseBar(sc) {
 
 async function load(ctx, keepCamera = false) {
   const no = ++V.loadNo;
+  if (!keepCamera) { V.origin = null; loadField(); }
+  $("#v-radius").value = String(window.AB_trees.radius());
+  loadTrees();
   status("Szene wird berechnet …");
   try {
     const sc = await window.AB_api("/api/scene", { project: ctx.project });
@@ -450,7 +586,7 @@ async function drawThumb(body) {
   if (box.isEmpty()) return null;
   const maps = new Set();
   all.traverse((o) => { if (o.material?.map) maps.add(o.material.map); });
-  await Promise.all([...maps].map((m) => m.userData.ready));
+  await Promise.all([...maps].map(async (m) => { while (!m.userData.done) await fetchTexture(m); }));      // auch bei geschlossener Vorschau
   const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2 || 1;
   const floor = new THREE.Mesh(new THREE.CircleGeometry(r * 30, 40), new THREE.MeshStandardMaterial({ color: "#6d7a5c", roughness: 1 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(c.x, -0.05, c.z); scene.add(floor);
@@ -485,6 +621,14 @@ window.AB3D = {
     V.meshCache.clear(); T.cache.clear();
     if (V.ctx && !$("#viewer").classList.contains("hidden")) { V.ctx.project = project; V.ctx.focus = null; load(V.ctx, true); }
   },
+  // Blick aus der Nähe auf eine Stelle (Meter ab dem Bezugspunkt)
+  look(x, y, z, distance = 25) {
+    V.controls.target.set(x, y, z);
+    V.camera.position.set(x, y + distance * .8, z + distance * .6);
+    V.controls.update(); V.camera.updateMatrixWorld(); V.drawn = null;
+  },
+  field: () => V.fieldData,
+  loading: () => V.waiting.size > 0,
   // Szene mit geändertem Projekt neu aufbauen, Kamera bleibt stehen
   reload(project, selectId) {
     if (!V.ctx) return null;

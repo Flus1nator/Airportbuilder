@@ -23,10 +23,27 @@ APPROACH_LIGHTS = {0: "keine", 1: "ALSF-I", 2: "ALSF-II", 3: "Calvert", 4: "Calv
                    6: "SSALF", 7: "SALS", 8: "MALSR", 9: "MALSF", 10: "MALS", 11: "ODALS", 12: "RAIL"}
 REIL = {0: "keine", 1: "omnidirektional", 2: "unidirektional"}
 LIGHT_TYPES = {1: "VASI", 2: "PAPI-4L", 3: "PAPI-4R", 4: "Space-Shuttle-PAPI", 5: "VASI dreifarbig",
-               6: "Runway Guard (Wig-Wag)"}
+               6: "Runway Guard (Wig-Wag)", 7: "APAPI links", 8: "APAPI rechts"}
 BEACON_TYPES = {0: "keine", 1: "Ziviler Flughafen (weiß-grün)", 2: "Wasserflugplatz", 3: "Heliport",
                 4: "Militär"}
 POINT_CODES = {"18": "beacon", "19": "windsock", "21": "light", "14": "viewpoint"}
+
+# Markierungen und Lichterketten (apt.dat 12.00, „Line Type Code“); 51 bis 59 sind 1 bis 9 mit schwarzem Rand
+LINE_TYPES = {0: "keine", 1: "Rollweg-Mittellinie", 2: "Gelb gestrichelt", 3: "Rollwegrand, doppelt gelb",
+              4: "Haltelinie vor der Runway", 5: "Andere Haltelinie", 6: "ILS-Haltelinie",
+              7: "Mittellinie im Runway-Schutzbereich", 8: "Warteschlange", 9: "Warteschlange, doppelt",
+              20: "Weiß durchgezogen", 21: "Weiß kariert", 22: "Weiß gestrichelt"}
+LINE_TYPES.update({k + 50: LINE_TYPES[k] + ", schwarzer Rand" for k in range(1, 10)})
+LINE_LIGHTS = {0: "keine", 101: "Mittellinie grün", 102: "Rand blau", 103: "Haltelinie gelb",
+               104: "Runway-Haltelinie gelb, pulsierend", 105: "Mittellinie grün und gelb", 106: "Rand rot",
+               107: "Abrollweg grün", 108: "Abrollweg grün und gelb"}
+SIGN_SIZES = {1: "klein", 2: "mittel", 3: "groß", 4: "Entfernungsschild groß", 5: "Entfernungsschild klein"}
+
+NODES = ("111", "112", "113", "114", "115", "116")
+CHAINS = ("110", "120", "130")
+# Was sich aus der apt.dat einer anderen Szenerie übernehmen lässt: Zeilencodes je Gruppe
+TAKE = {"lines": ("120",), "signs": ("20",), "lights": ("18", "19", "21")}
+TAKEN = 1_000_000                       # Zeilennummern übernommener Zeilen beginnen hier, dahinter bleibt Platz für die eigenen
 
 # Spaltenindex der Felder in einer 100er-Zeile (Land-Runway)
 RWY_FIELDS = {"width": 1, "surface": 2, "centre_lights": 5, "edge_lights": 6}
@@ -110,8 +127,70 @@ def _line_attrs(tok: list[str], start: int) -> list[int]:
     return out
 
 
-def parse_layout(airport: Airport) -> dict[str, Any]:
-    """Liefert {'features': GeoJSON-FeatureCollection, 'runways': [...], 'center': [lat, lon]}."""
+def _elements(rows: list[tuple[int, str]]) -> list[tuple[str, list[tuple[int, str]]]]:
+    """Zeilen zu Elementen zusammenfassen: (Zeilencode, Zeilen). Knoten gehören zur Linie oder Fläche davor."""
+    out: list[tuple[str, list[tuple[int, str]]]] = []
+    for ref, line in rows:
+        code = (line.split(None, 1) or [""])[0]
+        if code in NODES and out and out[-1][0] in CHAINS:
+            out[-1][1].append((ref, line))
+        else:
+            out.append((code, [(ref, line)]))
+    return out
+
+
+def _insert(rows: list[tuple[int, str]], new: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """Neue Zeilen vor dem Rollwegnetz und den Startpositionen einsetzen, sonst am Ende."""
+    at = next((i for i, (_, l) in enumerate(rows) if l.split()[:1] in (["1200"], ["1201"], ["1300"])), len(rows))
+    return rows[:at] + new + rows[at:]
+
+
+def base_rows(airport: Airport, edits: dict[str, Any] | None = None) -> list[tuple[int, str]]:
+    """(Zeilennummer, Zeile) des Layouts. Aus einer anderen Szenerie übernommene Gruppen ersetzen die eigenen."""
+    rows = list(enumerate(airport.lines))
+    taken = (edits or {}).get("taken") or {}
+    if not taken.get("rows"):
+        return rows
+    gone = {c for k in taken.get("kinds") or [] for c in TAKE.get(k, ())}
+    rows = [r for code, el in _elements(rows) if code not in gone for r in el]
+    return _insert(rows, [(TAKEN + i, l) for i, l in enumerate(taken["rows"])])
+
+
+def take_rows(source: Airport, kinds: list[str]) -> dict[str, Any]:
+    """Gewählte Gruppen aus der apt.dat einer anderen Szenerie: {"kinds", "rows", "counts"}. Leere Gruppen fehlen."""
+    rows: list[str] = []
+    counts: dict[str, int] = {}
+    els = _elements(list(enumerate(source.lines)))
+    for kind in TAKE:
+        found = [el for code, el in els if code in TAKE[kind]] if kind in kinds else []
+        if found:
+            counts[kind] = len(found)
+            rows += [line for el in found for _, line in el]
+    return {"kinds": list(counts), "rows": rows, "counts": counts}
+
+
+def runway_lighting(target: Airport, source: Airport) -> dict[str, dict[str, int]]:
+    """Befeuerung gleichnamiger Runways von source, als Bearbeitung für target."""
+    theirs = {}
+    for rw in parse_layout(source)["runways"]:
+        for i, end in enumerate(rw["ends"]):
+            theirs[end["number"]] = (rw, i)
+    out = {}
+    for rw in parse_layout(target)["runways"]:
+        change: dict[str, int] = {}
+        for i, end in enumerate(rw["ends"]):
+            if end["number"] in theirs:
+                other, k = theirs[end["number"]]
+                change.update(edge_lights=other["edge_lights"], centre_lights=other["centre_lights"])
+                change.update({f"end{i}_{f}": other["ends"][k][f] for f in ("approach_lights", "tdz", "reil")})
+        if change:
+            out[str(rw["index"])] = change
+    return out
+
+
+def parse_layout(airport: Airport, edits: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Liefert {'features': GeoJSON-FeatureCollection, 'runways': [...], 'center': [lat, lon]}.
+    Aus edits zählt nur, was aus einer anderen Szenerie übernommen ist; alles Übrige zeichnet die Oberfläche selbst."""
     feats: list[dict] = []
     runways: list[dict] = []
     nodes_1201: dict[str, tuple[float, float]] = {}
@@ -122,9 +201,12 @@ def parse_layout(airport: Airport) -> dict[str, Any]:
     rings: list[list[list[float]]] = []
     cur: list[dict] = []
     lights_on_chain = False
+    codes: set[int] = set()
 
     def flush_chain():
-        nonlocal chain_kind, rings, cur, chain_props, lights_on_chain
+        nonlocal chain_kind, rings, cur, chain_props, lights_on_chain, codes
+        chain_props["types"] = sorted(c for c in codes if 0 < c < 100)
+        chain_props["lights"] = sorted(c for c in codes if c > 100)
         if chain_kind and rings:
             if chain_kind == "pavement" or chain_kind == "boundary":
                 feats.append({"type": "Feature", "geometry": {"type": "Polygon", "coordinates": rings},
@@ -133,19 +215,21 @@ def parse_layout(airport: Airport) -> dict[str, Any]:
                 for r in rings:
                     feats.append({"type": "Feature", "geometry": {"type": "LineString", "coordinates": r},
                                   "properties": {**chain_props, "kind": chain_kind, "lit": lights_on_chain}})
-        chain_kind, rings, cur, chain_props, lights_on_chain = None, [], [], {}, False
+        chain_kind, rings, cur, chain_props, lights_on_chain, codes = None, [], [], {}, False, set()
 
     rwy_idx = 0
-    for line_no, line in enumerate(airport.lines):
+    for line_no, line in base_rows(airport, edits):
         tok = line.split()
         if not tok:
             continue
         code = tok[0]
-        if code in ("111", "112", "113", "114", "115", "116") and chain_kind:
+        if code in NODES and chain_kind:
             lat, lon = _f(tok, 1), _f(tok, 2)
             ctrl = (_f(tok, 4), _f(tok, 3)) if code in ("112", "114", "116") else None
             cur.append({"p": (lon, lat), "c": ctrl})
             attrs = _line_attrs(tok, 5 if ctrl else 3)
+            if code not in ("115", "116"):
+                codes.update(attrs)
             if any(101 <= a <= 108 for a in attrs):
                 lights_on_chain = True
             if code in ("113", "114"):
@@ -195,7 +279,7 @@ def parse_layout(airport: Airport) -> dict[str, Any]:
         elif code == "20" and len(tok) >= 7:
             feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [_f(tok, 2), _f(tok, 1)]},
                           "properties": {"kind": "sign", "text": " ".join(tok[6:]), "heading": _f(tok, 3),
-                                         "line": line_no}})
+                                         "size": int(_f(tok, 5, 2)), "line": line_no}})
         elif code in POINT_CODES and len(tok) >= 3:
             kind = POINT_CODES[code]
             props: dict[str, Any] = {"kind": kind, "line": line_no, "code": int(code)}
@@ -228,7 +312,8 @@ def parse_layout(airport: Airport) -> dict[str, Any]:
     return {"icao": airport.icao, "name": airport.name, "center": [lat, lon],
             "runways": runways, "features": {"type": "FeatureCollection", "features": feats},
             "options": {"edge_lights": EDGE_LIGHTS, "approach_lights": APPROACH_LIGHTS, "reil": REIL,
-                        "light_types": LIGHT_TYPES, "beacon_types": BEACON_TYPES}}
+                        "light_types": LIGHT_TYPES, "beacon_types": BEACON_TYPES, "line_types": LINE_TYPES,
+                        "line_lights": LINE_LIGHTS, "sign_sizes": SIGN_SIZES}}
 
 
 # ---------------------------------------------------------------- Vorschläge und Änderungen
@@ -286,60 +371,125 @@ def _fmt(v: float) -> str:
     return f"{v:.8f}"
 
 
-def apply_edits(airport: Airport, edits: dict[str, Any] | None) -> Airport:
-    """Wendet Bearbeitungen (Runway-Beleuchtung, verschobene/gelöschte/neue Punkte) auf eine Kopie an."""
-    ap = copy.deepcopy(airport)
-    if not edits:
-        return ap
-    lines = ap.lines
-    # Runways
-    rwy_lines = [i for i, l in enumerate(lines) if l.split()[:1] == ["100"]]
-    for idx_s, change in (edits.get("runways") or {}).items():
-        idx = int(idx_s)
-        if idx >= len(rwy_lines):
+def _sign_text(text: Any) -> str:
+    """Schildtext für die apt.dat: eine Zeile ohne Leerzeichen, denn dort endet das Feld."""
+    return "".join(str(text or "").split()) or "{@Y}?"
+
+
+def _edit_runways(rows: list[tuple[int, str]], changes: dict[str, dict]) -> None:
+    at = [i for i, (_, l) in enumerate(rows) if l.split()[:1] == ["100"]]
+    for idx, change in changes.items():
+        if int(idx) >= len(at):
             continue
-        tok = lines[rwy_lines[idx]].split()
-        for key, field in RWY_FIELDS.items():
-            if key in change and key in ("centre_lights", "edge_lights"):
-                tok[field] = str(int(change[key]))
+        ref, line = rows[at[int(idx)]]
+        tok = line.split()
+        for key in ("centre_lights", "edge_lights"):
+            if key in change:
+                tok[RWY_FIELDS[key]] = str(int(change[key]))
         for e, off in enumerate(END_OFFSETS):
             for key in ("approach_lights", "tdz", "reil"):
-                k = f"end{e}_{key}"
-                if k in change:
-                    tok[off + RWY_END_FIELDS[key]] = str(int(change[k]))
-        lines[rwy_lines[idx]] = " ".join(tok)
-    # verschobene oder gelöschte Punkte
-    delete: set[int] = set()
-    for p in edits.get("points") or []:
-        i = int(p["line"])
-        if i >= len(lines):
-            continue
-        tok = lines[i].split()
-        if p.get("deleted"):
-            delete.add(i)
-            continue
-        if "lat" in p and "lon" in p:
-            tok[1], tok[2] = _fmt(p["lat"]), _fmt(p["lon"])
-        if tok[0] == "21":
-            for key, f in (("light_type", 3), ("heading", 4), ("angle", 5)):
-                if key in p:
-                    tok[f] = str(p[key])
-        lines[i] = " ".join(tok)
-    if delete:
-        lines[:] = [l for i, l in enumerate(lines) if i not in delete]
-    # neue Punkte vor dem Taxi-Routing-Netz einfügen (oder ans Ende)
-    new_lines = []
-    for a in edits.get("added") or []:
-        c = int(a["code"])
-        if c == 21:
-            new_lines.append(f"21 {_fmt(a['lat'])} {_fmt(a['lon'])} {int(a.get('light_type', 2))} "
-                             f"{float(a.get('heading', 0)):.2f} {float(a.get('angle', 3.0)):.2f} "
-                             f"{a.get('runway', '')} {LIGHT_TYPES.get(int(a.get('light_type', 2)), 'PAPI')}")
-        elif c == 19:
-            new_lines.append(f"19 {_fmt(a['lat'])} {_fmt(a['lon'])} {int(a.get('lit', 1))} {a.get('name', 'Windsack')}")
-        elif c == 18:
-            new_lines.append(f"18 {_fmt(a['lat'])} {_fmt(a['lon'])} {int(a.get('beacon_type', 1))} {a.get('name', 'Beacon')}")
-    if new_lines:
-        insert_at = next((i for i, l in enumerate(lines) if l.split()[:1] in (["1200"], ["1201"], ["1300"])), len(lines))
-        lines[insert_at:insert_at] = new_lines
+                if f"end{e}_{key}" in change:
+                    tok[off + RWY_END_FIELDS[key]] = str(int(change[f"end{e}_{key}"]))
+        rows[at[int(idx)]] = ref, " ".join(tok)
+
+
+def _edit_point(line: str, p: dict) -> str:
+    """Verschobenes oder geändertes Licht, Schild, Windsack oder Leuchtfeuer."""
+    tok = line.split()
+    if "lat" in p and "lon" in p:
+        tok[1], tok[2] = _fmt(p["lat"]), _fmt(p["lon"])
+    fields = {"21": (("light_type", 3), ("heading", 4), ("angle", 5)), "20": (("heading", 3), ("size", 5)),
+              "19": (("lit", 3),), "18": (("beacon_type", 3),)}.get(tok[0], ())
+    for key, f in fields:
+        if key in p and f < len(tok):
+            tok[f] = str(p[key])
+    if tok[0] == "20" and "text" in p:
+        tok[6:] = [_sign_text(p["text"])]
+    return " ".join(tok)
+
+
+def _edit_chain(el: list[tuple[int, str]], change: dict) -> list[tuple[int, str]]:
+    """Art, Lichter oder Lage einer Linie ändern. Entfernt wird nur eine Linie; eine Fläche verliert ihren Rand."""
+    line = el[0][1].split(None, 1)[0] == "120"
+    if change.get("deleted") and line:
+        return []
+    if change.get("deleted"):
+        change = {"type": 0, "light": 0}
+    dlat, dlon = change.get("move") or (0, 0)
+    out = el[:1]
+    for ref, text in el[1:]:
+        tok = text.split()
+        n = 5 if tok[0] in ("112", "114", "116") else 3
+        if (dlat or dlon) and line:
+            for i in range(1, n, 2):
+                tok[i], tok[i + 1] = _fmt(_f(tok, i) + dlat), _fmt(_f(tok, i + 1) + dlon)
+        attrs = _line_attrs(tok, n)
+        if tok[0] not in ("115", "116"):
+            for key, old in (("type", [a for a in attrs if a < 100]), ("light", [a for a in attrs if a > 100])):
+                if change.get(key) is not None:
+                    attrs = [a for a in attrs if a not in old] + ([int(change[key])] if int(change[key]) else [])
+        out.append((ref, " ".join(tok[:n] + [str(a) for a in sorted(attrs)])))
+    return out
+
+
+def _new_rows(a: dict) -> list[str]:
+    """apt.dat-Zeilen eines selbst gesetzten Elements."""
+    c = int(a["code"])
+    if c == 120:
+        nodes = [q for q in a.get("nodes") or [] if len(q) == 2]
+        if len(nodes) < 2:
+            return []
+        attrs = "".join(f" {int(a[k])}" for k in ("type", "light") if int(a.get(k) or 0))
+        rows = [f"120 {a.get('name') or 'Linie'}"]
+        for i, (lat, lon) in enumerate(nodes):
+            last = i == len(nodes) - 1
+            rows.append(f"{115 if last else 111} {_fmt(lat)} {_fmt(lon)}{'' if last else attrs}")
+        return rows
+    at = f"{c} {_fmt(a['lat'])} {_fmt(a['lon'])}"
+    if c == 21:
+        kind = int(a.get("light_type", 2))
+        return [f"{at} {kind} {float(a.get('heading', 0)):.2f} {float(a.get('angle', 3.0)):.2f} "
+                f"{a.get('runway', '')} {LIGHT_TYPES.get(kind, 'PAPI')}"]
+    if c == 20:
+        return [f"{at} {float(a.get('heading', 0)):.2f} 0 {int(a.get('size', 2))} {_sign_text(a.get('text'))}"]
+    if c == 19:
+        return [f"{at} {int(a.get('lit', 1))} {a.get('name', 'Windsack')}"]
+    if c == 18:
+        return [f"{at} {int(a.get('beacon_type', 1))} {a.get('name', 'Beacon')}"]
+    return []
+
+
+def edited_rows(airport: Airport, edits: dict[str, Any] | None) -> list[tuple[int, str]]:
+    """(Zeilennummer, Zeile) nach allen Bearbeitungen. Selbst gesetzte Elemente haben die Nummern -1, -2, …
+    in der Reihenfolge von edits["added"]."""
+    edits = edits or {}
+    rows = base_rows(airport, edits)
+    _edit_runways(rows, edits.get("runways") or {})
+    points = {int(p["line"]): p for p in edits.get("points") or []}
+    lines = {int(k): v for k, v in (edits.get("lines") or {}).items()}
+    out: list[tuple[int, str]] = []
+    for code, el in _elements(rows):
+        ref = el[0][0]
+        if ref in points and code in POINT_CODES | {"20": "sign"}:
+            if not points[ref].get("deleted"):
+                out.append((ref, _edit_point(el[0][1], points[ref])))
+        elif ref in lines and code in ("110", "120"):
+            out += _edit_chain(el, lines[ref])
+        else:
+            out += el
+    new = [(-1 - i, text) for i, a in enumerate(edits.get("added") or []) for text in _new_rows(a)]
+    return _insert(out, new) if new else out
+
+
+def apply_edits(airport: Airport, edits: dict[str, Any] | None) -> Airport:
+    """Wendet Bearbeitungen (Beleuchtung, Linien, Schilder, neue Elemente, Übernommenes) auf eine Kopie an."""
+    ap = copy.deepcopy(airport)
+    if edits:
+        ap.lines = [line for _, line in edited_rows(airport, edits)]
     return ap
+
+
+def changed(edits: dict[str, Any] | None) -> bool:
+    """Weicht das Layout vom Original ab?"""
+    e = edits or {}
+    return any(e.get(k) for k in ("runways", "points", "added", "lines")) or bool((e.get("taken") or {}).get("rows"))

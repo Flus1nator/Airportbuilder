@@ -16,8 +16,9 @@ Fast jede Datei in `airportbuilder/` und `airportbuilder/web/` beginnt mit einem
 
 | Bereich | Python | Oberfläche (`web/`) |
 |---|---|---|
-| Rahmen | `app`, `server`, `settings`, `update`, `net`, `tools`, `workstate` | `app.js`, `nav.js`, `legend.js`, `overlay.js`, `workstate.js` |
+| Rahmen | `app`, `server`, `settings`, `update`, `net`, `tools`, `workstate`, `savefile` | `app.js`, `nav.js`, `legend.js`, `overlay.js`, `workstate.js` |
 | Flughafen | `builder`, `base`, `layout`, `project`, `facades`, `library*`, `custompack` | `airports.js`, `library.js`, `replace.js`, `drafts.js` |
+| Rollfeld und Bäume | `airfield`, `airfield_api`, `layout`, `trees`, `forests` | `airfield3d.js`, `field.js`, `trees.js`, `viewer.js` |
 | Import | `msfs`, `fsx`, `imports`, `objmap`, `objscale`, `xpimport` | `xpimport.js` |
 | Baukasten und Fotos | `photo*`, `auto*`, `vision`, `refine`, `claude_*` | `fotobau.js`, `kit3d.js`, `view3d.js`, `autobau.js`, `photos.js`, `claude.js` |
 | Orthos | `ortho_*`, `ortho4xp_import`, `provider_file`, `region` | `orthotiles.js`, `region.js` |

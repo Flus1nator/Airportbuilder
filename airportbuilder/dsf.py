@@ -61,11 +61,22 @@ def _clip_bbox(bbox: tuple[float, float, float, float], tile: Tile) -> tuple[flo
     return s, w, n, e
 
 
+def exclusion_lines(boxes: Iterable[tuple[float, float, float, float]], tile: Tile, kinds: Iterable[str]) -> list[str]:
+    out = []
+    for box in boxes:
+        if clipped := _clip_bbox(box, tile):
+            s, w, n, e = clipped
+            out += [f"PROPERTY sim/exclude_{kind} {w:.6f}/{s:.6f}/{e:.6f}/{n:.6f}" for kind in kinds]
+    return out
+
+
 def dsf_text(tile: Tile, buildings: list[Building],
              exclusion_bbox: tuple[float, float, float, float] | list[tuple[float, float, float, float]] | None = None,
-             exclude: Iterable[str] = ("obj", "fac", "for"), items: "Iterable[DsfItem]" = ()) -> str:
+             exclude: Iterable[str] = ("obj", "fac", "for"), items: "Iterable[DsfItem]" = (),
+             no_woods: Iterable[tuple[float, float, float, float]] = ()) -> str:
     """items: unverändert übernommene Elemente der Ausgangsszenerie (kommen vor den Gebäuden).
-    exclusion_bbox: ein Ausschlussbereich (Süd, West, Nord, Ost) oder eine Liste davon."""
+    exclusion_bbox: ein Ausschlussbereich (Süd, West, Nord, Ost) oder eine Liste davon.
+    no_woods: Bereiche, in denen nur Wälder darunterliegender Pakete wegfallen."""
     lat, lon = tile
     defs: list[str] = []
     index: dict[str, int] = {}
@@ -95,12 +106,8 @@ def dsf_text(tile: Tile, buildings: list[Building],
     if any(p.lower().endswith(".agp") for p in obj_defs):
         out.append("PROPERTY sim/require_agpoint 1/0")
     out.append("PROPERTY sim/creation_agent Airportbuilder")
-    for box in exclusion_bbox if isinstance(exclusion_bbox, list) else filter(None, [exclusion_bbox]):
-        clipped = _clip_bbox(box, tile)
-        if clipped:
-            s, w, n, e = clipped
-            for kind in exclude:
-                out.append(f"PROPERTY sim/exclude_{kind} {w:.6f}/{s:.6f}/{e:.6f}/{n:.6f}")
+    out += exclusion_lines(exclusion_bbox if isinstance(exclusion_bbox, list) else filter(None, [exclusion_bbox]), tile, exclude)
+    out += exclusion_lines(no_woods, tile, ("for",))
     out.append(f"PROPERTY sim/west {lon}")
     out.append(f"PROPERTY sim/east {lon + 1}")
     out.append(f"PROPERTY sim/north {lat + 1}")

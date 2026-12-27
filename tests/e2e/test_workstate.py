@@ -159,7 +159,7 @@ def test_landmarks_and_tools_save_what_is_chosen(ui):
     ui.make_landmarks(1)
     save(ui, "landmarks")
     ui.tools_step("pt-list")
-    ui.page.locator("#pt-list li input").first.click()
+    ui.page.locator("#pt-list li input:enabled").first.click()
     save(ui, "tools")
     assert {"landmarks", "tools"} <= set(workstate_areas(ui))
 

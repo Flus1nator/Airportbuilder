@@ -8,7 +8,7 @@ from .ui_base import WAIT
 COUNT = "() => S.project.buildings.filter((b) => b.name === 'Claude Halle' && !b.excluded).length"
 
 
-def test_claude_builds_a_building_and_undo_takes_it_back(ui):
+def take_a_building(ui) -> dict:
     ui.set_claude_way("prompt")
     ui.open_airport("EDXX")
     first = ui.page.evaluate("() => S.project.buildings.find((b) => !b.excluded)")
@@ -27,6 +27,11 @@ def test_claude_builds_a_building_and_undo_takes_it_back(ui):
     ui.page.locator("#ct-answer").fill(answer)
     ui.click("#ct-read")
     ui.page.locator("#ct-take:not([disabled])").wait_for(timeout=WAIT * 1000)
+    return first
+
+
+def test_claude_builds_a_building_and_undo_takes_it_back(ui):
+    first = take_a_building(ui)
     ui.click("#ct-take")
     ui.page.wait_for_function(f"{COUNT} === 1", timeout=WAIT * 1000)
     ui.page.locator("#viewer:not(.hidden)").wait_for(timeout=WAIT * 1000)
@@ -38,3 +43,35 @@ def test_claude_builds_a_building_and_undo_takes_it_back(ui):
     ui.click("#ct-undo")
     ui.page.wait_for_function(f"{COUNT} === 0", timeout=WAIT * 1000)
     assert ui.page.evaluate("(i) => findB(i).excluded", first["id"]) is False
+
+
+def test_closed_view_stops_loading(ui):
+    """Eine geschlossene Vorschau fragte weiter nach Texturen, auch wenn das Modell inzwischen zurückgenommen war."""
+    take_a_building(ui)
+    held, stopped = [], []
+    ui.page.on("requestfailed", lambda r: stopped.append(r.url) if "/api/tex?" in r.url else None)
+    ui.page.route("**/api/tex?*", held.append)                       # hängt, bis die Seite selbst abbricht
+    with ui.page.expect_request("**/api/tex?*"):
+        ui.click("#ct-take")
+    assert ui.page.evaluate("() => AB3D.loading()")
+    ui.page.keyboard.press("Escape")
+    ui.page.wait_for_function("() => !AB3D.loading()")
+    ui.idle()
+    assert held and len(stopped) == len(held)
+    ui.page.unroute("**/api/tex?*")
+    with ui.page.expect_response("**/api/tex?*") as again:           # beim nächsten Öffnen geht es weiter
+        ui.click("#btn-3d")
+    assert again.value.ok
+    ui.wait3d()
+    assert not ui.page.evaluate("() => AB3D.loading()")
+
+
+def test_missing_texture_does_not_hold_up_the_view(ui):
+    """Lässt sich eine Textur nicht laden, bleibt das Gebäude ohne Bild, die Vorschau wird trotzdem fertig."""
+    take_a_building(ui)
+    ui.page.route("**/api/tex?*", lambda r: r.abort())
+    with ui.page.expect_event("requestfailed", lambda r: "/api/tex?" in r.url):
+        ui.click("#ct-take")
+    ui.page.wait_for_function("() => !AB3D.loading()")
+    assert not ui.wait3d().startswith("Fehler")
+    ui.page.unroute("**/api/tex?*")

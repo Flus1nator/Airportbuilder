@@ -265,6 +265,18 @@ def _into_set(st: "AppState", infos: list[PackInfo]) -> dict:
     return {"change": changes_api.view(c), "notes": notes}
 
 
+def _new_name(st: "AppState", body: dict) -> str:
+    """Geprüfter Name für ein neues Paket."""
+    name = re.sub(r"[^\w .()+-]", "_", str(body.get("name") or "")).strip(" .")[:60]
+    if not name:
+        raise ValueError("Bitte einen Namen für das neue Paket eingeben.")
+    if pack_items.LOCKED.match(name) or name.lower().startswith(landmarks.PACK.lower()):
+        raise ValueError(f"„{name}“ ist für andere Pakete reserviert. Bitte einen anderen Namen wählen.")
+    if (st.root / "Custom Scenery" / name).exists():
+        raise ValueError(f"In Custom Scenery gibt es schon einen Ordner „{name}“.")
+    return name
+
+
 def api_merge(st: "AppState", body: dict) -> dict:
     """{sources, target: "set" | "neu", name}. Die Quellen werden ausgeschaltet, nie gelöscht."""
     _busy(st)
@@ -274,13 +286,7 @@ def api_merge(st: "AppState", body: dict) -> dict:
         return _into_set(st, infos)
     if len(infos) < 2:
         raise ValueError("Für ein neues Paket bitte mindestens zwei Pakete auswählen.")
-    name = re.sub(r"[^\w .()+-]", "_", str(body.get("name") or "")).strip(" .")[:60]
-    if not name:
-        raise ValueError("Bitte einen Namen für das neue Paket eingeben.")
-    if pack_items.LOCKED.match(name) or name.lower().startswith(landmarks.PACK.lower()):
-        raise ValueError(f"„{name}“ ist für andere Pakete reserviert. Bitte einen anderen Namen wählen.")
-    if (st.root / "Custom Scenery" / name).exists():
-        raise ValueError(f"In Custom Scenery gibt es schon einen Ordner „{name}“.")
+    name = _new_name(st, body)
 
     def fill(c: changes.Change) -> list[str]:
         out = c.folder / "pakete" / name
@@ -334,7 +340,10 @@ def _open(st: "AppState", source: str, prefer: str = "") -> PackInfo:
 
 
 def api_open(st: "AppState", body: dict) -> dict:
-    info = _open(st, str(body.get("source") or ""))
+    source = str(body.get("source") or "")
+    if source.strip() and (packs := pack_items.choices(source, st)):
+        return {"packs": packs}
+    info = _open(st, source)
     if not info.items:
         raise ValueError(f"In „{info.title}“ stehen keine einzelnen Objekte.")
     return _tree(st, info)
@@ -489,6 +498,59 @@ def api_apply(st: "AppState", body: dict) -> dict:
     return _prepared(st, f"{info.title} bearbeitet", fill)
 
 
+def api_extract(st: "AppState", body: dict) -> dict:
+    """{source, keys, name}: Die gewählten Objekte als eigenes Paket anlegen und hier ausschalten, zusammen eine Änderung."""
+    _busy(st)
+    st.log_lines.clear()
+    info, name, tool = _open(st, str(body.get("source") or "")), _new_name(st, body), _tool(st)
+    want = list(dict.fromkeys(str(k) for k in body.get("keys") or []))
+    by = {i.key: i for i in info.items}
+    if not want or any(k not in by for k in want):
+        raise ValueError("Diese Auswahl gibt es in dem Paket nicht mehr. Bitte das Paket neu öffnen.")
+    count, title = f"{len(want)} Objekt{'e' if len(want) > 1 else ''} aus {info.title}", f"{name} extrahiert"
+    if info.own:
+        return _prepared(st, title, lambda c: _extract_own(st, c, info, want, name, count))
+
+    def fill(c: changes.Change) -> list[str]:
+        out = c.folder / "pakete" / name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        pack_edit.extract(info.folder, [pack_edit.shifted(pack_items.placement(info, k), (by[k].lon, by[k].lat, by[k].heading)) for k in want], out, tool)
+        merges, notes = [], []
+        if not _tree(st, info)["installed"]:
+            notes.append(f"„{info.title}“ liegt nicht in „Custom Scenery“ und bleibt unverändert.")
+        elif why := _why_locked(info.folder):
+            notes.append(f"Im Paket „{info.title}“ bleiben die Objekte eingeschaltet und stehen damit doppelt. {why}")
+        else:
+            new = c.folder / "quellen" / info.folder.name
+            new.parent.mkdir(parents=True, exist_ok=True)
+            moved = {i.key: (i.lon, i.lat, i.heading) for i in info.items if not _at_home(info, i.key, (i.lon, i.lat, i.heading))}
+            if pack_edit.rewrite(info.folder, new, {i.key for i in info.items if not i.on} | set(want), moved, tool):
+                merges.append((new, info.folder))
+        changes.set_packs(c, [], [], merges, [out], count=count)
+        return notes
+    return _prepared(st, title, fill)
+
+
+def _extract_own(st: "AppState", c: changes.Change, info: PackInfo, want: list[str], name: str, count: str) -> list[str]:
+    entries, edits = landmark_pack.current(st.root), landmarks.load_state()["edits"]
+    if all(i.key in want or not i.on for i in info.items):
+        raise ValueError("Das sind alle eingeschalteten Landmarken. Im Set muss mindestens eine bleiben.")
+    out = c.folder / "pakete" / name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shown = {k: {a: b for a, b in v.items() if a != "off"} for k, v in edits.items()}
+    groups = [{**g, "members": m} for g in landmark_pack.groups(st.root) if len(m := [i for i in g["members"] if i in want]) > 1]
+    landmarks.build_pack(st.root, [entries[k] for k in want], out, _tool(st), st.log, shown, groups)
+    changes.set_packs(c, [], [], [], [out], count=count)
+    new = dict(c["groups"]["packs"])
+    if on := [k for k in want if not (edits.get(k) or {}).get("off")]:
+        changes.set_edits(c, {k: edits.get(k) or None for k in on}, {k: {**(edits.get(k) or {}), "off": True} for k in on},
+                          {i.key: i.name for i in info.items}, count)
+        both = c["groups"]["packs"]
+        both["items"], both["size"] = [*new["items"], *both["items"]], new["size"] + both["size"]
+        c.save()
+    return []
+
+
 def _at_home(info: PackInfo, key: str, at: tuple[float, float, float]) -> bool:
     """Steht das Objekt wieder genau dort, wo es der Hersteller hingestellt hat?"""
     it = pack_items.placement(info, key)
@@ -612,5 +674,5 @@ def api_take(st: "AppState", body: dict) -> dict:
 
 
 ROUTES = {"/api/packs": api_packs, "/api/packs_list": api_list, "/api/packs_merge": api_merge, "/api/packs_open": api_open,
-          "/api/packs_check": api_check, "/api/packs_apply": api_apply, "/api/packs_update": api_update, "/api/packs_mesh": api_mesh,
+          "/api/packs_check": api_check, "/api/packs_apply": api_apply, "/api/packs_extract": api_extract, "/api/packs_update": api_update, "/api/packs_mesh": api_mesh,
           "/api/packs_take": api_take}

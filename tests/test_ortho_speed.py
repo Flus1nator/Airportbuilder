@@ -316,6 +316,15 @@ def test_cancel_stops_all_processes(tmp_path, store, server, two_processes):
     assert 2 <= len(d["textures"]) and set(d["textures"]) <= set(_made(tmp_path))       # Fertiges bleibt
 
 
+def test_cancel_at_the_last_texture_is_not_lost(tmp_path, store, server, two_processes):
+    """Wurde die letzte Textur gerade noch fertig, lief die Erzeugung trotz Abbruch weiter."""
+    stop = threading.Event()
+    with pytest.raises(Cancelled):
+        _build(tmp_path, store, server.source(), stop, lambda done, _: done == len(CELLS) and stop.set())
+    d = json.loads((tmp_path / "paket" / ortho_build.MANIFEST).read_text(encoding="utf-8"))
+    assert len(d["textures"]) == len(CELLS), "Fertiges bleibt"
+
+
 def test_dead_process_is_reported(tmp_path, store, server, two_processes, monkeypatch):
     pools, server.delay = [], .02
     real = Watched.__init__

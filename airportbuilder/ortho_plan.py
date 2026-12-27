@@ -72,7 +72,9 @@ def sample_route(route: Route, opt: Options, ground=lambda lat, lon: 0.0) -> Sam
         p = pts[0]
         return Samples(np.array([p.lat]), np.array([p.lon]), np.array([0.0]), np.array([opt.max_zl]),
                        np.array([opt.airport_m]))
-    for a, b in zip(pts, pts[1:]):
+    # Bei Flugplätzen steht die Platzhöhe, nicht die Flughöhe. Start und Ziel begrenzt der Steig- und Sinkflug
+    high = [opt.cruise_ft if p.airport or i in (0, len(pts) - 1) else p.alt_ft or opt.cruise_ft for i, p in enumerate(pts)]
+    for a, b, h0, h1 in zip(pts, pts[1:], high, high[1:]):
         d = distance_m((a.lon, a.lat), (b.lon, b.lat))
         n = max(1, math.ceil(d / STEP_M))
         for i in range(n):
@@ -80,7 +82,7 @@ def sample_route(route: Route, opt: Options, ground=lambda lat, lon: 0.0) -> Sam
             lat.append(a.lat + (b.lat - a.lat) * f)
             lon.append(a.lon + (b.lon - a.lon) * f)
             dist.append(done + d * f)
-            planned.append(b.alt_ft or opt.cruise_ft)
+            planned.append(h0 + (h1 - h0) * f)
         done += d
     lat.append(pts[-1].lat)
     lon.append(pts[-1].lon)

@@ -148,6 +148,8 @@ def build_textures(folder: Path, tile: Tile, cells: list[Cell], src: Source, sto
             if missing > 0.02:
                 gaps.append(cell)
             progress(i, len(cells))
+        if stop.is_set():                           # Abbruch, als die letzte Textur gerade fertig wurde
+            raise Cancelled
     except BaseException:
         stop.set()
         raise

@@ -142,79 +142,107 @@ async function deactivate(t) {
   if (await followTask(start, `„${t.pack}“ wird ins Backup verschoben …`)) loadTiles();
 }
 
-// ------------------------------------------------------------------ Bildquelle in Schritt 2
+// ------------------------------------------------------------------ Bildquelle, in „Orthos“ und in „Route“
 const OT_LEVEL = { gut: "free", mittel: "pay", schlecht: "excluded" };          // vorhandene Farben, das Wort steht immer dabei
 const otStar = () => S.settings?.ortho_source || "";                            // "" = Automatisch
-const otSource = () => OT.pick ?? otStar();
+const otSource = () => sourceOf(OT);
+const SOURCE_LISTS = [];
 
-// Einstufung holen, sobald Schritt 2 offen ist. Gleiche Kacheln, Stufe und Quellen fragen nicht noch einmal
-async function otRate() {
-  if (!at("scope") || !S.settings || RT.running) return;
-  const all = [...OT.sel].sort();
-  if (all.some((id) => OT.look.get(id)?.pending)) return;          // die Auskunft zur Kachel zeichnet danach neu
-  const ids = all.filter((id) => !otReason(id)).slice(0, 6), zl = Number($("#ot-zl").value);
-  const sig = JSON.stringify([ids, zl, S.settings.ortho_sources || {}, (S.orthoSources || []).map((q) => q.key)]);
-  if (sig === OT.rated) return;
-  OT.rated = sig; OT.rates = null;
-  const note = (text) => { $("#or-source-note").textContent = text; drawSources(); };
-  if (!ids.length) return note(all.length ? "Für die gewählten Kacheln fehlen Gelände oder Luftbilder." : "Erst eine Kachel wählen, dann werden die Quellen geprüft.");
-  note("Bildquellen werden geprüft …");
-  let items;
-  try { items = (await api("/api/ortho_rate", { tiles: ids, zl })).items; }
-  catch (x) {
-    if (OT.rated === sig) { OT.rated = ""; OT.rates = []; note(`Die Bildquellen lassen sich gerade nicht prüfen: ${x.message}`); }
-    return;
+// Eine Liste der Bildquellen. state merkt sich Wahl und Einstufung, want() liefert Kacheln und Stufe (null: jetzt nicht fragen),
+// busy(): Wahl gerade gesperrt, changed(): nach einer anderen Wahl
+function sourceList({ box, note, state, want, busy, changed }) {
+  const list = { state, draw, rate };
+  const say = (text) => { $(note).textContent = text; draw(); };
+  // Einstufung holen, sobald der Schritt offen ist. Gleiche Kacheln, Stufe und Quellen fragen nicht noch einmal
+  async function rate() {
+    const w = S.settings && !RT.running ? want() : null;
+    if (!w) return;
+    const sig = JSON.stringify([w.ids, w.zl, S.settings.ortho_sources || {}, (S.orthoSources || []).map((q) => q.key)]);
+    if (sig === state.rated) return;
+    state.rated = sig; state.rates = null;
+    if (!w.ids.length) return say(w.none);
+    say("Bildquellen werden geprüft …");
+    let items;
+    try { items = (await api("/api/ortho_rate", { tiles: w.ids, zl: w.zl })).items; }
+    catch (x) {
+      if (state.rated === sig) { state.rated = ""; state.rates = []; say(`Die Bildquellen lassen sich gerade nicht prüfen: ${x.message}`); }
+      return;
+    }
+    if (state.rated !== sig) return;                               // inzwischen anders gewählt
+    state.rates = items;
+    say(items.length ? "" : "Für diese Gegend ist keine Bildquelle eingeschaltet.");
   }
-  if (OT.rated !== sig) return;                                    // inzwischen anders gewählt
-  OT.rates = items;
-  note(items.length ? "" : "Für diese Gegend ist keine Bildquelle eingeschaltet.");
-}
-function drawSources() {
-  const box = $("#or-sources"), items = OT.rates || [];
-  const best = ["gut", "mittel", "schlecht"].find((l) => items.some((q) => q.level === l));
-  const rows = [{ key: "", title: "Automatisch", why: "nimmt die Quelle mit den meisten Bildern", level: best }, ...items];
-  // Deckt die gewählte Quelle diese Kacheln nicht ab, nimmt die Prüfung eine andere: dann gilt „Automatisch“
-  const chosen = OT.rates && !rows.some((q) => q.key === otSource()) ? "" : otSource();
-  const tabbed = rows.some((q) => q.key === chosen) ? chosen : "";
-  const had = box.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
-  box.innerHTML = rows.map((q) => {
-    const star = q.key === otStar(), on = q.key === chosen;
-    return `<div class="or-src${on ? " on" : ""}"><button type="button" class="or-star" data-star="${esc(q.key)}" aria-pressed="${star}" aria-label="Favorit: ${esc(q.title)}" title="Als Favorit merken">${star ? "★" : "☆"}</button>
-      <button type="button" class="or-pick" role="radio" aria-checked="${on}" tabindex="${q.key === tabbed ? 0 : -1}" data-pick="${esc(q.key)}"><span><b>${esc(q.title)}</b><span class="muted small">${esc(q.why)}</span></span>${q.level ? `<span class="pill ${OT_LEVEL[q.level]}">${q.level}</span>` : ""}</button></div>`;
-  }).join("");
-  if (had) [...box.querySelectorAll("button")].find((b) => b.dataset.pick === had.pick && b.dataset.star === had.star)?.focus();
-}
-// Andere Quelle: Vorarbeiten des alten Plans anhalten und neu prüfen. Größe und Vorschau kommen aus dem neuen Plan
-async function otPick(key) {
-  if (OT.planning || RT.running || key === otSource()) return;
-  OT.pick = key;
-  drawSources();
-  if (!tilePlan()) return;
-  OT.planning = true;
-  try { clearPlan(); await planTiles(true); } finally { OT.planning = false; }
-  [...$("#or-sources").querySelectorAll("[data-pick]")].find((b) => b.dataset.pick === key)?.focus();
+  function draw() {
+    const el = $(box), items = state.rates || [];
+    const best = ["gut", "mittel", "schlecht"].find((l) => items.some((q) => q.level === l));
+    const rows = [{ key: "", title: "Automatisch", why: "nimmt die Quelle mit den meisten Bildern", level: best }, ...items];
+    // Deckt die gewählte Quelle diese Kacheln nicht ab, nimmt die Prüfung eine andere: dann gilt „Automatisch“
+    const chosen = state.rates && !rows.some((q) => q.key === sourceOf(state)) ? "" : sourceOf(state);
+    const tabbed = rows.some((q) => q.key === chosen) ? chosen : "";
+    const had = el.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
+    el.innerHTML = rows.map((q) => {
+      const star = q.key === otStar(), on = q.key === chosen;
+      return `<div class="or-src${on ? " on" : ""}"><button type="button" class="or-star" data-star="${esc(q.key)}" aria-pressed="${star}" aria-label="Favorit: ${esc(q.title)}" title="Als Favorit merken">${star ? "★" : "☆"}</button>
+        <button type="button" class="or-pick" role="radio" aria-checked="${on}" tabindex="${q.key === tabbed ? 0 : -1}" data-pick="${esc(q.key)}"><span><b>${esc(q.title)}</b><span class="muted small">${esc(q.why)}</span></span>${q.level ? `<span class="pill ${OT_LEVEL[q.level]}">${q.level}</span>` : ""}</button></div>`;
+    }).join("");
+    if (had) [...el.querySelectorAll("button")].find((b) => b.dataset.pick === had.pick && b.dataset.star === had.star)?.focus();
+  }
+  // Andere Quelle: Vorarbeiten des alten Plans anhalten und neu prüfen. Größe und Vorschau kommen aus dem neuen Plan
+  async function pick(key) {
+    if (state.planning || RT.running || busy?.() || key === sourceOf(state)) return;
+    state.pick = key;
+    draw();
+    state.planning = true;
+    try { await changed(); } finally { state.planning = false; }
+    [...$(box).querySelectorAll("[data-pick]")].find((b) => b.dataset.pick === key)?.focus();
+  }
+  $(box).addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.star !== undefined) otSetStar(b.dataset.star); else pick(b.dataset.pick);
+  });
+  // Pfeiltasten wandern durch die Liste, Leertaste oder Eingabe wählt
+  $(box).addEventListener("keydown", (e) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (!step || e.target.dataset.pick === undefined) return;
+    e.preventDefault();
+    const all = [...$(box).querySelectorAll("[data-pick]")];
+    all[(all.indexOf(e.target) + step + all.length) % all.length].focus();
+  });
+  SOURCE_LISTS.push(list);
+  return list;
 }
 // Stern: die Lieblingsquelle, auch nach dem Neustart. Ein zweiter Klick gibt ihn an „Automatisch“ zurück
 async function otSetStar(key) {
   const next = key === otStar() ? "" : key;
-  OT.pick = otSource();                                            // der Stern wählt nicht um
+  for (const l of SOURCE_LISTS) l.state.pick = sourceOf(l.state);  // der Stern wählt nicht um
   try { await api("/api/ortho_star", { key: next }); } catch (x) { alert(x.message); return; }
   S.settings.ortho_source = OT.star = next;
   $("#set-source").value = next;                                   // sonst schriebe „Übernehmen“ den alten Wert zurück
   drawSources();
 }
-$("#or-sources").addEventListener("click", (e) => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  if (b.dataset.star !== undefined) otSetStar(b.dataset.star); else otPick(b.dataset.pick);
+const drawSources = () => SOURCE_LISTS.forEach((l) => l.draw());
+const tileSources = sourceList({
+  box: "#or-sources", note: "#or-source-note", state: OT,
+  want() {
+    const all = [...OT.sel].sort();
+    if (!at("scope") || all.some((id) => OT.look.get(id)?.pending)) return null;      // die Auskunft zur Kachel zeichnet danach neu
+    return { ids: all.filter((id) => !otReason(id)).slice(0, 6), zl: Number($("#ot-zl").value),
+      none: all.length ? "Für die gewählten Kacheln fehlen Gelände oder Luftbilder." : "Erst eine Kachel wählen, dann werden die Quellen geprüft." };
+  },
+  async changed() { if (tilePlan()) { clearPlan(); await planTiles(true); } },
 });
-// Pfeiltasten wandern durch die Liste, Leertaste oder Eingabe wählt
-$("#or-sources").addEventListener("keydown", (e) => {
-  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-  if (!step || e.target.dataset.pick === undefined) return;
-  e.preventDefault();
-  const all = [...$("#or-sources").querySelectorAll("[data-pick]")];
-  all[(all.indexOf(e.target) + step + all.length) % all.length].focus();
+const otRate = tileSources.rate;
+// Entlang der Route: höchstens sechs Kacheln, gleichmäßig verteilt. „Flugprofil“ wechselt die Stufe, gemessen wird in der Mitte
+const routeSources = sourceList({
+  box: "#rt-sources", note: "#rt-source-note", state: RT.src,
+  want() {
+    if (!at("route-quality") || !RT.zl) return null;
+    const all = routeTiles(), n = Math.min(6, all.length);
+    return { ids: Array.from({ length: n }, (_, i) => all[Math.floor(i * all.length / n)]), zl: RT.zl === PROFILE ? 16 : RT.zl,
+      none: "Erst eine Route anlegen, dann werden die Quellen geprüft." };
+  },
+  async changed() { if (routePlan()) { clearPlan(); await makePlan(true); } },
 });
 
 // ------------------------------------------------------------------ Aktualisieren
@@ -291,13 +319,13 @@ window.addEventListener("ab-nav", () => {
   OT.hint = "";
   if ($("#or-ahead")) $("#or-ahead").checked = S.settings?.ortho_ahead !== false;
   if (S.settings) {
-    if (OT.star !== undefined && OT.star !== otStar()) { OT.pick = null; if (tilePlan()) clearPlan(); }      // in den Einstellungen geändert
+    if (OT.star !== undefined && OT.star !== otStar()) { OT.pick = RT.src.pick = null; if (RT.plan) clearPlan(); }      // in den Einstellungen geändert
     OT.star = otStar();
   }
-  if (on && !otWas) { OT.look.clear(); OT.rated = ""; loadTiles(); } else drawTiles();      // Einstellungen können sich geändert haben: neu fragen
+  if (on && !otWas) { OT.look.clear(); OT.rated = RT.src.rated = ""; loadTiles(); } else drawTiles();      // Einstellungen können sich geändert haben: neu fragen
   otWas = on;
   drawSources();
-  otRate();
+  SOURCE_LISTS.forEach((l) => l.rate());
 });
 window.addEventListener("ab-changes", () => { if (OT.loaded) loadTiles(); });
 // Nach dem Erzeugen: Landmarken der gewählten Kacheln zur Auswahl stellen, sie kommen in dieselbe Änderung

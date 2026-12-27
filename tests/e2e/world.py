@@ -141,6 +141,6 @@ def make_root(tmp: Path, marks: dict[str, dict]) -> Path:
     (foreign / "textures").mkdir()
     (foreign / "textures" / "21936_34032_XX16.dds").write_bytes(b"DDS ")
     (root / "Custom Scenery" / "scenery_packs.ini").write_bytes(
-        ("I\n1000 Version\nSCENERY\n\nSCENERY_PACK Custom Scenery/Insel Leuchtfeuer/\nSCENERY_PACK Custom Scenery/Insel Kleinkram/\n"
-         f"SCENERY_PACK Custom Scenery/Insel Vorrat/\nSCENERY_PACK *GLOBAL_AIRPORTS*\nSCENERY_PACK Custom Scenery/{FOREIGN}/\n").encode())
+        ("I\n1000 Version\nSCENERY\n\nSCENERY_PACK *GLOBAL_AIRPORTS*\nSCENERY_PACK Custom Scenery/Insel Leuchtfeuer/\nSCENERY_PACK Custom Scenery/Insel Kleinkram/\n"
+         f"SCENERY_PACK Custom Scenery/Insel Vorrat/\nSCENERY_PACK Custom Scenery/{FOREIGN}/\n").encode())
     return root

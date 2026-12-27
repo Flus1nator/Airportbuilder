@@ -69,7 +69,7 @@ def test_slow_log_requests_do_not_pile_up(app, ui):
     """Antwortet der Server langsam, kamen alle 0,7 Sekunden weitere Abfragen dazu: Zeilen doppelt, Wartemeldung ohne Ende."""
     held, slow = [], [True]
     ui.page.route("**/api/log?*", lambda r: held.append(r) if slow else r.continue_())
-    app.state.log_lines[:] = ["Zeile eins", "Zeile zwei"]
+    app.state.log_lines.extend(["Zeile eins", "Zeile zwei"])         # anhängen wie im Programm: Die Seite zählt weiter, was sie gelesen hat
     with ui.page.expect_request("**/api/log?*"):             # erst ab der ersten Abfrage zählen: Auf langsamen Rechnern kommt sie spät
         ui.page.evaluate("() => { window.__work = withBusy('Dauert …', () => new Promise((ok) => { window.__done = ok; })); }")
     ui.page.evaluate("() => { window.__from = performance.now(); }")
@@ -195,12 +195,19 @@ def window(app, monkeypatch):
     """Nachbau von pywebview. closing() fragt wie das Fenster, scripts: was in der Seite ausgeführt würde."""
     win = types.SimpleNamespace(events=types.SimpleNamespace(closing=Events()), scripts=[], asked=threading.Event())
     win.evaluate_js = lambda js: (win.scripts.append(js), win.asked.set())
-    fake = types.SimpleNamespace(create_window=lambda *a, **k: win, start=lambda **k: None, windows=[])
+    win.create_file_dialog = lambda kind, **k: win.scripts.append((kind, k)) or (str(k.get("save_filename") or "ordner"),)
+    fake = types.SimpleNamespace(FileDialog=types.SimpleNamespace(FOLDER="ordner", SAVE="speichern"), create_window=lambda *a, **k: setattr(win, "options", k) or win, start=lambda **k: None, windows=[])
     monkeypatch.setitem(sys.modules, "webview", fake)
     assert program._window(app.url, app.state)
     win.closing = lambda: win.events.closing.handlers[0]()
     yield win
     app.state.quit_event.set()
+
+
+def test_window_allows_copying_and_saving(app, window, tmp_path):      # 0.15.1 F1, F11
+    assert window.options["text_select"] is True, "sonst lässt sich kein Text markieren"
+    assert app.state.pick_save(str(tmp_path), "a.txt") == "a.txt" and app.state.pick_folder("") == "ordner"
+    assert window.scripts == [("speichern", {"directory": str(tmp_path), "save_filename": "a.txt"}), ("ordner", {"directory": ""})]
 
 
 def test_closing_the_window_asks_too(app, window, monkeypatch):        # F3

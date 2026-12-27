@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+import pytest
+
 from airportbuilder import scenery_search as ss
 
 
@@ -100,3 +102,21 @@ def test_server_scenery_search_and_open_url(monkeypatch):
     monkeypatch.setattr(webbrowser, "open", lambda u: opened.append(u))
     server.api_open_url(None, {"url": "https://gateway.x-plane.com/scenery/page/EDDL"})
     assert opened
+
+
+def test_gateway_refusal_is_repeated_once(monkeypatch):       # 0.15.1 F10
+    import urllib.error
+    monkeypatch.setattr(ss, "RETRY_S", 0)
+    codes = [403]
+
+    def get(url, **k):
+        if codes:
+            raise urllib.error.HTTPError(url, codes.pop(0), "x", None, None)
+        return '{"airport": {}}'
+    monkeypatch.setattr(ss, "_get", get)
+    assert ss.search_gateway("EDDL", None) == [] and not codes
+    codes[:] = [404]
+    assert ss.search_gateway("ZZZZ", None) == [] and not codes            # unbekannter Platz ist kein Ausfall
+    codes[:] = [403, 403]
+    with pytest.raises(urllib.error.HTTPError):
+        ss.search_gateway("EDDL", None)

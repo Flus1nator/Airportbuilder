@@ -20,7 +20,7 @@ def _window(url: str, st: AppState) -> bool:
         return False
     try:
         win = webview.create_window(f"Airportbuilder {__version__}", url, width=1500, height=950,
-                                    background_color="#0f1115", min_size=(1000, 650))
+                                    background_color="#0f1115", min_size=(1000, 650), text_select=True)
 
         def pick_folder(start: str) -> str:
             kind = getattr(webview, "FileDialog", None)          # ab pywebview 6, davor eine Konstante
@@ -28,7 +28,14 @@ def _window(url: str, st: AppState) -> bool:
                                          directory=start if os.path.isdir(start) else "")
             return (res if isinstance(res, str) else res[0]) if res else ""
 
-        st.pick_folder = pick_folder
+        def pick_save(start: str, name: str) -> str:
+            """„Speichern unter“. Vor dem Überschreiben fragt das Fenster selbst."""
+            kind = getattr(webview, "FileDialog", None)
+            res = win.create_file_dialog(kind.SAVE if kind else webview.SAVE_DIALOG,
+                                         directory=start if os.path.isdir(start) else "", save_filename=name)
+            return (res if isinstance(res, str) else res[0]) if res else ""
+
+        st.pick_folder, st.pick_save = pick_folder, pick_save
 
         def closing():
             """Fenster schließen: Läuft ein Auftrag oder ist etwas ungespeichert, fragt erst die Seite (False = bleibt offen)."""
@@ -58,7 +65,7 @@ def _window(url: str, st: AppState) -> bool:
         webview.start(private_mode=False, storage_path=str(settings_path().with_name("fenster")))
         return True
     except Exception as e:  # noqa: BLE001 – kein Backend verfügbar
-        st.pick_folder = None
+        st.pick_folder = st.pick_save = None
         print(f"Eigenes Fenster nicht möglich ({e}).")
         return False
 

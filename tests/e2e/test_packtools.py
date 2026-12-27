@@ -318,3 +318,122 @@ def test_the_map_buttons_do_not_cover_the_open_pack(app, ui):
         return !!document.elementFromPoint(b.left + 12, b.top + b.height / 2)?.closest('#pt-view'); }"""
     for sel in ("#pt-view h2", "#pt-check"):
         assert ui.page.evaluate(hit, sel), sel
+
+
+# ------------------------------------------------------------------ 0.15.1
+
+def test_every_button_says_what_it_does(app, ui):             # F9
+    ui.tool_dive(listed(app, three(cs(app))))
+    ui.click(f"{ui.tool_leaf(A)} .lm-go")
+    bare = ui.page.evaluate("""() => [...document.querySelectorAll('#tab-tools .step-body .btn, #area-tools .foot .btn, #pt-view .btn, .pt-pop .btn, #logbar .btn')]
+        .filter((b) => !b.title).map((b) => b.id || b.textContent)""")
+    assert bare == []
+
+
+def test_folder_is_chosen_and_opened(app, ui, tmp_path):      # F6
+    p = listed(app, three(cs(app)))
+    app.state.pick_folder = lambda start: str(p)
+    ui.open()
+    ui.tools_step("pt-dive")
+    ui.click('.browse[data-for="pt-dive-path"]')
+    ui.page.locator("#pt-tree li[data-key]").first.wait_for()
+    ui.idle()
+    assert p.name in ui.text("#pt-title")
+    ui.click("#pt-dive-close")
+    ui.pick("#pt-dive-pick", str(p))
+    ui.page.locator("#pt-tree li[data-key]").first.wait_for()
+    ui.idle()
+
+
+def test_folder_buttons_fill_the_other_steps(app, ui, tmp_path):      # F6
+    p = listed(app, three(cs(app)))
+    north = one_tower(tmp_path / "quelle", "Nord")
+    fresh = three(tmp_path / "v2")
+    (fresh / "neu.txt").write_text("Fassung 2")
+    app.state.pick_folder = lambda start: str(north)
+    ui.open()
+    ui.tools_step("pt-merge")
+    ui.click('.browse[data-for="pt-source"]')
+    ui.idle()
+    assert "Nord" in ui.text("#pt-sources")
+    app.state.pick_folder = lambda start: str(fresh)
+    ui.tool_dive(p)
+    ui.click("#pt-update")
+    ui.click('.browse[data-for="pt-newer"]')
+    ui.tool_import()
+    assert (p / "neu.txt").is_file()
+
+
+def test_a_folder_with_several_packs_offers_a_choice(app, ui, tmp_path):
+    one_tower(tmp_path / "viele", "Nord")
+    west = one_tower(tmp_path / "viele", "West")
+    ui.tools_step("pt-dive")
+    ui.fill("#pt-dive-path", str(tmp_path / "viele"))
+    ui.click("#pt-dive-open")
+    assert "mehrere Pakete" in ui.dialog()
+    ui.pick("#pt-which", str(west))
+    ui.answer("Öffnen")
+    ui.idle()
+    assert "West" in ui.text("#pt-title")
+
+
+def test_several_are_picked_switched_and_extracted(app, ui):  # F7
+    p = listed(app, three(cs(app)))
+    ui.tool_dive(p)
+    b, c = A.replace(":0", ":1"), A.replace(":0", ":2")
+    ui.page.locator(f"{ui.tool_leaf(A)} .lm-go").click(modifiers=["Control"])
+    ui.page.locator(f"{ui.tool_leaf(c)} .lm-go").click(modifiers=["Shift"])
+    assert "3 ausgewählt" in ui.text("#pt-marks")
+    ui.click('#pt-marks [data-marks="off"]')
+    assert ui.text("#pt-count") == "3 Änderungen vorgemerkt"
+    ui.click('#pt-marks [data-marks="on"]')
+    assert ui.text("#pt-count") == "0 Änderungen vorgemerkt"
+    ui.page.locator(f"{ui.tool_leaf(b)} .lm-go").click(modifiers=["Control"])
+    assert "2 ausgewählt" in ui.text("#pt-marks")
+    ui.click('#pt-marks [data-marks="extract"]')
+    ui.fill("#pt-extract-name", "Auszug")
+    ui.answer("Extrahieren")
+    ui.idle()
+    ui.tool_import()
+    assert (cs(app) / "Auszug" / REL).is_file() and line("Auszug") in app.ini()
+    assert ui.page.locator(f"{ui.tool_leaf(A)} input").is_checked() is False and ui.page.locator(f"{ui.tool_leaf(b)} input").is_checked()
+    ui.page.locator(f"{ui.tool_leaf(A)} .lm-go").click(modifiers=["Control"])
+    ui.click('#pt-marks [data-marks="none"]')
+    assert ui.page.locator("#pt-marks").is_hidden()
+
+
+def test_marked_ones_leave_their_group(app, ui):
+    ui.make_landmarks(3)
+    ui.group_mode("Leuchttürme")
+    ui.commit_landmarks()
+    ui.tool_dive(cs(app) / SET)
+    ui.page.locator("#pt-tree li[data-key] .lm-go").first.click(modifiers=["Control"])
+    ui.click('#pt-marks [data-marks="single"]')
+    ui.tool_apply()
+    d = json.loads((cs(app) / SET / landmarks.MARKER).read_text(encoding="utf-8"))
+    assert [len(g["members"]) for g in d["groups"]] == [2]
+
+
+def test_split_explains_itself_and_opens_the_own_set(app, ui, tmp_path):      # F8
+    ui.make_landmarks(2)
+    ui.group_mode("Leuchttürme")
+    ui.commit_landmarks()
+    ui.tool_dive(zipped(tmp_path, cs(app) / SET))
+    ui.click("#pt-split")
+    assert "eigenen Landmarken-Set" in ui.dialog()
+    ui.answer("Mein Set öffnen")
+    ui.idle()
+    ui.click("#pt-split")
+    ui.answer("Alle einzeln")
+    assert "Gruppe: Leuchttürme" not in ui.text("#pt-tree")
+
+
+def test_import_tidies_the_list_by_itself(app, ui):           # F5
+    f = cs(app) / "scenery_packs.ini"
+    f.write_bytes(f.read_bytes() + f"{line('Gibt es nicht')}\n".encode())
+    ui.make_landmarks(1)
+    ui.commit_landmarks()
+    ui.idle()
+    assert line("Gibt es nicht") not in app.ini() and line(SET) in app.ini()
+    assert any(c["title"].startswith("scenery_packs.ini aufgeräumt") for c in app.changes())
+    assert "aufgeräumt" in ui.page.locator("#log").text_content()

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
 from . import __version__
-from . import custompack, userlib
+from . import custompack, forests, trees, userlib
 from .base import BaseScenery, Resolution, custom_packs, load_base, resolve
 from .aptdat import Airport, extract_airport, global_apt_dat, write_apt_dat
 from .buildings import Building
@@ -17,7 +18,7 @@ from .dsf import compile_dsf, dsf_text, find_dsftool, group_by_tile, tile_relpat
 from .facades import choose_facade, place
 from .geo import expand_bbox
 from .imports import apply_imports, copy_imports, import_rings
-from .layout import apply_edits
+from .layout import apply_edits, changed
 from .library import FacadeLibrary, load_library
 from .models import choose_model, is_object
 from .project import Project, collect_buildings
@@ -150,6 +151,24 @@ def prepare(project: Project, root: Path, lib: FacadeLibrary, airport: Airport, 
     return Prepared(buildings, imported, replaced, dirs, base, res, upgraded, lost)
 
 
+def tree_plan(project: Project, prep: Prepared, root: Path, lib: FacadeLibrary, airport: Airport, exclude_autogen: bool = True,
+              log: Log = lambda m: None) -> trees.Plan:
+    """Bäume um den Flughafen, gleich für Vorschau und Bauen."""
+    base = prep.base
+    custom = base.folder if base and base.kind == "custom" else None
+    box = None if custom else building_bbox(prep, exclude_autogen)
+    return trees.make_plan(root, airport, project.trees, forests.library(lib, root), trees.base_woods(prep.resolution.kept if base else []),
+                           custom, default_output_dir(root, project.icao), [box] if box else [], log)
+
+
+def building_bbox(prep: Prepared, exclude_autogen: bool) -> tuple[float, float, float, float] | None:
+    """Bereich um alle Gebäude, in dem X-Plane keine eigenen Häuser und Wälder setzen soll."""
+    rings = [b.ring for b in prep.buildings + prep.imported] + [b.ring for b in prep.resolution.kept if b.building]
+    if not (exclude_autogen and rings):
+        return None
+    return expand_bbox([p[1] for r in rings for p in r], [p[0] for r in rings for p in r], 30.0)
+
+
 def build_project(project: Project, xplane_root: Path, output_dir: Path | None = None,
                   dsftool: Path | None = None, exclude_autogen: bool = True,
                   mapping_file: Path | None = None, airport: Airport | None = None,
@@ -188,7 +207,8 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
 
     out = Path(output_dir) if output_dir else default_output_dir(root, project.icao)
     if base and base.kind == "custom":
-        return _build_into_pack(prep, out, edited, project, dsftool, root, warnings, log, stage)
+        plan = tree_plan(project, prep, root, lib, airport, log=log) if trees.wanted(project.trees) else None
+        return _build_into_pack(prep, out, edited, project, dsftool, root, warnings, log, stage, plan)
     if stage:
         out = Path(stage) / out.name
     active = [p["name"] for p in custom_packs(root, project.icao) if p["enabled"]]
@@ -214,17 +234,20 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
     # Standard-Szenerie: eine eigene apt.dat schaltet deren 3D-Gebäude in X-Plane ab. Alles, was
     # bleiben soll, wird deshalb unverändert mit in die eigene DSF geschrieben.
     kept: dict = {}
+    shutil.rmtree(out / forests.FOLDER, ignore_errors=True)
+    plan = tree_plan(project, prep, root, lib, airport, exclude_autogen, log) if trees.wanted(project.trees) else None
+    woods = trees.build_items(plan, out) if plan else {}
+    if plan:
+        warnings += plan.warnings
+        log(f"Bäume: {len(trees.settings(project.trees)['areas'])} eigene Flächen, {len(plan.boxes)} Bereiche ohne X-Plane-Wald")
     for item in prep.resolution.kept:
+        if plan and item.key in plan.replaced:
+            continue                                # steht zerteilt in woods
         kept.setdefault(item.tile, []).append(item)
-    for tile in kept:
+    for tile in {*kept, *woods, *(trees.tiles_of(plan.boxes) if plan else ())}:
         tiles.setdefault(tile, [])
 
-    excl_bbox = None
-    rings = [b.ring for b in buildings + imported] + [b.ring for b in prep.resolution.kept if b.building]
-    if exclude_autogen and rings:
-        lats = [p[1] for r in rings for p in r]
-        lons = [p[0] for r in rings for p in r]
-        excl_bbox = expand_bbox(lats, lons, 30.0)
+    excl_bbox = building_bbox(prep, exclude_autogen)
 
     tool = find_dsftool(dsftool, root)
     if tool is None:
@@ -241,7 +264,8 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
     for tile, blist in sorted(tiles.items()):
         txt = text_dir / f"{tile_relpath(tile).stem}.txt"
         txt.parent.mkdir(parents=True, exist_ok=True)
-        txt.write_text(dsf_text(tile, blist, excl_bbox, items=[k.item for k in kept.get(tile, [])]), encoding="utf-8", newline="\n")
+        txt.write_text(dsf_text(tile, blist, excl_bbox, items=[k.item for k in kept.get(tile, [])] + woods.get(tile, []),
+                                no_woods=plan.boxes if plan else ()), encoding="utf-8", newline="\n")
         result.dsf_text_files.append(txt)
         if tool:
             dsf_path = out / tile_relpath(tile)
@@ -257,7 +281,8 @@ def build_project(project: Project, xplane_root: Path, output_dir: Path | None =
 
 
 def _build_into_pack(prep: Prepared, own: Path, airport: Airport, project: Project, dsftool: Path | None,
-                     root: Path, warnings: list[str], log: Log, stage: Path | None = None) -> BuildResult:
+                     root: Path, warnings: list[str], log: Log, stage: Path | None = None,
+                     plan: trees.Plan | None = None) -> BuildResult:
     """Ausgewählte Gebäude direkt im vorhandenen Custom-Scenery-Paket austauschen."""
     folder = prep.base.folder
     tool = find_dsftool(dsftool, root)
@@ -271,21 +296,25 @@ def _build_into_pack(prep: Prepared, own: Path, airport: Airport, project: Proje
     add, crossing = group_by_tile(b for b in prep.buildings + prep.imported if b.facade or b.obj)
     if crossing:
         warnings.append(f"{len(crossing)} Gebäude liegen auf einer Kachelgrenze und wurden übersprungen.")
-    keys = set(prep.resolution.dropped)
+    keys = set(prep.resolution.dropped) | (plan.replaced if plan else set())
     drop = [b for b in prep.base.items if b.key in keys]
     pack = folder
+    planted = trees.tiles_of(plan.boxes) | {t for w in plan.own for t in trees.tiles_of([w.box])} if plan else set()
+    for t in planted:
+        add.setdefault(t, [])
     if stage:
         folder = custompack.shadow(pack, Path(stage) / pack.name, {tile_relpath(b.tile).as_posix() for b in drop}
                                    | {tile_relpath(t).as_posix() for t in add})
+    woods = trees.build_items(plan, folder) if plan else {}
+    warnings += plan.warnings if plan else []
     copy_imports(prep.import_dirs, folder, custompack.IMPORTS)
     userlib.copy_used(prep.buildings, folder)
-    files = custompack.apply(folder, tool, airport.icao, drop, add)
+    files = custompack.apply(folder, tool, airport.icao, drop, add, (woods, plan.boxes) if plan else None)
     if not stage and custompack.switch_own_package(own, False):
         warnings.append(f"Das eigene Paket „{own.name}“ wurde abgeschaltet, damit nichts doppelt steht. "
                         "Beim Bauen mit einer anderen Ausgangsszenerie wird es wieder aktiv.")
-    e = project.layout_edits
-    if e.get("runways") or e.get("points") or e.get("added"):
-        warnings.append(f"Änderungen an der Beleuchtung werden hier nicht übernommen: es gilt die apt.dat von "
+    if changed(project.layout_edits):
+        warnings.append(f"Änderungen an Beleuchtung, Linien und Schildern werden hier nicht übernommen: es gilt die apt.dat von "
                         f"„{pack.name}“.")
     for w in warnings:
         log("WARNUNG: " + w)
@@ -342,6 +371,8 @@ def _write_report(result: BuildResult, lib: FacadeLibrary, sources: list[str],
         + ("Der Ordner airportbuilder_library enthält Modelle und bearbeitete Texturen aus der eigenen Bibliothek. "
            "Vor einer Weitergabe prüfen, ob die Urheber der Originale das erlauben.\n"
            if (out / userlib.PREFIX).is_dir() else
-           "Gebäude werden mit X-Plane-Library-Facades dargestellt; es sind keine fremden Texturen enthalten.\n"),
+           "Gebäude werden mit X-Plane-Library-Facades dargestellt; es sind keine fremden Texturen enthalten.\n")
+        + (f"Der Ordner {forests.FOLDER} enthält gekürzte Kopien von Waldarten samt Texturen. Vor einer Weitergabe prüfen, "
+           "ob die Urheber der Originale das erlauben.\n" if (out / forests.FOLDER).is_dir() else ""),
         encoding="utf-8",
     )

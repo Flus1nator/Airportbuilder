@@ -110,7 +110,7 @@ $("#rg-result").addEventListener("change", (e) => {
 // Angekreuzte Landmarken erzeugen. change: Änderung der gerade erzeugten Orthos, die auch ohne Landmarken bestehen bleibt
 async function rgBuildMarks(ids, change = "") {
   let d, why = "";
-  busy(true, "Landmarken werden erzeugt …"); S.logNext = 0;          // der Server beginnt ein neues Protokoll
+  busy(true, "Landmarken werden erzeugt …");
   try { d = await api("/api/landmarks_build", { ids, change }); why = d.skipped.join(" "); } catch (x) { why = x.message; logLine(`FEHLER: ${why}`); }
   await pollLog(); busy(false);
   const left = why && `${d ? "Nicht alle Landmarken" : change ? "Die Orthos sind erzeugt, die Landmarken nicht" : "Es wurde nichts erzeugt"}: ${why}`;

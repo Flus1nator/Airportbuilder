@@ -243,7 +243,7 @@ $$(".browse").forEach((btn) => btn.addEventListener("click", async () => {
   const input = $("#" + btn.dataset.for);
   try {
     const d = await api("/api/pick_folder", { start: input.value || input.placeholder });
-    if (d.path) input.value = d.path;
+    if (d.path) { input.value = d.path; input.dispatchEvent(new Event("ab-picked")); }
   } catch (e) { alert(e.message); }
 }));
 $$("[data-ext]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openExternal(a.dataset.ext); }));

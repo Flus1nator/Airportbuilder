@@ -106,7 +106,26 @@ def api_import(st: "AppState", body: dict) -> dict:
         t.total = sum(c["groups"][g]["size"] for g in names)
         t.notes = changes.import_groups(c, names, st.settings, st.root, st.log, changes.Mover(t.add))
         ortho_api.free_after_import(st, c, names)
+        if not all(i["kind"] == "ini" for g in names for i in c["groups"].get(g, {"items": []})["items"]):     # eine selbst gewählte Reihenfolge gilt
+            tidy_ini(st)
     return start(st, f"„{c['title']}“ importieren", work)
+
+
+def tidy_ini(st: "AppState") -> None:
+    """Nach dem Import die scenery_packs.ini aufräumen, als eigene Änderung. Klappt das nicht, bleibt der Import trotzdem gültig."""
+    c = None
+    try:
+        before, after, what = scenery_ini.tidied(st.root)
+        if before == after:
+            return
+        c = changes.new(st.settings, st.root, "scenery_packs.ini aufgeräumt")
+        changes.set_packs(c, before, after, [], count=what)
+        changes.import_groups(c, ["packs"], st.settings, st.root, lambda m: None)
+        st.log(f"scenery_packs.ini aufgeräumt: {what}. Unter „Änderungen“ lässt sich das zurücknehmen.")
+    except (OSError, ValueError) as ex:
+        if c is not None:
+            changes.discard(c)
+        st.log(f"Die scenery_packs.ini ließ sich nicht aufräumen: {ex}")
 
 
 def _conflicts(st: "AppState", c: changes.Change, names: list[str]) -> None:

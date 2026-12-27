@@ -262,9 +262,12 @@ def ini(app) -> Path:
 
 
 def test_scenery_check(ui, app):
+    top = b"SCENERY_PACK *GLOBAL_AIRPORTS*\n"
+    low = ini(app).read_bytes().replace(top, b"").replace(b"SCENERY_PACK Custom Scenery/zOrtho", top + b"SCENERY_PACK Custom Scenery/zOrtho")
+    ini(app).write_bytes(low)                                                   # Globale Airports stehen zu tief
     ui.area("tools")
     ui.step("pt-check")
-    ui.click("#si-check")                                                       # der Übungsordner: Globale Airports stehen zu tief
+    ui.click("#si-check")
     ui.idle()
     assert "1 Auffälligkeit." in ui.text("#si-info") and "*GLOBAL_AIRPORTS*" in ui.text("#si-list")
     ui.click("#si-fix")

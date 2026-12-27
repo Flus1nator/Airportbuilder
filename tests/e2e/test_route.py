@@ -244,24 +244,23 @@ def test_export_in_every_format(ui):
     ui.idle()
 
 
-def test_export_into_a_folder(ui, app, tmp_path):
-    """Im eigenen Fenster fragt das Programm nach dem Ordner und überschreibt nie."""
+def test_export_is_saved_and_confirmed(ui, app, tmp_path):          # 0.15.1 F1
+    """Im eigenen Fenster fragt „Speichern unter“ nach Ort und Namen, danach steht da, wo der Flugplan liegt."""
     out = tmp_path / "Export"
     out.mkdir()
     open_file(ui, "uebung.gpx", GPX)
-    name = ui.route()["name"]
-    app.state.pick_folder = lambda start: ""                # abgebrochen
+    app.state.pick_save = lambda start, name: ""            # abgebrochen
     ui.click("#rt-export")
     ui.idle()
     assert list(out.iterdir()) == [] and ui.downloads == []
-    app.state.pick_folder = lambda start: str(out)
+    app.state.pick_save = lambda start, name: str(out / name)
     ui.click("#rt-export")
+    text = ui.dialog()
+    f = out / f"{ui.route()['name']}.fms"
+    assert "Flugplan gespeichert" in text and f.name in text and f.stat().st_size > 50
+    ui.answer("Schließen")
     ui.idle()
-    first = (out / f"{name}.fms").read_bytes()
-    ui.click("#rt-export")
-    ui.idle()
-    assert sorted(p.name for p in out.iterdir()) == [f"{name}.fms", f"{name}_2.fms"] and (out / f"{name}.fms").read_bytes() == first
-    assert "Route gespeichert" in ui.text("#log") and settings.load_settings()["export_dir"] == str(out)
+    assert "Flugplan gespeichert" in ui.text("#log") and settings.load_settings()["export_dir"] == str(out)
 
 
 def test_load_into_the_fms(ui, app):

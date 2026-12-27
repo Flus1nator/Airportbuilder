@@ -202,6 +202,79 @@ def _double(digest: str, lon: float, lat: float, before: dict, seen: dict) -> bo
     return False
 
 
+# ------------------------------------------------------------------ Einzelne Objekte als eigenes Paket
+
+_TEXTS = {".obj", ".agp", ".fac", ".str", ".ags", ".agb", ".lin", ".pol", ".for"}
+_DATA = {"VT", "IDX", "IDX10", "VLINE", "VLIGHT", "TRIS"}
+
+
+def needed(pack: Path, paths: list[str]) -> set[Path]:
+    """Diese Dateien des Pakets und alles, worauf sie verweisen: Texturen und angehängte Modelle."""
+    out: set[Path] = set()
+    todo = [f for p in paths if (f := pack_items.local_file(pack, p))]
+    while todo:
+        f = todo.pop()
+        if f in out:
+            continue
+        out.add(f)
+        if f.suffix.lower() not in _TEXTS:
+            continue
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            t = line.split()
+            if len(t) < 2 or t[0] in _DATA:
+                continue
+            for name in {line.strip().split(None, 1)[1], *(x for x in t[1:] if "." in x or "/" in x)}:
+                name = name.replace("\\", "/")
+                if "." not in name or re.fullmatch(r"[-+0-9.eE]+", name) or name.startswith("/") or ":" in name:
+                    continue
+                stem = name.rsplit(".", 1)[0]
+                for want in (name, stem + ".dds", stem + ".png"):           # X-Plane nimmt auch die andere Endung
+                    for base in (f.parent, pack):
+                        try:
+                            hit = (base / want).resolve()
+                            if hit.is_file() and hit.is_relative_to(pack.resolve()):
+                                todo.append(pack / hit.relative_to(pack.resolve()))
+                        except (OSError, ValueError):
+                            continue
+    return out
+
+
+def extract(pack: Path, items: list[DsfItem], out: Path, tool: Path) -> None:
+    """Neues Paket nur aus diesen Platzierungen, mit ihren Modellen, Texturen und den Ausschlusszonen an ihrer Stelle."""
+    pack, tiles = Path(pack), {}
+    for it in items:
+        tiles.setdefault(tile_of(it.lon, it.lat), []).append(it)
+    zones: list[str] = []
+    for f in pack_items.dsf_files(pack).values():
+        for k, v in pack_items.parse(f.read_bytes(), f.name).properties:
+            box = re.split(r"[/ ]+", v.strip()) if k.startswith("sim/exclude_") else []
+            if len(box) == 4:
+                w, s, e, n = map(float, box)
+                if any(w <= it.lon <= e and s <= it.lat <= n for it in items):
+                    zones.append(f"PROPERTY {k} {v}")
+    tmp = out.with_name(out.name + ".neu")
+    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            for tile, its in sorted(tiles.items()):
+                joined = _Joined(tile)
+                joined.exclude = zones
+                for it in its:
+                    joined.body += item_lines(it, joined.index("OBJECT_DEF" if it.kind == "obj" else "POLYGON_DEF", it.path))
+                txt = Path(td) / f"{tile_name(tile)}.txt"
+                txt.write_text(joined.text(), encoding="utf-8", errors="surrogateescape", newline="\n")
+                compile_dsf(tool, txt, tmp / tile_relpath(tile))
+        notes = [f for f in pack.iterdir() if f.is_file() and re.search(r"licen[sc]e|lizenz|readme|liesmich|credits", f.name, re.IGNORECASE)]
+        for f in {*needed(pack, [it.path for it in items]), *notes}:
+            to = tmp / f.relative_to(pack)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, to)
+        shutil.rmtree(out, ignore_errors=True)
+        tmp.rename(out)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ------------------------------------------------------------------ Schalten und verschieben
 
 def shifted(it: DsfItem, to: tuple[float, float, float]) -> DsfItem:

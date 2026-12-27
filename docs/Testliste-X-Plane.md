@@ -1,10 +1,10 @@
-# Testliste für 0.15.0
+# Testliste für 0.15.1
 
 Punkte, die kein automatischer Test prüfen kann, weil sie X-Plane, Windows oder ein eigenes Konto brauchen. Reihenfolge nach Wichtigkeit. Schon bestätigt (26.12.2026): Orthos als Kachel und über die Route, Landmarken in X-Plane, SimBrief. Alles lässt sich unter *Änderungen* zurücknehmen.
 
 | Nr. | Aktion | Erwartetes Ergebnis |
 |---|---|---|
-| 1 | Aus 0.14.1 heraus das Update einspielen | 0.15.0 startet, Einstellungen, Änderungen und Bibliothek sind da |
+| 1 | Aus 0.15.0 heraus das Update einspielen | 0.15.1 startet, Einstellungen, Änderungen und Bibliothek sind da |
 | 2 | *Orthos*: Kachel ohne Orthos auf der Karte anklicken, prüfen, erzeugen, importieren, in X-Plane hinfliegen | Luftbild liegt richtig, keine sichtbaren Nähte zur Nachbarkachel, Straßen und Autogen nicht doppelt |
 | 3 | Dieselbe Änderung löschen, X-Plane neu starten | Gelände sieht aus wie vorher |
 | 4 | *Region untersuchen*, eine Kachel und einen Leuchtturm ankreuzen, erzeugen, importieren | Eine einzige Änderung mit beidem, der Leuchtturm steht in X-Plane am richtigen Platz |
@@ -19,5 +19,9 @@ Punkte, die kein automatischer Test prüfen kann, weil sie X-Plane, Windows oder
 | 13 | *Landmarken*, *Mit Claude*: „Erstelle alle Schleusen am Wesel-Datteln-Kanal als Landmarken“, ansehen, als Gruppe importieren | Die Schleusen liegen auf dem Kanal, Hinweise bei unsicherer Lage |
 | 14 | *Flughafen*, *Mit Claude*: einen kleinen Platz nachbauen lassen und importieren | Gebäude stehen auf ihren Grundrissen, nichts steht auf Piste oder Rollweg |
 | 15 | *Orthos*: dieselbe Kachel wie früher noch einmal erzeugen | Deutlich schneller als mit 0.14.1, Bild unverändert |
+| 16 | *Flughafen*, *Umgebung*: Baumfläche mit Nadelwald, höchstens 5 m, zeichnen, erzeugen, importieren | In X-Plane stehen dort niedrige Nadelbäume, die bisherigen Bäume sind weg, ringsum ist alles wie vorher |
+| 17 | *Bäume in den Anflugschneisen automatisch kürzen*, erzeugen, importieren, anfliegen | Kein Baum ragt in den Anflug, die gekürzten sehen glaubhaft aus |
+| 18 | *3D-Vorschau*: ein Schild umschreiben, eine Linie verschieben, importieren | Beides steht in X-Plane so wie in der Vorschau |
+| 19 | *Route*, *Exportieren* und *Protokoll*, *Als .txt speichern* | Windows fragt nach Ordner und Name, danach steht der Pfad im Programm |
 
 Wenn etwas anders ist: Screenshot und *Protokoll* (unten rechts) genügen.

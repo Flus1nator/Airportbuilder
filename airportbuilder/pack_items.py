@@ -248,6 +248,12 @@ def shown_name(it: DsfItem, known: dict[str, dict]) -> tuple[str, str]:
     return (known[ident]["name"] if ident in known else _pretty(it.path)), ident
 
 
+def choices(source: str | Path, st: "AppState") -> list[dict]:
+    """Pakete in einem Ordner oder ZIP mit mehreren, sonst leer."""
+    found = folders(source, st)
+    return [{"folder": str(p), "name": p.name} for p in found] if len(found) > 1 else []
+
+
 def read(source: str | Path, st: "AppState", prefer: str = "") -> PackInfo:
     """prefer: Ordnername, der bei mehreren Paketen in der Quelle gewinnt."""
     from . import landmark_pack

@@ -19,6 +19,8 @@ from . import userlib
 from .base import BaseItem
 from .buildings import Building
 from .dsf import Tile, building_lines, compile_dsf, decompile_dsf, dsf_text, tile_relpath
+from .forests import FOLDER
+from .trees import add_to_text
 from .dsfread import dsf_bytes
 
 BACKUP = "airportbuilder_backup"
@@ -125,8 +127,10 @@ def edit_text(text: str, drop: Iterable[BaseItem], add: list[Building], icao: st
     return "\n".join(out) + "\n", removed
 
 
-def apply(folder: Path, tool: Path, icao: str, drop: list[BaseItem], add: dict[Tile, list[Building]]) -> list[Path]:
-    """DSF-Dateien des Pakets neu schreiben. Erst wenn alle fertig sind, werden sie ausgetauscht."""
+def apply(folder: Path, tool: Path, icao: str, drop: list[BaseItem], add: dict[Tile, list[Building]],
+          trees: tuple[dict, list] | None = None) -> list[Path]:
+    """DSF-Dateien des Pakets neu schreiben. Erst wenn alle fertig sind, werden sie ausgetauscht.
+    trees: eigene Wälder je Kachel und die Bereiche, in denen X-Plane keine setzen soll."""
     drops: dict[Tile, list[BaseItem]] = {}
     for b in drop:
         drops.setdefault(b.tile, []).append(b)
@@ -146,7 +150,7 @@ def apply(folder: Path, tool: Path, icao: str, drop: list[BaseItem], add: dict[T
                     and _sha(target) == state[rel]:
                 src = None                                    # von uns angelegte Kachel ohne Original
             if src is None:
-                (work / "neu.txt").write_text(dsf_text(tile, add.get(tile, [])), encoding="utf-8", newline="\n")
+                text = dsf_text(tile, add.get(tile, []))
             else:
                 (work / "alt.dsf").write_bytes(dsf_bytes(src))
                 text = decompile_dsf(tool, work / "alt.dsf", work / "alt.txt")
@@ -154,7 +158,9 @@ def apply(folder: Path, tool: Path, icao: str, drop: list[BaseItem], add: dict[T
                 if gone != len(drops.get(tile, [])):
                     raise RuntimeError(f"{target.name}: {len(drops[tile]) - gone} Gebäude nicht wiedergefunden, "
                                        "das Paket wurde nicht verändert.")
-                (work / "neu.txt").write_text(text, encoding="utf-8", errors="surrogateescape", newline="\n")
+            if trees:
+                text = add_to_text(text, trees[0].get(tile, []), trees[1])
+            (work / "neu.txt").write_text(text, encoding="utf-8", errors="surrogateescape", newline="\n")
             compile_dsf(tool, work / "neu.txt", new, cwd=work)
             ready.append((rel, new, src))
         for rel, new, src in ready:
@@ -191,7 +197,7 @@ def shadow(folder: Path, to: Path, rels: set[str]) -> Path:
 def differences(folder: Path, new: Path) -> dict[str, str]:
     """Dateien, die sich zwischen Paket und Nebenkopie unterscheiden: {Pfad: Prüfsumme im Paket, "" = neu}."""
     rels = {f.relative_to(new).as_posix() for f in new.rglob("*") if f.is_file()} | set(_state(folder))
-    for sub in (BACKUP, IMPORTS, userlib.PREFIX):
+    for sub in (BACKUP, IMPORTS, userlib.PREFIX, FOLDER):
         if (folder / sub).is_dir():
             rels |= {f.relative_to(folder).as_posix() for f in (folder / sub).rglob("*") if f.is_file()}
     out = {}

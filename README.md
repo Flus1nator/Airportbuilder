@@ -189,7 +189,7 @@ die Originalfotos nicht.
 
 1. Bereich *Route*, Schritt 1 *Route planen*: Start und Ziel (ICAO) eingeben und *Planen*, die Route einzeichnen, einen Flugplan öffnen (.fms, .lnmpln, .gpx, .kml, .pln) oder den letzten Plan aus SimBrief laden.
 2. Punkte auf der Karte ziehen oder anklicken und löschen, mit ＋ einfügen, per Rechtsklick einen der drei nächsten Flugplätze als Ziel wählen. *Optimieren* sucht bei IFR den Weg über Luftstraßen und ordnet bei VFR die Punkte.
-3. *In das FMS von X-Plane laden* speichert die Route in `Output/FMS plans`, *Exportieren* schreibt .fms, .lnmpln, .pln, .fpl, .gpx oder .kml. Der Name besteht aus `APB_`, Start, Ziel und Tag (`APB_LEPALEIB20261226`), am selben Tag folgt `_2`.
+3. *In das FMS von X-Plane laden* speichert die Route in `Output/FMS plans`, *Exportieren* fragt nach Ordner und Dateiname und schreibt .fms, .lnmpln, .pln, .fpl, .gpx oder .kml. Der Name besteht aus `APB_`, Start, Ziel und Tag (`APB_LEPALEIB20261226`), am selben Tag folgt `_2`.
 4. In Schritt 2 *Qualität und Umfang* die Qualitätsstufe wählen und unten *Prüfen*. *Flugprofil optimiert* (Vorgabe bei IFR) senkt die Detailstufe mit steigender Flughöhe, *Sehr hoch* (ZL19), *Hoch*, *Mittel* und *Niedrig* gelten für die ganze Route. Danach steht bei jeder Stufe die Datenmenge, und in Schritt 3 *Ergebnis ansehen* lassen sich die neuen Luftbilder auf der Karte und in 3D ansehen, samt Landmarken.
 5. *Erzeugen* schreibt die Pakete in den Arbeitsordner, erst *In X-Plane importieren* ändert den Simulator. *Erzeugen + importieren* macht beides nacheinander. Der Flugplan der Route kommt beim Importieren mit in das FMS von X-Plane.
 6. Jede Kachel bekommt einen eigenen Ordner, benannt wie bei Ortho4XP (`zOrtho4XP_+53+007`). Liegt in Custom Scenery schon einer mit diesem Namen, hebt der Import ihn auf; beim Rückgängigmachen kommt er zurück.
@@ -239,12 +239,14 @@ Jede Erzeugung bekommt unter *Änderungen* (oben rechts) einen Eintrag, zum Beis
 
 **Archiv:** Markierte Änderungen lassen sich archivieren. Sie stehen dann unten nach Region, Typ oder Airport gruppiert und lassen sich von dort weiter rückgängig machen. Gibt es zum selben Ziel schon einen Archiveintrag, fragt das Programm, ob er überschrieben werden soll. Beim Überschreiben wird die ältere Fassung samt ihrem Backup gelöscht.
 
+**Reihenfolge:** Nach jedem Import räumt das Programm die `scenery_packs.ini` selbst auf (Reihenfolge, doppelte und fehlende Einträge). Das steht als eigene Änderung in der Liste und lässt sich zurücknehmen.
+
 ## Tools
 
 1. *Szenerie-Check:* prüft die `scenery_packs.ini` auf falsche Reihenfolge, doppelte, fehlende und neue Pakete und schlägt Korrekturen vor. Die vorige Fassung bleibt als `.bak` erhalten.
 2. *Pakete ein- und ausschalten:* Haken und Reihenfolge der `scenery_packs.ini`. Weiter oben gewinnt.
 3. *Pakete zusammenführen:* ein Landmarken-Paket (Ordner oder ZIP) in das eigene Set übernehmen oder mehrere zu einem neuen Paket verbinden. Die Quellen werden ausgeschaltet, nie gelöscht. Enthält eine Quelle auch Wälder, Bodenflächen oder Straßen, bleibt sie an und nur ihre übernommenen Objekte gehen aus. Flughäfen, Bibliotheken und Gelände bleiben eigene Pakete.
-4. *Deepdive:* ein Paket nach Region, Gruppe und Landmarke ansehen, einzelne Objekte ausschalten, verschieben und prüfen, eigene Gruppen aufteilen oder eine neuere Fassung einspielen. Ausgeschaltetes und Verschobenes bleibt dabei erhalten.
+4. *Deepdive:* ein Paket öffnen (aus der Liste, als Ordner oder als ZIP) und nach Region, Gruppe und Landmarke ansehen, einzelne Objekte ausschalten, verschieben und prüfen, eigene Gruppen aufteilen oder eine neuere Fassung einspielen. Mit Strg oder Umschalt lassen sich mehrere Objekte zugleich auswählen, ein- und ausschalten oder in ein eigenes Paket extrahieren. Ausgeschaltetes und Verschobenes bleibt dabei erhalten.
 
 Jeder Schritt steht unter *Änderungen* und lässt sich zurücknehmen. Fremde Dateien sind danach wieder Byte für Byte wie vorher.
 
@@ -284,7 +286,17 @@ zurückholen* und *Rückgängig* machen den Tausch rückgängig. Das geht mit er
 - Darunter deine Ortho4XP-Luftbilder.
 - Linke Maustaste dreht, rechte verschiebt, Mausrad zoomt. Ein Klick wählt ein Gebäude aus, *Im Editor öffnen*
   springt zur Bearbeitung. „In 3D zeigen“ im Editor fliegt direkt hin.
-- Nicht dargestellt: Wälder, Linien und Bodenflächen der Ausgangsszenerie, X-Plane-Beleuchtung, Zusatzobjekte an Facades (Türgriffe, Lüfter), Gelände-Höhen.
+- Markierungslinien, Lichter, Schilder, PAPI, Windsack und Leuchtfeuer aus der `apt.dat`. Anklicken öffnet ein Feld zum Ändern, Verschieben und Entfernen.
+- Bäume aus deinen Szenerien bis zum eingestellten *Umkreis* (1 bis 8 km), in den Anflugschneisen bis 3 km vor der Schwelle. Rot sind Bäume, die in eine Anflugfläche nach ICAO Annex 14 ragen. Gerechnet wird mit ebenem Gelände, wo genau ein Baum steht, entscheidet X-Plane.
+- Nicht dargestellt: Bodenflächen der Ausgangsszenerie, Leuchtwirkung bei Nacht, Zusatzobjekte an Facades (Türgriffe, Lüfter), Gelände-Höhen.
+
+## Linien, Schilder und Bäume
+
+- **Neu setzen:** *Flughafen*, Schritt 3 *Rollwege und Runways*: *Schild* und *Linie zeichnen*. Darunter steht alles Geänderte, Entfernte und Neue und lässt sich einzeln zurücknehmen.
+- **Übernehmen:** *Aus anderer Szenerie übernehmen* holt Linien, Schilder oder Lichter aus einer installierten Szenerie desselben Flughafens. Sie selbst bleibt unverändert, *Zurück zum Original* verwirft das Übernommene.
+- **Baumflächen:** Schritt 5 *Umgebung*, *Baumfläche zeichnen*. Eine Fläche ersetzt die Bäume, die X-Plane dort sonst selbst setzt: Laub-, Nadel- oder Mischwald, Büsche, eine Waldart aus der Bibliothek oder kein Bewuchs, mit Dichte und größter Baumhöhe. Das Programm nennt die Höhe, die unter der Anflugfläche noch möglich ist.
+- **Anflug frei halten:** *Bäume in den Anflugschneisen automatisch kürzen* ersetzt zu hohe Bäume durch niedrigere, wo nötig bleibt es frei.
+- Gekürzte Bäume wechseln ihr Aussehen nicht mit der Jahreszeit. Wird direkt in ein vorhandenes Custom-Scenery-Paket gebaut, kommen die Bäume hinein, die `apt.dat` mit Linien, Schildern und Lichtern bleibt dort unberührt.
 
 ## Datenquellen und Lizenzen
 

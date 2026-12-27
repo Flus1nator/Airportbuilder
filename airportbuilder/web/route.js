@@ -3,7 +3,20 @@
 
 const PROFILE = -1;          // Qualitätsstufe „Flugprofil optimiert“
 // ends: Start („from“) und Ziel („to“), die neu gewählt oder eingetippt sind
-const RT = { route: null, rules: "vfr", plan: null, renew: new Set(), ends: new Set(), group: L.featureGroup().addTo(map), grid: L.layerGroup(), img: null, timer: null };
+const RT = { route: null, rules: "vfr", plan: null, renew: new Set(), ends: new Set(), src: { pick: null, rates: null, rated: "" }, group: L.featureGroup().addTo(map), grid: L.layerGroup(), img: null, timer: null };
+// Gewählte Bildquelle einer Liste, sonst der Favorit. "" = Automatisch
+const sourceOf = (state) => state.pick ?? (S.settings?.ortho_source || "");
+// Kacheln, durch die die Route führt, in Flugrichtung
+function routeTiles() {
+  const pts = RT.route?.points || [], out = new Set();
+  const two = (v, n) => (v < 0 ? "-" : "+") + String(Math.abs(v)).padStart(n, "0");
+  const add = (lat, lon) => out.add(two(Math.floor(lat), 2) + two(Math.floor(lon), 3));
+  pts.forEach((p, i) => {
+    const q = pts[i + 1] || p, n = Math.max(1, Math.ceil(Math.max(Math.abs(q.lat - p.lat), Math.abs(q.lon - p.lon)) * 50));
+    for (let k = 0; k < n; k++) add(p.lat + (q.lat - p.lat) * k / n, p.lon + (q.lon - p.lon) * k / n);
+  });
+  return [...out];
+}
 // Detailstufen von grob nach fein
 const ZL_COLORS = { 14: "#6a6fc9", 15: "#4a93d4", 16: "#2fb3ad", 17: "#7fcb5b", 18: "#f5d442", 19: "#ff9a3c" };
 window.RT = RT;
@@ -206,12 +219,7 @@ const withPlan = () => ({ ...RT.route, vfr: RT.rules === "vfr", cruise_ft: cruis
 $("#rt-export").addEventListener("click", async () => {
   let d;
   try { d = await api("/api/route/export", { route: withPlan(), format: $("#rt-format").value }); } catch (e) { alert(e.message); return; }
-  if (d.saved) { logLine(`Route gespeichert: ${d.saved}`); return; }
-  if (d.text == null) return;                    // Ordnerauswahl abgebrochen
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([d.text], { type: "application/octet-stream" })); a.download = d.file; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  logLine(`Route exportiert: ${d.file}`);
+  await showSaved(d, "Flugplan gespeichert");
 });
 $("#rt-fms").addEventListener("click", async () => {
   try {
@@ -308,6 +316,8 @@ function drawQuality() {
   $("#rt-rules-note").textContent = !RT.zl ? (RT.rules === "ifr" ? "Es werden nur Landmarken um Start und Ziel gesucht." : "Es werden nur Landmarken entlang der Route gesucht.")
     : RT.zl === PROFILE ? "Detailstufe 18 an Start und Ziel. Mit steigender Flughöhe über Grund sinkt sie, ab etwa FL100 gilt Stufe 14."
       : `Die ganze Route bekommt Detailstufe ${RT.zl}, unabhängig von der Flughöhe.`;
+  $("#rt-source-box").classList.toggle("hidden", !RT.zl);
+  if (typeof routeSources !== "undefined") { routeSources.draw(); routeSources.rate(); }      // orthotiles.js lädt später
   drawBar();
   stepInfo("route-quality", `${QUALITY.find(([q]) => q === RT.zl)?.[1] || `ZL${RT.zl}`}${RT.zl ? $("#rt-overlays").checked ? ", mit Overlays" : ", ohne Overlays" : ""}`);
   $("#rt-landmarks-text").textContent = RT.rules === "ifr" ? "Danach Landmarken um Start und Ziel suchen" : "Danach Landmarken entlang der Route suchen";
@@ -359,13 +369,13 @@ function showPlan(d) {
   if (!d.single_tiles) stepInfo("route-result", `${d.tiles.filter((t) => t.state === "neu").length} von ${d.tiles.length} Kacheln fehlen, ${dataSize(d.total)}`, true);
   drawQuality(); renderProfile(); renderTiles(); renderSize(); drawPlan(); drawTiles(); drawBar();
 }
-async function makePlan() {
+async function makePlan(stay) {
   if (!RT.route) return;
   if (!RT.zl) return routeLandmarks();
   const d = await withBusy("Route wird geprüft, Gelände und Luftbildquellen werden abgefragt …", () => api("/api/route/plan", {
-    route: RT.route, renew: [...RT.renew],
+    route: RT.route, renew: [...RT.renew], source: sourceOf(RT.src),
     options: { vfr: RT.zl !== PROFILE, cruise_ft: cruise(), max_zl: RT.zl === PROFILE ? 18 : RT.zl, corridor_m: (Number($("#rt-width").value) || 3) * 1000 } }));
-  if (d) { showPlan(d); go("route-result"); }
+  if (d) { showPlan(d); if (stay !== true) go("route-result"); }
 }
 $("#rt-plan").addEventListener("click", makePlan);
 // Die drei Knöpfe unten sind immer da. Ist einer gesperrt, steht darüber, was noch fehlt.
@@ -426,11 +436,25 @@ function renderSize() {
     : "Entlang der Route gibt es nichts zu erzeugen.";
   $("#rt-3d").disabled = !t.textures;
 }
+// Namen und Höhen als Text über dem Bild, das Bild selbst wird gestreckt. Zu enge Namen entfallen, ihr Punkt bleibt mit Quickinfo
+function drawMarks(end, top) {
+  const box = $("#rt-marks"), feet = (v) => `${Math.round(v).toLocaleString("de")} ft`;
+  let free = -1;
+  box.innerHTML = RT.plan.marks.map(([nm, ft, name], i, all) => {
+    const x = nm / end * 100, last = i === all.length - 1, room = 100 / Math.max(1, box.clientWidth) * (7 * name.length + 8);
+    const from = i ? (last ? x - room : x - room / 2) : 0;
+    const show = name && (last || (from >= free && (from + room < 100 - room || !i)));
+    if (show) free = from + room;
+    return `<span class="rt-mark" style="left:${x.toFixed(2)}%;top:${(100 - ft / top * 93.75).toFixed(1)}%" title="${esc(name || "Wegpunkt")}: ${feet(ft)}, ${nm.toLocaleString("de", { maximumFractionDigits: 1 })} NM"></span>`
+      + (show ? `<span class="rt-mark-name${i ? (last ? " last" : "") : " first"}" style="left:${x.toFixed(2)}%">${esc(name)}</span>` : "");
+  }).join("");
+  $("#rt-scale").textContent = `Höchste Stelle ${feet(Math.max(...RT.plan.profile.map((q) => q[1])))}, Strecke ${end.toLocaleString("de", { maximumFractionDigits: 0 })} NM`;
+}
 function renderProfile() {
   const p = RT.plan.profile, svg = $("#rt-profile");
-  if (p.length < 2) { svg.closest(".card").firstElementChild.textContent = "Detailstufen"; svg.classList.add("hidden"); }
+  if (p.length < 2) { svg.closest(".card").firstElementChild.textContent = "Detailstufen"; $("#rt-profile-box").classList.add("hidden"); }
   else {
-    svg.closest(".card").firstElementChild.textContent = "Höhe und Detailstufe"; svg.classList.remove("hidden");
+    svg.closest(".card").firstElementChild.textContent = "Höhe und Detailstufe"; $("#rt-profile-box").classList.remove("hidden");
     const end = p[p.length - 1][0] || 1, top = Math.max(...p.map((q) => Math.max(q[1], q[3]))) * 1.15 || 1;
     const X = (v) => (v / end * 1000).toFixed(1), Y = (v) => (96 - v / top * 90).toFixed(1);
     let bars = "";
@@ -444,7 +468,9 @@ function renderProfile() {
     svg.setAttribute("viewBox", "0 0 1000 96");
     svg.innerHTML = bars
       + `<polygon points="0,96 ${p.map((q) => `${X(q[0])},${Y(q[3])}`).join(" ")} 1000,96" fill="#3a3f49"/>`
-      + `<polyline points="${p.map((q) => `${X(q[0])},${Y(q[1])}`).join(" ")}" fill="none" stroke="#ff4fd8" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+      + `<polyline points="${p.map((q) => `${X(q[0])},${Y(q[1])}`).join(" ")}" fill="none" stroke="#ff4fd8" stroke-width="2" vector-effect="non-scaling-stroke"/>`
+      + RT.plan.marks.map((m) => `<line x1="${X(m[0])}" x2="${X(m[0])}" y1="${Y(m[1])}" y2="96" stroke="#e6e8ee" stroke-opacity=".6" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`).join("");
+    drawMarks(end, top);
   }
   const n = RT.plan.total.zl;
   $("#rt-legend").innerHTML = Object.keys(ZL_COLORS).reverse().filter((z) => n[z])
@@ -566,7 +592,7 @@ async function build(autoImport, tiles = false) {
   try {
     const ids = tiles ? RT.plan.tiles.map((t) => t.id) : null, marks = tiles ? [...RG.marks] : [];      // die Auswahl darf sich während der Arbeit ändern
     const job = await api("/api/route/build", { version: RT.plan.version, overlays: $("#rt-overlays").checked, route: tiles ? null : withPlan(), title: RT.plan.single_tiles ? `Kachel ${RT.plan.tiles.map((t) => t.id).join(", ")}` : `Route ${RT.route?.name || ""}` });
-    S.logNext = 0; RT.madeKey = tiles ? otKey() : rtKey(); RT.jobTiles = ids; RT.jobMarks = marks; RT.built = ""; RT.wantLandmarks = !marks.length && $(tiles ? "#ot-with-lm" : "#rt-landmarks").checked; RT.autoImport = autoImport;
+    RT.madeKey = tiles ? otKey() : rtKey(); RT.jobTiles = ids; RT.jobMarks = marks; RT.built = ""; RT.wantLandmarks = !marks.length && $(tiles ? "#ot-with-lm" : "#rt-landmarks").checked; RT.autoImport = autoImport;
     $("#rt-import").classList.add("hidden");
     showJob(job); followJob();
   }
@@ -588,13 +614,13 @@ setRules("vfr");
 // ------------------------------------------------------------------ Zwischenstand des Reiters „Route“
 RT.gen = 0;
 const rtKey = () => (RT.route ? JSON.stringify([RT.route.points.map((p) => [p.lat, p.lon, p.name]), RT.rules, RT.zl,
-  $("#rt-width").value, $("#rt-alt").value, $("#rt-overlays").checked]) : "");
+  $("#rt-width").value, $("#rt-alt").value, $("#rt-overlays").checked, sourceOf(RT.src)]) : "");
 registerArea("route", {
   ready: () => !!RT.route,
   key: rtKey,
   phase: () => (!RT.route ? "leer" : RT.made?.key === rtKey() ? changePhase(RT.made.id) : "offen"),
   dump: () => ({ route: RT.route, rules: RT.rules, zl: RT.zl, width: $("#rt-width").value, alt: $("#rt-alt").value,
-    overlays: $("#rt-overlays").checked, from: $("#rt-from").value, to: $("#rt-to").value,
+    overlays: $("#rt-overlays").checked, source: sourceOf(RT.src), from: $("#rt-from").value, to: $("#rt-to").value,
     change: RT.made?.key === rtKey() ? RT.made.id : "", step: NAV.step.route }),
   load(d) {
     RT.gen++; clearTimeout(RT.timer);
@@ -609,6 +635,7 @@ registerArea("route", {
     $("#rt-from").value = d?.from || ""; $("#rt-to").value = d?.to || "";
     setRules(d?.rules || "vfr");
     RT.route = d?.route || null;
+    RT.src.pick = d?.source ?? null;
     RT.zl = d?.zl ?? 18;
     resetSteps("route"); NAV.step.route = d?.step || "route-plan";
     drawQuality(); showRoute(); navDraw();
