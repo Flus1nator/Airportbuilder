@@ -318,6 +318,26 @@ def test_photo_source_without_key_says_so_and_holds_nothing_up(app, ui):
     assert d["photos"] and any("Mapillary: Schlüssel fehlt" in e for e in d["errors"])
 
 
+def test_late_answer_keeps_a_photo_source_just_ticked(ui):
+    """Das Aufklappen fragt den Stand ab. Kommt die Antwort erst nach dem Klick, darf sie ihn nicht zurücksetzen."""
+    ui.area("settings")
+    held = []
+    ui.page.route("**/api/photo_key", lambda r: held.append(r))
+    ui.click("#setg-photos > summary")
+    ui.page.wait_for_function("() => document.getElementById('setg-photos').open")
+    for _ in range(600):                        # höchstens 600 Bilder, damit ein Fehler nicht hängen bleibt
+        if held:
+            break
+        ui.page.evaluate("() => new Promise((ok) => requestAnimationFrame(ok))")
+    answer = held[0].fetch()                    # Stand von vor dem Klick
+    ui.check("#set-photo-mapillary")
+    with ui.page.expect_response("**/api/photo_key"):
+        held[0].fulfill(response=answer)
+    ui.page.unroute("**/api/photo_key")
+    ui.idle()
+    assert ui.page.locator("#set-photo-mapillary").is_checked()
+
+
 def test_links_to_sceneries_open_in_the_system_browser(ui, monkeypatch):
     opened = []
     monkeypatch.setattr("webbrowser.open", lambda url, *a: opened.append(url) or True)

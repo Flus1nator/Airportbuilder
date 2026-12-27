@@ -69,8 +69,9 @@ window.AB_pics = (() => {
   const el = (id) => document.getElementById(id);
   if (!el("set-photo-panoramax")) return;
   const KEYED = ["mapillary", "geograph"];
-  function show(d) {
-    for (const s of ["panoramax", ...KEYED]) el(`set-photo-${s}`).checked = d.sources[s];
+  let clicks = 0, saving = 0;             // Eine Antwort von vor dem Klick darf das Häkchen nicht zurücksetzen
+  function show(d, current) {
+    if (current) for (const s of ["panoramax", ...KEYED]) el(`set-photo-${s}`).checked = d.sources[s];
     for (const s of KEYED) {
       const k = d.keys[s];
       el(`set-key-${s}`).placeholder = k.set ? `Gespeichert ${k.hint}` : "Schlüssel einfügen";
@@ -79,14 +80,19 @@ window.AB_pics = (() => {
     }
   }
   async function ask(body, status) {
+    const before = clicks, quiet = !saving;
     try {
       const d = await api("/api/photo_key", body);
-      show(d);
+      show(d, quiet && before === clicks);
       return d;
     } catch (e) { if (status) el(status).textContent = e.message; else console.warn(e.message); }
   }
   for (const s of ["panoramax", ...KEYED]) el(`set-photo-${s}`).addEventListener("change", async (e) => {
-    try { S.settings = (await api("/api/settings", { photo_sources: { [s]: e.target.checked } })).settings; } catch (x) { alert(x.message); ask({}); }
+    clicks++; saving++;
+    let error = null;
+    try { S.settings = (await api("/api/settings", { photo_sources: { [s]: e.target.checked } })).settings; } catch (x) { error = x; }
+    saving--;
+    if (error) { alert(error.message); ask({}); }
   });
   for (const s of KEYED) {
     el(`set-key-${s}`).addEventListener("change", async (e) => {
