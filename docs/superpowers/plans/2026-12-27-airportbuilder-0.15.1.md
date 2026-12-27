@@ -30,7 +30,7 @@
 - [x] 3 3D-Vorschau: Linien, Lichter, Schilder (nach Freigabe des Mockups)
 - [x] 4 3D-Vorschau: Bäume und Hindernisfläche (nach Freigabe des Mockups)
 - [x] 5 Eigene Baumflächen (nach Freigabe des Mockups)
-- [ ] 6 Voller Lauf, Screenshots, Freigabe, Version und Versionshinweise
+- [x] 6 Voller Lauf, Screenshots, Freigabe, Version und Versionshinweise
 
 ## Offen
 

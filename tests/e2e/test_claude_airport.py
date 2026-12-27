@@ -64,3 +64,14 @@ def test_closed_view_stops_loading(ui):
     assert again.value.ok
     ui.wait3d()
     assert not ui.page.evaluate("() => AB3D.loading()")
+
+
+def test_missing_texture_does_not_hold_up_the_view(ui):
+    """Lässt sich eine Textur nicht laden, bleibt das Gebäude ohne Bild, die Vorschau wird trotzdem fertig."""
+    take_a_building(ui)
+    ui.page.route("**/api/tex?*", lambda r: r.abort())
+    with ui.page.expect_event("requestfailed", lambda r: "/api/tex?" in r.url):
+        ui.click("#ct-take")
+    ui.page.wait_for_function("() => !AB3D.loading()")
+    assert not ui.wait3d().startswith("Fehler")
+    ui.page.unroute("**/api/tex?*")
