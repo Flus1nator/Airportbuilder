@@ -20,6 +20,10 @@ Sie gelten für jede Version.
 
 **Ziel:** Szeneriepakete im Deepdive ordnen, prüfen und reparieren. Dazu Brücken und Gelände mit Claude, Schilder und `apt.dat` im Custom-Paket, ein fester Overlay-Ordner und ein Knopf zum Abbrechen. Umfang (G1 bis G13) im Plan `docs/superpowers/plans/2026-12-27-airportbuilder-0.16.0.md`. Umgesetzt, wartet auf die Freigabe.
 
+## Vorgemerkt für 0.17.0
+
+- **Wiederkehrende Testfehler zuerst beheben**, bevor die Tests der Version beginnen: Wettläufe unter Windows, Hintergrundarbeit, die einen Test überlebt, Klicks während die Karte zoomt, Verbindungsgrenze der Vorschau.
+
 ## Danach
 
 Reihenfolge offen, nichts davon ist zugesagt.
