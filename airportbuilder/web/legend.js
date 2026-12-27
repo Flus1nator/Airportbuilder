@@ -14,6 +14,7 @@ const LEGEND = {
       ...(S.project.base_edits && Object.keys(S.project.base_edits).length ? [["#b0b8c8", "fd", "Fein gestrichelt: gehört zur Ausgangsszenerie"]] : []),
       ["#ffffff", "l", "Weißer Rand: ausgewählt"],
       ["#7a8496", "f", "Vorfeld und Rollwege"], ["#f2c744", "l", "Rollleitlinie"], ["#5fa8ff", "l", "Beleuchtete Linie"],
+      ...(NAV.step.airport === "surroundings" ? [["#ffb52e", "f", "Anflugschneise"], ["#6ee797", "f", "Eigene Baumfläche"], ["#e8e8e8", "fd", "Fläche ohne Bewuchs"]] : []),
       ["#33d6c4", "d", "Rollweg-Netz für den Flugverkehr"], ["#ff6b6b", "d", "Netz auf der Runway"],
       ["#8b93a3", "d", "Flughafengrenze"],
     ];

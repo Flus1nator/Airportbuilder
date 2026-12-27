@@ -13,15 +13,15 @@ import numpy as np
 
 from .base import _find_file
 from .dsfread import DsfError, _atoms, _strings, dsf_bytes
-from .library import FacadeLibrary, parse_library_exports
+from .library import FacadeLibrary
 
 Box = tuple[float, float, float, float]              # Süd, West, Nord, Ost
 FOLDER = "airportbuilder_trees"                      # Ordner der gekürzten Waldarten im eigenen Paket
 LEAF, NEEDLE, BUSH = 0, 1, 2
 
-# Der Name der Waldart verrät den Bewuchs (X-Plane: broad_tmp_wet.for, needle_cld_dry.for, …)
-_WORDS = {"mixed": r"mix", "bush": r"shrub|bush|scrub|hedge|heath|hecke|busch|strauch",
-          "needle": r"needle|conif|evergr|pine|spruce|fir(?![a-z])|nadel", "leaf": r"broad|decid|leaf|oak|birch|beech|maple|laub"}
+# Der Name der Waldart verrät den Bewuchs (X-Plane: broad_tmp_sdry.for, coni_tmp_sdry.for, mixed_…, shrb_…)
+_WORDS = {"mixed": r"mix", "bush": r"shru?b|bush|scrub|hedge|heath|wetl|gorse|hecke|busch|strauch",
+          "needle": r"needle|coni|evergr|pine|spruce|fir(?![a-z])|nadel", "leaf": r"broad|decid|leaf|oak|birch|beech|maple|laub"}
 KINDS = {"leaf": "Laubwald", "needle": "Nadelwald", "mixed": "Mischwald", "bush": "Büsche und Hecken"}
 
 
@@ -246,9 +246,32 @@ class ForestInfo:
         return max(t[2] for t in self.trees)
 
 
-def _is_height_line(tok: list[str]) -> bool:
-    """TREE und TREE2 haben den Anteil und beide Höhen an derselben Stelle."""
-    return bool(tok) and tok[0] in ("TREE", "TREE2") and len(tok) >= 9
+def _heights(tok: list[str]) -> tuple[float, float, float] | None:
+    """(Anteil, kleinste, größte Höhe). TREE und TREE2 haben sie an derselben Stelle."""
+    if tok[:1] not in (["TREE"], ["TREE2"]) or len(tok) < 9:
+        return None
+    try:
+        share, low, high = (float(v) for v in tok[6:9])
+    except ValueError:
+        return None
+    return (share, low, high) if 0 <= share <= 100 and 0 <= low <= high <= 120 and high > 0 else None
+
+
+def _exports(path: Path) -> list[tuple[str, Path, int, bool]]:
+    """(virtueller Pfad, Datei, Rang, öffentlich). Jahreszeiten stehen vor dem Pfad: EXPORT_SEASON sum lib/….for …
+    Rang 0: ohne Jahreszeit oder Sommer, Rang 1: andere Jahreszeiten."""
+    out, public = [], True
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        tok = line.split()
+        if tok and tok[0] in ("PUBLIC", "PRIVATE", "DEPRECATED"):
+            public = tok[0] == "PUBLIC"
+        if not tok or not tok[0].startswith("EXPORT") or ".for" not in line.lower():
+            continue
+        i = next((i for i, t in enumerate(tok[1:], 1) if t.lower().endswith(".for")), 0)
+        if i and i + 1 < len(tok):
+            season = tok[1] if "SEASON" in tok[0] else ""
+            out.append((tok[i], path.parent / " ".join(tok[i + 1:]).replace("\\", "/"), int(bool(season) and "sum" not in season), public))
+    return out
 
 
 def look_of(name: str) -> str | None:
@@ -264,12 +287,11 @@ def read_forest(path: Path, virt: str = "") -> ForestInfo:
         try:
             if tok[:1] == ["SPACING"] and len(tok) >= 3:
                 info.spacing = max(1.0, float(tok[1])), max(1.0, float(tok[2]))
-            elif _is_height_line(tok):
-                trees.append((float(tok[6]), float(tok[7]), float(tok[8])))
-                notes += tok[10:]
         except ValueError:
             continue
-    trees = [t for t in trees if t[2] > 0]
+        if h := _heights(tok):
+            trees.append(h)
+            notes += tok[10:]
     if trees:
         info.trees = trees
     info.look = look_of(virt or path.name) or look_of(" ".join(notes)) or ("bush" if trees and info.top <= 4 else "leaf")
@@ -282,16 +304,17 @@ class ForestLibrary:
     def __init__(self, root: Path) -> None:
         self.paths: dict[str, Path] = {}
         self.own: set[str] = set()                   # aus X-Plane selbst, öffentlich
+        rank: dict[str, int] = {}
         for base in ("Resources/default scenery", "Custom Scenery"):
             for f in sorted((Path(root) / base).glob("*/library.txt")):
-                old: set[str] = set()
                 try:
-                    found = parse_library_exports(f, ".for", old)
+                    found = _exports(f)
                 except OSError:
                     continue
-                for virt, real in found:
-                    self.paths.setdefault(virt, real)
-                    if base.startswith("Resources") and virt not in old:
+                for virt, real, season, public in found:
+                    if virt not in self.paths or season < rank[virt]:
+                        self.paths[virt], rank[virt] = real, season
+                    if base.startswith("Resources") and public:
                         self.own.add(virt)
         self._info: dict[Path, ForestInfo] = {}
 
@@ -345,11 +368,8 @@ def write_shorter(src: Path, out: Path, max_h: float) -> str:
     lines = []
     for line in src.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
         tok = line.split()
-        if _is_height_line(tok):
-            try:
-                tok[7:9] = [f"{float(v) * factor:.2f}" for v in tok[7:9]]
-            except ValueError:
-                pass
+        if h := _heights(tok):
+            tok[7:9] = [f"{v * factor:.2f}" for v in h[1:]]
             line = " ".join(tok)
         elif len(tok) > 1 and not tok[0].startswith("#"):
             for t in tok[1:]:

@@ -25,11 +25,11 @@
 
 ## Aufgaben
 
-- [ ] 1 Route, Protokoll und Textauswahl
-- [ ] 2 Tools und Deepdive
-- [ ] 3 3D-Vorschau: Linien, Lichter, Schilder (nach Freigabe des Mockups)
-- [ ] 4 3D-Vorschau: Bäume und Hindernisfläche (nach Freigabe des Mockups)
-- [ ] 5 Eigene Baumflächen (nach Freigabe des Mockups)
+- [x] 1 Route, Protokoll und Textauswahl
+- [x] 2 Tools und Deepdive
+- [x] 3 3D-Vorschau: Linien, Lichter, Schilder (nach Freigabe des Mockups)
+- [x] 4 3D-Vorschau: Bäume und Hindernisfläche (nach Freigabe des Mockups)
+- [x] 5 Eigene Baumflächen (nach Freigabe des Mockups)
 - [ ] 6 Voller Lauf, Screenshots, Freigabe, Version und Versionshinweise
 
 ## Offen

@@ -106,11 +106,12 @@ const buildingGroup = L.featureGroup().addTo(map);
 const highlightGroup = L.layerGroup().addTo(map);
 const xpGroup = L.layerGroup().addTo(map);
 const importGroup = L.layerGroup().addTo(map);
+const treeGroup = L.layerGroup().addTo(map);
 const layerControl = L.control.layers(
   { "OpenStreetMap (online)": baseOsm, "Keine Grundkarte": baseNone },
   { "Luftbilder (Ortho4XP)": orthoGroup, "Airport-Layout": layoutGroup, "Rollweg-Namen": labelGroup,
     "Schilder": signGroup, "Lichter & Objekte": pointGroup, "Gebäude": buildingGroup,
-    "So baut X-Plane (Vorschau)": xpGroup, "Importierte Modelle": importGroup },
+    "So baut X-Plane (Vorschau)": xpGroup, "Importierte Modelle": importGroup, "Baumflächen": treeGroup },
   { collapsed: true },
 ).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
@@ -125,7 +126,7 @@ window.addEventListener("ab-nav", () => {
     stopEditing(); stopPlacing(); if (S.project) stopImportMove();
     map.pm.disableDraw(); map.closePopup();
     if (S.placing || S.placingImport) { S.placing = S.placingImport = null; hint(""); }
-    awayLayers = [orthoGroup, layoutGroup, labelGroup, signGroup, pointGroup, buildingGroup, highlightGroup, xpGroup, importGroup].filter((g) => map.hasLayer(g));
+    awayLayers = [orthoGroup, layoutGroup, labelGroup, signGroup, pointGroup, buildingGroup, highlightGroup, xpGroup, importGroup, treeGroup].filter((g) => map.hasLayer(g));
     awayLayers.forEach((g) => map.removeLayer(g));
   } else if (!airportAway() && awayLayers) {
     awayLayers.forEach((g) => map.addLayer(g));
@@ -150,7 +151,7 @@ map.on("zoomend", updateLabelVisibility);
 // ------------------------------------------------------------------ Layout zeichnen
 function drawLayout() {
   layoutGroup.clearLayers(); labelGroup.clearLayers(); signGroup.clearLayers();
-  const feats = S.layout.features.features;
+  const feats = fieldFeatures();
   const style = {
     boundary: { color: "#8b93a3", weight: 1, dashArray: "4 4", fill: false },
     pavement: { color: "#7a8496", weight: 1, fillColor: "#3a404b", fillOpacity: 0.25 },
@@ -162,7 +163,7 @@ function drawLayout() {
     for (const f of feats.filter((x) => x.properties.kind === kind)) {
       const p = f.properties;
       if (kind === "line") {
-        L.geoJSON(f, { style: { color: p.lit ? "#5fa8ff" : "#f2c744", weight: p.lit ? 2.5 : 1.2, opacity: 0.9 },
+        L.geoJSON(f, { style: { color: p.lit ? "#5fa8ff" : (p.types || []).some((t) => t >= 20 && t < 50) ? "#f4f4f4" : "#f2c744", weight: p.lit ? 2.5 : 1.2, opacity: 0.9 },
           interactive: false }).addTo(layoutGroup);
       } else if (kind === "taxi_edge") {
         L.geoJSON(f, { style: { color: p.runway ? "#ff6b6b" : "#33d6c4", weight: 1.5, dashArray: "6 5", opacity: 0.8 },
@@ -193,6 +194,7 @@ function drawLayout() {
   }
   updateLabelVisibility();
   renderLayoutTab();
+  renderFieldList();
 }
 
 // ------------------------------------------------------------------ Luftbilder
@@ -900,7 +902,7 @@ $("#be-edit").addEventListener("click", () => {
 // Neues Gebäude einzeichnen
 $("#btn-draw").addEventListener("click", () => {
   if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");
-  stopEditing();
+  stopEditing(); S.drawFor = null;
   map.pm.enableDraw("Polygon", { snappable: true, finishOn: "dblclick",
     templineStyle: { color: "#4f9dff" }, hintlineStyle: { color: "#4f9dff", dashArray: "5 5" },
     pathOptions: { color: COLORS[$("#draw-category").value] } });
@@ -908,6 +910,11 @@ $("#btn-draw").addEventListener("click", () => {
 });
 map.on("pm:create", (e) => {
   hint("");
+  if (S.drawFor) {                       // Linie oder Baumfläche statt eines Gebäudes
+    const done = S.drawFor; S.drawFor = null;
+    map.removeLayer(e.layer);
+    return S.project && done(e.layer.getLatLngs());
+  }
   const ring = latLngsToRing(e.layer.getLatLngs());
   map.removeLayer(e.layer);
   if (!S.project || ring.length < 3) return;
@@ -942,7 +949,7 @@ map.on("click", (e) => {
 // ------------------------------------------------------------------ Beleuchtung
 function edits() {
   const le = S.project.layout_edits;
-  le.runways = le.runways || {}; le.points = le.points || []; le.added = le.added || [];
+  le.runways = le.runways || {}; le.points = le.points || []; le.added = le.added || []; le.lines = le.lines || {}; le.taken = le.taken || {};
   return le;
 }
 function rwyValue(rw, key, endIdx) {
@@ -1010,6 +1017,7 @@ function allPoints() {
       label: `${p.name}${p.runway ? " · RWY " + p.runway : ""}`, deleted: !!ed.deleted });
   }
   le.added.forEach((a, i) => {
+    if (a.code === 20 || a.code === 120) return;          // Schilder und Linien stehen im Schritt „Rollwege und Runways“ (field.js)
     const kind = { 21: "light", 19: "windsock", 18: "beacon" }[a.code];
     const name = a.code === 21 ? `${S.layout.options.light_types[a.light_type] || "PAPI"}${a.runway ? " · RWY " + a.runway : ""}` : (a.name || kind);
     out.push({ src: "added", idx: i, kind, lat: a.lat, lon: a.lon, label: name + " (neu)", deleted: false });
@@ -1078,8 +1086,10 @@ function placePoint(ll) {
     } else Object.assign(a, { light_type: 2, heading: 0, angle: 3.0, runway: "" });
   } else if (code === 19) Object.assign(a, { lit: 1, name: "Windsack" });
   else if (code === 18) Object.assign(a, { beacon_type: 1, name: "Beacon" });
+  else if (code === 20) Object.assign(a, { text: "{@L}A", heading: 0, size: 2 });
   edits().added.push(a);
   setDirty(); renderPoints();
+  if (code === 20) drawLayout();
 }
 $("#btn-suggest").addEventListener("click", async () => {
   if (!S.project) return;
@@ -1139,7 +1149,7 @@ async function openAirport(reload) {
   drawBaseSources();
   selectBuilding(null);
   S.importData = {}; S.impSel = null; S.libType = null; showImportEditor();
-  drawOrtho(); drawLayout(); drawBuildings(); renderLighting(); refreshXpPreview(); loadImports();
+  drawOrtho(); drawLayout(); drawBuildings(); renderLighting(); refreshXpPreview(); loadImports(); drawTakeCard(); AB_trees.open();
   map.setView(d.layout.center, 15);
   const allB = L.featureGroup([...layoutGroup.getLayers()]);
   try { map.fitBounds(allB.getBounds(), { padding: [30, 30] }); } catch (_) { /* leer */ }
@@ -1165,8 +1175,8 @@ async function closeAirport({ discard = false } = {}) {
   S.project = S.layout = null; S.ortho = []; S.xp = {}; S.group = ""; S.builtNote = ""; S.imported = false;
   $("#icao").value = "";
   S.bLayers.clear(); S.impLayers.clear(); window.AB_forgetUndo();
-  for (const g of [orthoGroup, layoutGroup, labelGroup, signGroup, pointGroup, buildingGroup, highlightGroup, xpGroup, importGroup]) g.clearLayers();
-  for (const id of ["#b-list", "#b-stats", "#rwy-list", "#twy-list", "#runway-cards", "#point-list", "#suggest-notes", "#ap-set", "#scn-list", "#scn-installed", "#imp-list"]) if ($(id)) $(id).innerHTML = "";
+  for (const g of [orthoGroup, layoutGroup, labelGroup, signGroup, pointGroup, buildingGroup, highlightGroup, xpGroup, importGroup, treeGroup]) g.clearLayers();
+  for (const id of ["#b-list", "#b-stats", "#rwy-list", "#twy-list", "#runway-cards", "#point-list", "#suggest-notes", "#ap-set", "#scn-list", "#scn-installed", "#imp-list", "#field-list", "#tr-list"]) if ($(id)) $(id).innerHTML = "";
   $("#b-count").textContent = ""; $("#base-card").classList.add("hidden");
   $("#scn-status").textContent = "Noch kein Airport geöffnet."; $("#scn-badge").classList.add("hidden");
   $("#sub-airport").textContent = "Noch kein Flughafen geöffnet";
@@ -1220,7 +1230,7 @@ async function importAirport() {
   drawAirportBar(); loadAirports();
 }
 $("#btn-ap-import").addEventListener("click", importAirport);
-$("#opt-overlays").addEventListener("change", (e) => stepInfo("surroundings", e.target.checked ? "Mit Overlays für die Kachel" : "Optional", e.target.checked));
+$("#opt-overlays").addEventListener("change", () => S.project && drawTreeForm());                 // Zeile am Schritt „Umgebung“, siehe trees.js
 // ------------------------------------------------------------------ 3D-Vorschau (viewer.js)
 async function open3D(focusId) {
   if (!S.project) return alert("Bitte zuerst einen Airport öffnen.");

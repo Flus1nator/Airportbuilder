@@ -48,11 +48,16 @@ Was in keiner Testumgebung geht und deshalb in X-Plane oder am eigenen Rechner g
 | 0.13.0 | Schleusen in X-Plane (Höhen der Tortürme geschätzt), Fotosuche, Claude mit echtem Schlüssel |
 | 0.14.0 | Erweiterung in Claude Desktop, Neustart im eigenen Fenster auf einem echten Rechner |
 | 0.15.0 | FSX-Texturen (Richtung), Mapillary und Geograph mit echtem Schlüssel, Tempo der Orthos auf einem echten Rechner, ganze Flughäfen mit Claude |
+| 0.15.1 | Eigene Baumflächen, gekürzte Bäume und Ausschluss der X-Plane-Bäume im Simulator, Wälder im neuen Format von X-Plane 12 (`TREE2`), geänderte Linien und Schilder in X-Plane, „Speichern unter“ unter Windows |
 
 ## Bekannte Kleinigkeiten
 
 Keine davon bricht eine Funktion ab oder verliert Daten.
 
+- Baumhöhen im Anflug rechnen mit ebenem Gelände auf Höhe der Schwelle.
+- Gekürzte Bäume haben keine Jahreszeiten.
+- Geänderte Linien, Schilder und Lichter kommen nicht in ein vorhandenes Custom-Scenery-Paket, nur in ein eigenes.
+- Der Fehler 403 des Scenery Gateway ließ sich nicht nachstellen.
 - Gab es vorher keine `scenery_packs.ini`, bleibt nach der Rücknahme eine leere liegen.
 - Ein- und Ausschalten von Kacheln, die nicht vom Airportbuilder stammen, steht nicht unter „Änderungen“.
 - Stürzt der Rechner beim Einschalten einer verknüpften Kachel ab, fehlt danach die Verknüpfung. Die Kachel selbst bleibt im Backup.

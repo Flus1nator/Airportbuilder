@@ -115,6 +115,24 @@ def test_forest_file(xp):
     assert lib.choose("leaf") == BROAD and lib.choose("needle") == NEEDLE and lib.choose("bush") is None
 
 
+def test_library_with_seasons(tmp_path):
+    """So liefern X-Plane 12 und simHeaven ihre Wälder aus: je Jahreszeit eine Datei, Ordner mit Leerzeichen."""
+    d = tmp_path / "Resources" / "default scenery" / "lib"
+    for season in ("win", "sum"):
+        (d / "1200 forests" / season).mkdir(parents=True)
+        (d / "1200 forests" / season / "coni.for").write_text(FOR.format(tex="x.png", low=5, high=25 if season == "sum" else 9, note=""))
+    (d / "library.txt").write_text("A\n800\nLIBRARY\nPUBLIC\nEXPORT_SEASON win lib/g8/coni_tmp.for 1200 forests/win/coni.for\n"
+                                   "EXPORT_SEASON sum lib/g8/coni_tmp.for 1200 forests/sum/coni.for\n")
+    lib = forests.ForestLibrary(tmp_path)
+    assert lib.choose("needle") == "lib/g8/coni_tmp.for" and lib.info("lib/g8/coni_tmp.for").top == 25
+
+
+@pytest.mark.parametrize("name, look", [("lib/g8/broad_tmp_sdry.for", "leaf"), ("lib/g8/coni_sp_tmp_sdry.for", "needle"),
+                                        ("lib/g8/shrb_tmp_sdry.for", "bush"), ("lib/g8/mixed_tmp_sdry.for", "mixed")])
+def test_x_plane_names_tell_the_growth(name, look):
+    assert forests.look_of(name) == look
+
+
 def test_overlay_exclusion_hides_the_woods_below(xp):
     d = xp / "Custom Scenery" / "Overlay" / "Earth nav data" / "+50+000"
     d.mkdir(parents=True)

@@ -206,6 +206,20 @@ body:has(.texedit:not(.hidden)) .viewer:not(.texedit) { visibility: hidden; }
 .viewer-canvas canvas { display: block; width: 100%; height: 100%; }
 .viewer-info { position: absolute; right: 14px; top: 14px; background: rgba(22, 26, 33, .94); border: 1px solid var(--line);
   border-radius: 8px; padding: 8px 12px; max-width: 320px; display: flex; flex-direction: column; gap: 6px; }
+#v-field { min-width: 260px; }
+#vf-inputs { display: flex; flex-direction: column; gap: 6px; }
+#vf-inputs label { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+.viewer-bar label:not(.check) { display: flex; gap: 6px; align-items: center; margin: 0; }
+.viewer-bar label > select { margin: 0; width: auto; padding: 3px 6px; font-size: 12px; }
+.v-sep { width: 1px; align-self: stretch; background: var(--line); }
+.viewer-trees { position: absolute; right: 14px; bottom: 10px; max-width: 420px; background: rgba(22, 26, 33, .85); padding: 4px 10px; border-radius: 6px; }
+.viewer-trees:empty { display: none; }
+#tr-draw { width: 100%; }
+#tr-list li { align-items: center; }
+#tr-list .grow { white-space: normal; }
+.tr-hint { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-top: 6px; }
+.tr-hint.over { border-color: #ffb52e; }
+.tr-hint.hidden { display: none; }
 .viewer-status { position: absolute; left: 14px; bottom: 10px; background: rgba(22, 26, 33, .85); padding: 4px 10px; border-radius: 6px; }
 
 /* Szenerie-Suche */
