@@ -10,7 +10,7 @@ import { drawField, drawTrees, markField, pickField, updateField } from "./airfi
 const $ = (s) => document.querySelector(s);
 const V = {
   renderer: null, scene: null, camera: null, controls: null, groups: {}, ctx: null,
-  loadNo: 0, field: null, moving: false, texCache: new Map(), meshCache: new Map(), pickables: [], selected: null, raf: 0, origin: null,
+  loadNo: 0, fieldNo: 0, treeNo: 0, waiting: new Set(), field: null, moving: false, texCache: new Map(), meshCache: new Map(), pickables: [], selected: null, raf: 0, origin: null,
 };
 
 function status(t) { $("#v-status").textContent = t || ""; $("#v-status").classList.toggle("hidden", !t); }
@@ -133,6 +133,8 @@ function close() {
   dropOverlay($("#viewer"));
   $("#viewer").classList.add("hidden");
   cancelAnimationFrame(V.raf); V.raf = 0;
+  V.loadNo++; V.fieldNo++; V.treeNo++;              // laufende Antworten gelten nicht mehr
+  for (const stop of [...V.waiting]) stop();        // sonst fragt die geschlossene Vorschau nach Modellen, die es vielleicht nicht mehr gibt
 }
 // Beim Reiterwechsel geparkt (overlay.js): nicht zeichnen und keinen Grafikspeicher halten
 function park() { cancelAnimationFrame(V.raf); V.raf = 0; gpuPark(V.renderer); }
@@ -151,17 +153,32 @@ function url(path, params) {
 }
 function texture(key) {
   if (!key) return null;
-  if (!V.texCache.has(key)) {
-    let done;
-    const ready = new Promise((resolve) => { done = resolve; });
-    const t = new THREE.TextureLoader().load(url("/api/tex", { k: key }), done, undefined, done);
-    t.userData.ready = ready;
+  let t = V.texCache.get(key);
+  if (!t) {
+    t = new THREE.Texture();
+    t.userData.key = key;
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = V.renderer ? V.renderer.capabilities.getMaxAnisotropy() : 4;
     V.texCache.set(key, t);
   }
-  return V.texCache.get(key);
+  if (!$("#viewer").classList.contains("hidden")) fetchTexture(t);
+  return t;
+}
+/* Bild einer Textur holen, falls es noch fehlt. Das Versprechen endet auch bei Fehler und Abbruch */
+function fetchTexture(t) {
+  const u = t.userData;
+  if (u.done || u.ready) return u.ready;
+  const img = new Image();
+  u.ready = new Promise((resolve) => {
+    const end = (done) => { V.waiting.delete(stop); img.onload = img.onerror = null; u.done = done; if (!done) u.ready = null; resolve(); };
+    const stop = () => { end(false); img.src = ""; };
+    V.waiting.add(stop);
+    img.onload = () => { t.image = img; t.needsUpdate = true; end(true); };
+    img.onerror = () => end(true);
+    img.src = url("/api/tex", { k: u.key });
+  });
+  return u.ready;
 }
 function material(texKey, color, opts = {}) {
   const map = texture(texKey);
@@ -205,7 +222,9 @@ async function objMesh(ref) {
       return { geo: geometry(d), mat: material(d.tex, "#c9ccd2") };
     })());
   }
-  return V.meshCache.get(ref);
+  const r = await V.meshCache.get(ref);
+  if (r?.mat) texture(r.mat.userData.tex);          // war das Laden beim Schließen abgebrochen, geht es hier weiter
+  return r;
 }
 
 function clear(group) {
@@ -218,7 +237,7 @@ function clear(group) {
 // ------------------------------------------------------------------ Rollfeld und Bäume
 async function loadField() {
   selectField(null);
-  const no = ++V.fieldNo || (V.fieldNo = 1);
+  const no = ++V.fieldNo;
   try {
     const f = await window.AB_api("/api/field", { icao: V.ctx.project.icao, edits: V.ctx.project.layout_edits });
     if (no !== V.fieldNo) return;
@@ -230,7 +249,7 @@ async function loadField() {
 }
 
 async function loadTrees() {
-  const no = ++V.treeNo || (V.treeNo = 1);
+  const no = ++V.treeNo;
   const box = $("#v-tree-info");
   box.textContent = "Bäume werden gelesen …";
   try {
@@ -567,7 +586,7 @@ async function drawThumb(body) {
   if (box.isEmpty()) return null;
   const maps = new Set();
   all.traverse((o) => { if (o.material?.map) maps.add(o.material.map); });
-  await Promise.all([...maps].map((m) => m.userData.ready));
+  await Promise.all([...maps].map(async (m) => { while (!m.userData.done) await fetchTexture(m); }));      // auch bei geschlossener Vorschau
   const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2 || 1;
   const floor = new THREE.Mesh(new THREE.CircleGeometry(r * 30, 40), new THREE.MeshStandardMaterial({ color: "#6d7a5c", roughness: 1 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(c.x, -0.05, c.z); scene.add(floor);
@@ -609,6 +628,7 @@ window.AB3D = {
     V.controls.update(); V.camera.updateMatrixWorld(); V.drawn = null;
   },
   field: () => V.fieldData,
+  loading: () => V.waiting.size > 0,
   // Szene mit geändertem Projekt neu aufbauen, Kamera bleibt stehen
   reload(project, selectId) {
     if (!V.ctx) return null;
