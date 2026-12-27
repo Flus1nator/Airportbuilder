@@ -60,6 +60,19 @@ def test_everything_in_the_map_section(app, ui, pair):
     assert ui.page.locator("#pt-tree li[data-key]").count() == 1 and "Fern" in ui.text("#pt-title")      # sucht in allen Paketen neu
 
 
+def test_several_packs_only_in_the_map_section(app, ui, pair):
+    ui.tools_step("pt-dive")
+    ui.look_at(50.2, 7.2, 15)
+    ui.click("#pt-many")
+    for name in ("Nord", "Ost"):
+        ui.page.locator("#ask-text label", has_text=name).locator("input").check()
+    ui.check("#pt-many-area")
+    ui.answer("Öffnen")
+    ui.page.locator("#pt-tree li[data-key]").nth(1).wait_for()
+    ui.idle()
+    assert ui.page.locator("#pt-again").is_visible()
+
+
 def test_collision_is_compared_side_by_side_and_one_goes(app, ui, pair):
     ui.tool_dive(pair[0])
     ui.click("#pt-rules summary")
@@ -105,6 +118,8 @@ def test_steps_through_the_pairs(app, ui):
     ui.click("#p3-close")
     ui.click("#pt-repair")
     assert "doppelte Objekte ausschalten" in ui.dialog()
+    ui.check("#ask-text .pt-fix", False)
+    ui.check("#ask-text .pt-fix")
     ui.answer("Reparieren")
     ui.idle()
     ui.tool_import()
@@ -202,11 +217,12 @@ def test_hanging_pack_can_be_cancelled(app, ui, monkeypatch):          # simHeav
     def forever(*a, **kw):
         while True:
             work.step("Kachel 1")
-            work.time.sleep(.02)
+            work.threading.Event().wait(.02)
     monkeypatch.setattr(pack_items, "read", forever)
     ui.tools_step("pt-dive")
     ui.fill("#pt-dive-path", str(p))
     ui.click("#pt-dive-open")
+    ui.wait_for_text("#busy-text", "Kachel 1")                       # die Oberfläche fragt nach, ob es vorangeht
     ui.expect_error("Abgebrochen. Es wurde nichts geändert")
     ui.click("#busy-stop")
     ui.page.locator("#busy").wait_for(state="hidden")

@@ -186,7 +186,7 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "tests/test_work.py::test_numpy_values_do_not_break_an_answer"),
     ("0.16 G3 Abbrechen hat keine Wirkung", "work.py", "    if w.stop.is_set():\n        raise Cancelled", "    if False:\n        raise Cancelled",
      "tests/test_deepdive.py::test_reading_can_be_cancelled_and_leaves_no_change"),
-    ("0.16 G13 Verfeinertes Netz bekommt Lücken", "dsf_heights.py", " + split((m, b, c), marks)", "",
+    ("0.16 G13 Verfeinertes Netz bekommt Lücken", "dsf_heights.py", "for i in range(0, len(tris), 85):", "for i in range(85, len(tris), 85):",
      "tests/test_bridges.py::test_finer_mesh_has_no_gaps"),
     ("0.16 G13 Höhen im neuen Netz gehen verloren", "dsf_heights.py", "            rows[k][2] = h\n", "            pass\n",
      "tests/test_bridges.py::test_heights_change_only_at_the_bridge"),
