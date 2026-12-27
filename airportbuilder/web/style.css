@@ -591,3 +591,18 @@ path.ot-sel-pack { fill: none; }
 .pt-list li.pt-changed { box-shadow: inset 3px 0 0 var(--accent); padding-left: 8px; }
 .pt-split { max-height: 260px; overflow: auto; }
 .pt-pop .pt-heading { width: 80px; }
+.pt-tree .pt-l3 { margin-left: 66px; }
+.pt-tree .pt-l4 { margin-left: 88px; }
+.pt-tree .pt-l5 { margin-left: 110px; }
+.pt-levels { display: flex; gap: 8px; align-items: center; }
+.pt-levels .row { flex: 1; gap: 4px; }
+.pt-levels select { flex: 1; min-width: 0; padding: 3px 4px; font-size: 12px; margin: 0; }
+.pt-rules summary { cursor: pointer; }
+.pt-rules .check { flex: 1 1 45%; }
+.p3-panes { flex: 1; min-height: 0; display: flex; gap: 4px; }
+.p3-panes > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.p3-panes > .hidden { display: none; }
+.p3-panes .viewer-canvas { flex: 1; min-height: 0; position: relative; }
+.p3-head { display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: var(--panel-2); font-size: 13px; }
+.p3-head.hidden { display: none; }
+#p3-status { position: absolute; }

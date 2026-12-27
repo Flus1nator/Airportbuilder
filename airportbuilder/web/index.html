@@ -51,6 +51,11 @@
   <section id="pt-view" class="pt-view hidden" aria-labelledby="pt-title">
     <div class="pt-head"><h2 id="pt-title">Deepdive</h2><button type="button" id="pt-dive-close" title="Schließt das Paket. Nicht übernommene Bearbeitungen gehen verloren." class="btn tiny" aria-label="Paket schließen">✕</button></div>
     <div class="action-row"><button type="button" id="pt-check" title="Sucht fehlende Modelle und Texturen, doppelte Stellen und Objekte unter Orthos. Ändert nichts." class="btn">Prüfen</button><button type="button" id="pt-update" title="Ersetzt das Paket durch eine neuere Fassung. Schalter und Verschiebungen bleiben." class="btn">Aktualisieren …</button><button type="button" id="pt-split" title="Löst Landmarken aus ihrer Gruppe, alle oder nur einzelne. Sie bleiben im Set." class="btn">Gruppe aufteilen …</button></div>
+    <details id="pt-rules" class="pt-rules"><summary>Prüfregeln</summary><div class="row wrap">
+      <label class="check"><input type="checkbox" value="doppelt" checked> Duplikate im Paket</label><label class="check"><input type="checkbox" value="defekt" checked> fehlende und defekte Modelle</label>
+      <label class="check"><input type="checkbox" value="texturen" checked> unvollständige Texturen</label><label class="check"><input type="checkbox" value="mehrfach" checked> in mehreren Paketen vorhanden</label>
+      <label class="check"><input type="checkbox" value="kollision" checked> Kollision mit anderen Paketen</label><label class="check"><input type="checkbox" value="orthos" checked> von Orthos verdeckt</label></div></details>
+    <div class="row wrap"><button type="button" id="pt-repair" title="Bietet für die Funde der Prüfung passende Reparaturen an." class="btn primary hidden">Reparieren …</button><button type="button" id="pt-pairs" title="Zeigt doppelte und kollidierende Objekte paarweise in zwei 3D-Fenstern nebeneinander." class="btn hidden">Vergleichen</button><button type="button" id="pt-again" title="Lädt die Objekte des Kartenausschnitts, der jetzt zu sehen ist." class="btn hidden">Ausschnitt neu laden</button></div>
     <div id="pt-newer-box" class="hidden"><div class="row"><input id="pt-newer" class="grow" type="text" placeholder="Neue Fassung: Ordner oder ZIP" aria-label="Neue Fassung" spellcheck="false"><button type="button" id="pt-newer-go" title="Bereitet die neue Fassung vor. Eingesetzt wird sie erst beim Import." class="btn">Vorbereiten</button></div>
       <button type="button" class="btn tiny browse hidden" data-for="pt-newer" title="Ordner mit der neuen Fassung auswählen.">Ordner auswählen …</button><button type="button" id="pt-newer-zip" title="Neue Fassung als ZIP-Datei auswählen." class="btn tiny">ZIP auswählen</button><input id="pt-newer-file" type="file" accept=".zip" class="hidden"></div>
     <div id="pt-marks" class="card hidden"><b id="pt-marks-count"></b><div class="row wrap">
@@ -58,9 +63,13 @@
       <button type="button" class="btn tiny" data-marks="off" title="Merkt alle ausgewählten Objekte zum Ausschalten vor.">Ausschalten</button>
       <button type="button" class="btn tiny primary" data-marks="extract" title="Legt die Auswahl als eigenes Paket an und schaltet sie hier aus. Lässt sich unter „Änderungen“ zurücknehmen.">Extrahieren …</button>
       <button type="button" class="btn tiny" data-marks="single" title="Löst die ausgewählten Landmarken aus ihrer Gruppe. Sie bleiben im Set.">Herauslösen</button>
+      <button type="button" class="btn tiny" data-marks="delete" title="Merkt die ausgewählten Objekte zum Löschen vor. Unter „Änderungen“ lassen sie sich zurückholen.">Löschen</button>
+      <button type="button" class="btn tiny" data-marks="view" title="Zeigt alle ausgewählten Objekte gemeinsam in 3D.">In 3D ansehen</button>
+      <button type="button" class="btn tiny" data-marks="group" title="Fasst die Auswahl unter einem Namen zusammen, auf Wunsch in einem Zielpaket.">Gruppe bilden …</button>
       <button type="button" class="btn tiny" data-marks="none" title="Hebt die Auswahl auf, an den Objekten ändert sich nichts.">Auswahl aufheben</button></div></div>
     <div id="pt-notes" class="muted small"></div>
     <div class="muted small">Mehrere auswählen: Strg oder Umschalt halten und klicken, hier oder auf der Karte.</div>
+    <div class="pt-levels"><span class="muted small">Ebenen</span><div id="pt-levels" class="row"></div></div>
     <ul id="pt-tree" class="pt-tree"></ul>
   </section>
 
@@ -693,6 +702,7 @@
             <input id="pt-name" class="hidden" type="text" maxlength="60" placeholder="Name des neuen Pakets" aria-label="Name des neuen Pakets">
             <button type="button" id="pt-merge" title="Führt die ausgewählten Pakete zusammen. Die Quellen werden ausgeschaltet, nicht gelöscht." class="btn accent wide" disabled>Zusammenführen</button>
             <div class="muted small">Die Quellen werden ausgeschaltet, nicht gelöscht.</div>
+            <button type="button" id="pt-overlays" title="Legt alle Ordner yAirportbuilder_Overlays_2, _3 und so weiter in den einen Ordner yAirportbuilder_Overlays zusammen." class="btn wide">Eigene Overlays zusammenlegen</button>
           </div>
         </section>
         <section class="step" id="step-pt-dive">
@@ -701,6 +711,7 @@
             <label>Paket aus X-Plane <select id="pt-dive-pick" title="Öffnet eines der Pakete in Custom Scenery."></select></label>
             <div class="row"><input id="pt-dive-path" class="grow" type="text" placeholder="Ordner oder ZIP" aria-label="Paket zum Öffnen" spellcheck="false"><button type="button" id="pt-dive-open" title="Öffnet das Paket und zeigt jedes Objekt in der Liste und auf der Karte." class="btn">Öffnen</button></div>
             <div class="pt-pickers"><button type="button" class="btn browse hidden" data-for="pt-dive-path" title="Ordner eines Pakets auswählen und öffnen.">Ordner auswählen …</button><button type="button" id="pt-dive-zip" title="ZIP-Datei auswählen und ansehen. Bearbeiten lässt sich ein Paket erst in Custom Scenery." class="btn wide">ZIP auswählen</button><input id="pt-dive-file" type="file" accept=".zip" class="hidden"></div>
+            <div class="pt-pickers"><button type="button" id="pt-many" title="Öffnet mehrere Pakete aus Custom Scenery zusammen in einer Liste." class="btn">Mehrere Pakete …</button><button type="button" id="pt-around" title="Öffnet alles, was auf der Karte zu sehen ist, aus allen eingeschalteten Paketen." class="btn">Alles im Kartenausschnitt</button></div>
             <div class="muted small">Oder in Schritt 2 auf den Namen eines Pakets klicken.</div>
           </div>
         </section>
@@ -1094,6 +1105,18 @@
   <div id="lm-canvas" class="viewer-canvas"><div id="lm-status" class="viewer-status muted small hidden"></div></div>
 </div>
 
+<div id="p3-view" class="viewer hidden">
+  <div class="viewer-bar">
+    <button id="p3-close" class="btn tiny" title="Schließt die 3D-Ansicht. Vorgemerktes bleibt.">← Zurück zum Deepdive</button>
+    <strong id="p3-title"></strong><span id="p3-info" class="muted small grow"></span>
+    <button id="p3-prev" class="btn tiny p3-only" title="Voriges Paar" aria-label="Voriges Paar">◀</button>
+    <button id="p3-next" class="btn tiny p3-only" title="Nächstes Paar" aria-label="Nächstes Paar">▶</button>
+  </div>
+  <div class="p3-panes"><div data-side="a"><div class="p3-head p3-only"><span id="p3-head-a" class="grow"></span><span class="p3-state pill"></span><button class="btn tiny" data-p3="off" title="Merkt dieses Objekt zum Ausschalten vor.">Ausschalten</button><button class="btn tiny danger" data-p3="delete" title="Merkt dieses Objekt zum Löschen vor.">Löschen</button></div><div id="p3-a" class="viewer-canvas"></div></div>
+    <div data-side="b" class="p3-only"><div class="p3-head"><span id="p3-head-b" class="grow"></span><span class="p3-state pill"></span><button class="btn tiny" data-p3="off" title="Merkt dieses Objekt zum Ausschalten vor.">Ausschalten</button><button class="btn tiny danger" data-p3="delete" title="Merkt dieses Objekt zum Löschen vor.">Löschen</button></div><div id="p3-b" class="viewer-canvas"></div></div></div>
+  <div id="p3-status" class="viewer-status muted small hidden"></div>
+</div>
+
 <div id="busy" class="busy hidden"><div class="spinner"></div><div id="busy-text">Bitte warten …</div><button id="busy-stop" class="btn hidden" title="Bricht den laufenden Vorgang ab. An X-Plane ändert sich dabei nichts.">Abbrechen</button></div>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
@@ -1129,5 +1152,6 @@
 <script type="module" src="/static/fotobau.js"></script>
 <script type="module" src="/static/autobau.js"></script>
 <script type="module" src="/static/landmarks3d.js"></script>
+<script type="module" src="/static/packs3d.js"></script>
 </body>
 </html>

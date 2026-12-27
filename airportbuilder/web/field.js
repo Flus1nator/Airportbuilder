@@ -99,7 +99,8 @@ function fieldRows() {
   return rows;
 }
 function renderFieldList() {
-  const rows = fieldRows(), ul = $("#field-list");
+  const rows = fieldRows(), ul = $("#field-list"), kind = $("#fl-sign-type");
+  if (!kind.options.length) { kind.innerHTML = AB_signs.options(); kind.options[0].textContent = "Art: Standort A"; }
   ul.rows = rows;
   ul.innerHTML = rows.map((r, i) => `<li data-i="${i}" class="${r.deleted ? "excluded" : ""}"><span class="grow">${esc(r.kind === "sign" ? "Schild " + signText(r.text) : r.label)} <span class="pill">${r.state}</span></span>
     <button class="btn tiny" data-act="zoom" title="Auf der Karte zeigen">Zeigen</button>${r.kind === "sign" && !r.deleted ? `<button class="btn tiny" data-act="text" title="Text und Ausrichtung ändern">Text …</button>` : ""}
