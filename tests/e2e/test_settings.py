@@ -18,3 +18,9 @@ def test_view_is_remembered_after_a_restart(app, ui):
     assert app.url == before
     ui.page.goto(app.url)
     assert ui.page.locator("#map-legend").get_attribute("open") is None
+
+
+def test_legend_state_is_stored_with_the_click(ui):
+    """„toggle“ kommt erst nach dem Klick. Wer gleich danach neu lädt oder beendet, verlor die Einstellung."""
+    click = "() => { document.querySelector('#map-legend summary').click(); return localStorage.getItem('ab-legend'); }"
+    assert [ui.page.evaluate(click), ui.page.evaluate(click)] == ["zu", "auf"]
