@@ -34,6 +34,7 @@ from . import airports, objmap
 from .landmark_group_api import ROUTES as LANDMARK_GROUP_ROUTES
 from .landmarks_api import ROUTES as LANDMARK_ROUTES
 from .packtools_api import ROUTES as PACK_ROUTES
+from .airfield_api import ROUTES as AIRFIELD_ROUTES
 from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
@@ -297,7 +298,7 @@ def api_open(st: AppState, body: dict) -> dict:
         else:
             project = Project(icao=icao, buildings=blds, sources=sources,
                               layout_edits=old.layout_edits if old else {"runways": {}, "points": [], "added": []},
-                              base=old.base if old else {})
+                              base=old.base if old else {}, trees=old.trees if old else {})
             if not failed:                      # sonst bliebe der Flughafen so: Das nächste Öffnen fragt neu
                 save_project(project)
     base_sources = list_sources(st.root, icao)
@@ -305,7 +306,7 @@ def api_open(st: AppState, body: dict) -> dict:
     if (project.base.get("kind"), project.base.get("pack") or "") not in known:
         # neu, aus einer älteren Version oder das Paket gibt es nicht mehr
         project.base = {**auto_base(st.root, icao), "choices": project.base.get("choices") or {}}
-    layout = parse_layout(ap)
+    layout = parse_layout(ap, project.layout_edits)
     pts = ap.coordinates()
     bbox = expand_bbox([p[0] for p in pts], [p[1] for p in pts], 1500)
     ortho = []
@@ -779,7 +780,7 @@ POST_ROUTES = {
     "/api/msfs_scan": api_msfs_scan, "/api/scene": api_scene,
     "/api/base_choice": api_base_choice, "/api/base_restore": api_base_restore,
     **LIBRARY_ROUTES, **REPLACE_ROUTES, **PHOTO_ROUTES, **AUTO_ROUTES, **XP_ROUTES, **ortho_api.ROUTES,
-    **LANDMARK_ROUTES, **LANDMARK_GROUP_ROUTES, **PACK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES, **route_api.ROUTES,
+    **LANDMARK_ROUTES, **LANDMARK_GROUP_ROUTES, **AIRFIELD_ROUTES, **PACK_ROUTES, **changes_api.ROUTES, **ortho_tiles.ROUTES, **route_api.ROUTES,
     **region.ROUTES, **photo_search.ROUTES, **refine.ROUTES, **claude_api.ROUTES, **CLAUDE_PROMPT_ROUTES, **CLAUDE_DESKTOP_ROUTES,
     **CLAUDE_TASK_ROUTES, **CLAUDE_AIRPORT_ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
