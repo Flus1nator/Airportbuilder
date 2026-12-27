@@ -98,6 +98,8 @@ def test_sign_is_clicked_changed_moved_and_removed(ui):
     assert ui.text("#vf-title") == "Schild „A1“"
     ui.click("#vf-save")
     assert "nichts geändert" in ui.text("#v-status")
+    ui.pick("#vf-preset", "{@R}06CAT{r2}")
+    assert ui.page.locator('#vf-inputs [data-key="text"]').input_value() == "{@R}06CAT{r2}"
     ui.fill('#vf-inputs [data-key="text"]', "{@L}B{@R}09-27")
     ui.fill('#vf-inputs [data-key="heading"]', "90")
     ui.click("#vf-save")
@@ -264,10 +266,13 @@ def test_new_sign_and_line_on_the_map(ui):
     prepare(ui, woods=False)
     ui.step("layout")
     ui.look_at(39.5225, 2.514, 17)
+    ui.pick("#fl-sign-type", "{@R}06CAT{r1}")
     ui.click('#body-layout [data-add="20"]')
     ui.click_map(39.5228, 2.5135)
-    assert "Schild A" in ui.text("#field-list")
+    assert "Schild 06CAT" in ui.text("#field-list")
     ui.click('#field-list [data-act="text"]')
+    ui.pick("#fl-preset", "{@Y}{critical}")
+    assert ui.page.locator("#fl-text").input_value() == "{@Y}{critical}"
     ui.fill("#fl-text", "{@Y}C2")
     ui.fill("#fl-heading", "45")
     ui.click('#ask-buttons button[value="ok"]')

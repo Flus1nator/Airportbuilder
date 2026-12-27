@@ -137,7 +137,11 @@
       return async () => {
         const c = (await api("/api/changes", {})).changes.find((x) => x.id === result.change.id);
         if (c?.groups.some((g) => g.state === "importiert")) throw new Error("Die Änderung ist schon importiert. Du nimmst sie im Reiter „Änderungen“ zurück.");
-        if (c) await followTask(() => api("/api/changes/undo", { id: c.id, groups: c.groups.map((g) => g.key), mode: "delete" }), "Wird gelöscht …");
+        if (c) {
+          await followTask(() => api("/api/changes/undo", { id: c.id, groups: c.groups.map((g) => g.key), mode: "delete" }), "Wird gelöscht …");
+          await api("/api/changes/forget", { id: c.id });
+          await refreshChanges();
+        }
         await ptLoad();
         ptDraw();
       };

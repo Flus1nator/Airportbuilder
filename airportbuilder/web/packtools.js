@@ -148,17 +148,18 @@ async function ptOpen(source, keep, area) {
   const sources = [].concat(source), one = sources.length === 1;
   const got = await withBusy(one ? "Paket wird geöffnet …" : "Pakete werden geöffnet …", async () => {
     const packs = [], big = [], notes = [];
+    let empty = "";
     for (const s of sources) {
       try {
         const d = await api("/api/packs_open", { source: s, area });
         if (d.packs) return d;
-        if (d.big) big.push(d.big); else packs.push({ ...d, source: s });
+        if (d.empty) empty = d.empty; else if (d.big) big.push(d.big); else packs.push({ ...d, source: s });
       } catch (e) {
         if (one || e instanceof Stopped) throw e;
-        if (!area || !/keine Objekte/.test(e.message)) notes.push(e.message);
+        notes.push(e.message);
       }
     }
-    if (!packs.length && !big.length) throw new Error(notes[0] || "Im Kartenausschnitt stehen keine Objekte aus diesen Paketen.");
+    if (!packs.length && !big.length) throw new Error(notes[0] || (one && empty) || "Im Kartenausschnitt stehen keine Objekte aus diesen Paketen.");
     return { open: packs, big, notes };
   }, true);
   if (!got) return false;
@@ -182,7 +183,7 @@ async function ptOpen(source, keep, area) {
   });
   PT.D = { ...packs[0], title: single ? packs[0].title : `${packs.length} Pakete`, packs, items, groups: [...groups.values()], notes: [...packs.flatMap((p) => p.notes.map((t) => (single ? t : `${p.title}: ${t}`))), ...got.notes],
     source: single ? sources[0] : packs.map((p) => p.source), area, own: single && packs[0].own, byKey: new Map(items.map((x) => [x.key, x])), off: new Set(items.filter((x) => !x.on).map((x) => x.key)),
-    deleted: new Set(), moved: new Map(), split: new Map(), extra: new Map(), bad: null, pairs: {} };
+    deleted: new Set(), moved: new Map(), split: new Map(), extra: new Map(), bad: null, pairs: {}, around: !!(keep && PT.D?.around) };
   PT.sel = null; PT.marks.clear(); PT.from = null; ptMoving(null);
   if (!PT.chosen) PT.levels = single ? ["region", "group", "kind"] : ["region", "area", "pack", "group", "kind"];
   PT.open = new Set(items.length > 200 ? [] : items.flatMap(ptPath));
@@ -201,12 +202,13 @@ $("#pt-many").addEventListener("click", async () => {
   if (want.length) ptOpen(want, false, $("#pt-many-area").checked ? ptArea() : undefined);
 });
 // Alles, was auf der Karte zu sehen ist, aus allen eingeschalteten Paketen
-$("#pt-around").addEventListener("click", async () => {
+async function ptAround() {
   const area = ptArea(), d = await withBusy("Pakete im Kartenausschnitt werden gesucht …", () => api("/api/packs_around", { area }), true);
   if (!d) return;
   if (!d.packs.length) return void alert("Im Kartenausschnitt steht kein eingeschaltetes Paket mit Objekten.");
-  ptOpen(d.packs.map((p) => p.folder), false, area);
-});
+  if (await ptOpen(d.packs.map((p) => p.folder), false, area)) PT.D.around = true;
+}
+$("#pt-around").addEventListener("click", ptAround);
 const ptOpenPath = () => { const p = $("#pt-dive-path").value.trim(); if (p) ptOpen(p); else $("#pt-dive-path").focus(); };
 $("#pt-dive-open").addEventListener("click", ptOpenPath);
 $("#pt-dive-path").addEventListener("keydown", (e) => { if (e.key === "Enter") ptOpenPath(); });
@@ -555,7 +557,7 @@ function ptTwin(key, d) {
   return !!(it && d.pairs[it.key] && d.pairs[it.key].key === ptItem(key).id && it.key < key);
 }
 $("#pt-pairs").addEventListener("click", () => ptCompare(Object.keys(PT.D.pairs).find((k) => !ptTwin(k, PT.D))));
-$("#pt-again").addEventListener("click", () => ptOpen(PT.D.source, false, ptArea()));
+$("#pt-again").addEventListener("click", () => (PT.D.around ? ptAround() : ptOpen(PT.D.source, false, ptArea())));
 // ---- Reparieren: je Paket eine Änderung
 $("#pt-repair").addEventListener("click", async () => {
   const D = PT.D;

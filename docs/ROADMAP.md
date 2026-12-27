@@ -16,9 +16,9 @@ Sie gelten für jede Version.
 - [x] Update von der vorigen Version mit dem fertigen Programm geprüft.
 - [x] Screenshots gezeigt, Freigabe erhalten.
 
-## Nächste Version
+## Nächste Version: 0.16.0
 
-Noch kein Ziel festgelegt.
+**Ziel:** Szeneriepakete im Deepdive ordnen, prüfen und reparieren. Dazu Brücken und Gelände mit Claude, Schilder und `apt.dat` im Custom-Paket, ein fester Overlay-Ordner und ein Knopf zum Abbrechen. Umfang (G1 bis G13) im Plan `docs/superpowers/plans/2026-12-27-airportbuilder-0.16.0.md`. Umgesetzt, wartet auf die Freigabe.
 
 ## Danach
 
@@ -46,6 +46,7 @@ Was in keiner Testumgebung geht und deshalb in X-Plane oder am eigenen Rechner g
 | 0.14.0 | Erweiterung in Claude Desktop, Neustart im eigenen Fenster auf einem echten Rechner |
 | 0.15.0 | FSX-Texturen (Richtung), Mapillary und Geograph mit echtem Schlüssel, Tempo der Orthos auf einem echten Rechner, ganze Flughäfen mit Claude |
 | 0.15.1 | Eigene Baumflächen, gekürzte Bäume und Ausschluss der X-Plane-Bäume im Simulator, Wälder im neuen Format von X-Plane 12 (`TREE2`), geänderte Linien und Schilder in X-Plane, „Speichern unter“ unter Windows |
+| 0.16.0 | Geändertes Gelände an Brücken, Schilder und Linien in der `apt.dat` eines fremden Pakets, zusammengelegte Overlays, Gruppen aus mehreren Paketen im Simulator |
 
 ## Bekannte Kleinigkeiten
 
@@ -53,7 +54,7 @@ Keine davon bricht eine Funktion ab oder verliert Daten.
 
 - Baumhöhen im Anflug rechnen mit ebenem Gelände auf Höhe der Schwelle.
 - Gekürzte Bäume haben keine Jahreszeiten.
-- Geänderte Linien, Schilder und Lichter kommen nicht in ein vorhandenes Custom-Scenery-Paket, nur in ein eigenes.
+- Das Gelände an Brücken lässt sich nur in Ortho-Kacheln ändern, nicht im Gelände von X-Plane selbst. Brücken über eine Kachelgrenze werden ausgelassen.
 - Der Fehler 403 des Scenery Gateway ließ sich nicht nachstellen.
 - Gab es vorher keine `scenery_packs.ini`, bleibt nach der Rücknahme eine leere liegen.
 - Ein- und Ausschalten von Kacheln, die nicht vom Airportbuilder stammen, steht nicht unter „Änderungen“.

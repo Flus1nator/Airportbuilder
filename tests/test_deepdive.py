@@ -27,8 +27,7 @@ def test_big_pack_asks_for_the_map_section(st, monkeypatch):
     assert d["partial"] and [i["key"] for i in d["items"]] == [A, B]
     with pytest.raises(ValueError, match="zu groß"):
         packtools_api.api_open(st, {"source": str(p), "area": [40, 0, 50, 10]})
-    with pytest.raises(ValueError, match="keine Objekte"):
-        packtools_api.api_open(st, {"source": str(p), "area": [50.8, 7.8, 50.9, 7.9]})
+    assert "keine Objekte" in packtools_api.api_open(st, {"source": str(p), "area": [50.8, 7.8, 50.9, 7.9]})["empty"]
 
 
 def test_section_edit_keeps_what_was_off_elsewhere(st):

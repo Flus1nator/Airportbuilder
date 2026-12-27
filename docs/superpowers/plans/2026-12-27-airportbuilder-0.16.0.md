@@ -18,12 +18,12 @@
 | G10 | Neue Gruppe aus mehreren Paketen, in ein Zielpaket | Nur gruppieren, ins Landmarken-Set oder in ein neues Paket |
 | G11 | Prüfregeln zum Ankreuzen | Dateien, Texturen, defekte Daten, Duplikate, andere Pakete, Kollisionen, unter Orthos |
 | G12 | Reparieren, vergleichen, deaktivieren, löschen | Vorschläge je Fund, Vergleich in zwei 3D-Fenstern |
-| G13 | Brücken und Geländehöhen mit Claude | Auftrag für den Kartenausschnitt, geändert werden die Höhen im Geländenetz der Ortho-Kachel |
+| G13 | Brücken und Geländehöhen mit Claude | Auftrag für den Kartenausschnitt, an der Brücke wird das Geländenetz der Ortho-Kachel verfeinert und in der Höhe angepasst |
 
 ## Aufgaben
 
-- [ ] 1 G1 bis G3
-- [ ] 2 G4 bis G6
-- [ ] 3 G7 bis G12
-- [ ] 4 G13
+- [x] 1 G1 bis G3
+- [x] 2 G4 bis G6
+- [x] 3 G7 bis G12
+- [x] 4 G13
 - [ ] 5 Voller Lauf, Screenshots, Freigabe, Version und Versionshinweise

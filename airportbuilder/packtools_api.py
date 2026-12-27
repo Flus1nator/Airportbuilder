@@ -408,7 +408,7 @@ def api_open(st: "AppState", body: dict) -> dict:
         return {"big": str(ex)}
     if not info.items:
         if area:
-            raise ValueError(f"Im Kartenausschnitt stehen keine Objekte aus „{info.title}“.")
+            return {"empty": f"Im Kartenausschnitt stehen keine Objekte aus „{info.title}“."}
         raise ValueError(f"In „{info.title}“ stehen keine einzelnen Objekte.")
     return _tree(st, info)
 
