@@ -288,6 +288,7 @@
       <div class="card">
         <div class="card-title">Linien und Schilder</div>
         <div class="row wrap">
+          <select id="fl-sign-type" aria-label="Art des neuen Schilds" title="Vorlage für das neue Schild. Buchstaben und Zahlen lassen sich danach ändern."></select>
           <button class="btn" data-add="20" title="Der nächste Klick auf die Karte setzt ein neues Rollwegschild">＋ Schild</button>
           <button id="fl-line" class="btn" title="Zeichnet eine Rollweg-Mittellinie. Art und Lichter lassen sich danach in der 3D-Vorschau ändern.">＋ Linie zeichnen</button>
         </div>
@@ -1093,7 +1094,7 @@
   <div id="lm-canvas" class="viewer-canvas"><div id="lm-status" class="viewer-status muted small hidden"></div></div>
 </div>
 
-<div id="busy" class="busy hidden"><div class="spinner"></div><div id="busy-text">Bitte warten …</div></div>
+<div id="busy" class="busy hidden"><div class="spinner"></div><div id="busy-text">Bitte warten …</div><button id="busy-stop" class="btn hidden" title="Bricht den laufenden Vorgang ab. An X-Plane ändert sich dabei nichts.">Abbrechen</button></div>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/geoman/leaflet-geoman.min.js"></script>

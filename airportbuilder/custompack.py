@@ -181,6 +181,22 @@ def apply(folder: Path, tool: Path, icao: str, drop: list[BaseItem], add: dict[T
     return [folder / rel for rel in rels]
 
 
+APT = "Earth nav data/apt.dat"
+
+
+def write_layout(folder: Path, make) -> None:
+    """apt.dat des Pakets ersetzen: make(ursprüngliche Datei) liefert den neuen Inhalt. Das Original liegt danach in BACKUP."""
+    target, state = folder / APT, _state(folder)
+    src = original_dsf(folder, target)
+    data = make(src)
+    if src == target:
+        (folder / BACKUP / APT).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(target, folder / BACKUP / APT)
+    state[APT] = hashlib.sha256(data).hexdigest()
+    target.write_bytes(data)
+    _save_state(folder, state)
+
+
 def shadow(folder: Path, to: Path, rels: set[str]) -> Path:
     """Nebenkopie der Dateien, die apply() anfasst. Damit lässt sich alles vorbereiten, ohne das Paket zu ändern."""
     shutil.rmtree(to, ignore_errors=True)

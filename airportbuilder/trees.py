@@ -472,7 +472,7 @@ def preview(plan: Plan, raw: dict[str, Any] | None) -> dict[str, Any]:
         flag = k + 4 * high + 8 * bool(own)
         trees.append(np.stack([np.round(x, 1), np.round(-y, 1), np.round(h, 1), flag], axis=1))
     flat = np.concatenate(trees) if trees else np.zeros((0, 4))
-    return {"trees": flat.ravel().tolist(), "count": len(flat), "over": over, "thinned": thin < 1,
+    return {"trees": flat.ravel().tolist(), "count": len(flat), "over": over, "thinned": bool(thin < 1),
             "surfaces": [{"name": s.name, "p": [[round(x, 1), round(h, 1), round(-y, 1)] for x, y, h in s.corners()]} for s in plan.surfaces],
             "areas": [{"id": a["id"], "name": a["name"], "kind": a["kind"], "p": [[round(x, 1), round(-y, 1)] for x, y in plan.plane.m(a["ring"]).tolist()]}
                       for a in cfg["areas"]],

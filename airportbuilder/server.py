@@ -19,6 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from . import __version__
 from .aptdat import Airport
 from . import custompack, userlib
@@ -39,7 +41,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import changes, changes_api, claude_api, instance, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api, savefile, workstate
+from . import changes, changes_api, claude_api, instance, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api, savefile, work, workstate
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -117,6 +119,7 @@ class AppState:
         return objmap.load_name_index(self.cache_dir / "msfs_names.json")
 
     def log(self, msg: str) -> None:
+        work.step()
         with self.lock:
             self.log_lines.append(msg)
 
@@ -193,8 +196,15 @@ def to_json(data: Any) -> str:
         if isinstance(v, (list, tuple)):
             return [clean(x) for x in v]
         return v
+
+    def plain(v: Any) -> Any:
+        """numpy-Werte kennt JSON nicht."""
+        if isinstance(v, (np.generic, np.ndarray)):
+            return clean(v.tolist())
+        raise TypeError(f"Object of type {type(v).__name__} is not JSON serializable")
+
     try:
-        return json.dumps(data, ensure_ascii=False, allow_nan=False)
+        return json.dumps(data, ensure_ascii=False, allow_nan=False, default=plain)
     except ValueError:
         return json.dumps(clean(data), ensure_ascii=False)
 
@@ -790,7 +800,7 @@ POST_ROUTES = {
     "/api/tools_check": api_tools_check, "/api/tools_download": api_tools_download,
     "/api/providers": api_providers,
     "/api/update_check": api_update_check, "/api/update_install": api_update_install, "/api/open_url": api_open_url,
-    **workstate.ROUTES,
+    **workstate.ROUTES, **work.ROUTES,
 }
 
 
@@ -916,7 +926,11 @@ def make_handler(st: AppState):
             try:
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n) or b"{}")
-                return self._json(200, fn(st, body))
+                with work.running(self.headers.get("X-Job") or ""):
+                    data = fn(st, body)
+                return self._json(200, data)
+            except work.Cancelled as ex:
+                return self._json(400, {"error": str(ex), "stopped": True})
             except Exception as ex:  # noqa: BLE001
                 log_error(url.path)
                 st.log(f"FEHLER: {error_text(ex)}")

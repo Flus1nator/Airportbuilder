@@ -22,14 +22,21 @@ const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 // Zahl für die Anzeige: deutsches Komma, höchstens eine Nachkommastelle
 const num1 = (v) => Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 });
 // fetch scheitert nur, wenn der Server nicht antwortet (beendet oder abgestürzt)
+let JOB = null;               // Vorgang, der sich abbrechen lässt: { id, ctl, why }
 async function serverFetch(path, opt) {
-  try { return await fetch(path, opt); } catch (_) { throw new Error("Der Airportbuilder läuft nicht mehr. Bitte neu starten."); }
+  try { return await fetch(path, opt); } catch (_) { if (opt?.signal?.aborted) throw new Stopped(opt.signal.reason); throw new Error("Der Airportbuilder läuft nicht mehr. Bitte neu starten."); }
 }
+class Stopped extends Error {}
 async function api(path, body) {
   const opt = body === undefined ? { headers: { "X-Token": TOKEN } }
     : { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  if (JOB && /^\/api\/(packs|trees|bridges)/.test(path)) {
+    if (JOB.asked) throw new Stopped("Abgebrochen. Es wurde nichts geändert.");
+    opt.headers["X-Job"] = JOB.id; opt.signal = JOB.ctl.signal;
+  }
   const r = await serverFetch(path, opt);
   const data = await r.json().catch(() => ({}));
+  if (data.stopped) throw new Stopped(data.error);
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data;
 }
@@ -67,13 +74,33 @@ async function pollLog() {
   polling = readLog().finally(() => { polling = null; });
   await polling;
 }
-async function withBusy(text, fn) {
+async function withBusy(text, fn, stoppable = false) {
+  const before = JOB, job = stoppable ? { id: Math.random().toString(36).slice(2), ctl: new AbortController() } : null;
   busy(true, text);
-  const timer = setInterval(() => polling || pollLog(), 700);
+  JOB = job;
+  $("#busy-stop").classList.toggle("hidden", !job);
+  const timer = setInterval(() => polling || pollLog(), 700), watch = job && setInterval(() => watchJob(job, text), 3000);
   try { return await fn(); }
-  catch (e) { logLine("FEHLER: " + e.message); alert(e.message); }
-  finally { clearInterval(timer); await pollLog(); busy(false); }
+  catch (e) {
+    if (e instanceof Stopped && !job?.late) return void logLine(e.message);
+    logLine("FEHLER: " + e.message); alert(e.message);
+  } finally { clearInterval(timer); clearInterval(watch); JOB = before; $("#busy-stop").classList.toggle("hidden", !JOB); await pollLog(); busy(false); }
 }
+// Der Server bricht an der nächsten Stelle ab. Hängt er, wartet die Oberfläche nicht länger auf ihn.
+function stopJob(job, why) {
+  api("/api/work_stop", { job: job.id }).catch(() => {});
+  $("#busy-text").textContent = "Wird abgebrochen …";
+  setTimeout(() => job.ctl.abort(why), job.late ? 0 : 5000);
+}
+async function watchJob(job, text) {
+  const s = await api("/api/work_state", { job: job.id }).catch(() => null);
+  if (!s || JOB !== job || job.asked) return;
+  if (s.step) $("#busy-text").textContent = `${text} ${s.step}`;
+  if (s.idle <= s.limit) return;
+  job.asked = job.late = true;
+  stopJob(job, `Seit ${Math.round(s.limit / 60)} Minuten kein Fortschritt${s.step ? ` (${s.step})` : ""}. Der Vorgang wurde abgebrochen, an X-Plane ist nichts geändert.`);
+}
+$("#busy-stop").addEventListener("click", () => { if (JOB) { JOB.asked = true; stopJob(JOB, "Abgebrochen. Es wurde nichts geändert."); } });
 function setDirty(v = true) {
   S.dirty = v;
   if (v) { S.imported = false; touch("airport"); }
@@ -1086,7 +1113,7 @@ function placePoint(ll) {
     } else Object.assign(a, { light_type: 2, heading: 0, angle: 3.0, runway: "" });
   } else if (code === 19) Object.assign(a, { lit: 1, name: "Windsack" });
   else if (code === 18) Object.assign(a, { beacon_type: 1, name: "Beacon" });
-  else if (code === 20) Object.assign(a, { text: "{@L}A", heading: 0, size: 2 });
+  else if (code === 20) Object.assign(a, { text: $("#fl-sign-type").value || "{@L}A", heading: 0, size: 2 });
   edits().added.push(a);
   setDirty(); renderPoints();
   if (code === 20) drawLayout();

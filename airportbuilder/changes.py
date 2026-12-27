@@ -598,6 +598,41 @@ def _finish_links(root: Path, folder: Path, dropped: list[Path], moved: bool) ->
             scenery_ini.unregister(root, [link])
 
 
+def _apart(change: Change, it: dict) -> bool:
+    """Haben beide Änderungen im selben Paket verschiedene Dateien (Kacheln der gemeinsamen Overlays)?"""
+    mine = [i for g in change["groups"].values() for i in g["items"] if os.path.normcase(i.get("target") or "") == os.path.normcase(it["target"])]
+    return it["kind"] == "merge" and all(i["kind"] == "merge" and not set(i["before"]) & set(it["before"]) for i in mine)
+
+
+def _join_overlays(change: Change, it: dict, dst: Path, root: Path) -> None:
+    """Overlays liegen alle in einem Paket. Der Import setzt nur die Kacheln dieser Änderung ein, die Rücknahme nimmt nur sie heraus."""
+    src = Path(it["where"])
+    if it.get("begun") or it["name"] != dst.name or links.same(src, dst):
+        return
+    if it["kind"] == "pack":
+        _check_ours(it, change)
+    for f in src.glob("Earth nav data/*/*.dsf.inaktiv"):
+        f.replace(f.with_suffix(""))
+    tiles = sorted(f.relative_to(src).as_posix() for f in src.glob("Earth nav data/*/*.dsf"))
+    before = {rel: _sha(dst / rel) if (dst / rel).is_file() else "" for rel in tiles}
+    it.update(kind="merge", target=str(dst), before=before, want=_want(src, before), switch_off="", overlay=True)
+    change.save()
+
+
+def _drop_overlays(it: dict, root: Path, log: Log) -> None:
+    """Nach der Rücknahme: abgeschaltete Fassungen dieser Kacheln und ein leeres Paket aufräumen."""
+    pack = Path(it["target"])
+    for rel, sha in (it.get("after") or {}).items():
+        off = pack / (rel + ".inaktiv")
+        if not it["before"].get(rel) and off.is_file() and _sha(off) == sha:
+            off.unlink()
+    if not any(pack.glob("Earth nav data/*/*.dsf*")) and all(f.name == MARK for f in pack.rglob("*") if f.is_file()):
+        if scenery_ini.unregister(root, [pack]):
+            log("Aus der scenery_packs.ini ausgetragen")
+        if pack.is_dir():
+            remove(pack)
+
+
 def _later(change: Change, targets: set[str]) -> str | None:
     """Titel einer später importierten Änderung am selben Ziel: die muss zuerst zurück."""
     me = change.get("imported", {})
@@ -606,14 +641,14 @@ def _later(change: Change, targets: set[str]) -> str | None:
             continue
         for key, g in c["groups"].items():
             broken = any(i.get("begun") for i in g["items"])        # brach mittendrin ab und hat schon etwas ersetzt
-            if (g["state"] == ACTIVE or broken) and any(os.path.normcase(i.get("target") or "") in targets for i in g["items"]):
+            if (g["state"] == ACTIVE or broken) and any(os.path.normcase(i.get("target") or "") in targets and not _apart(change, i) for i in g["items"]):
                 if broken or c.get("imported", {}).get(key, 0) > max(me.values(), default=0):
                     return c["title"]
     return None
 
 
 # Ins Set übernommene Pakete: Die Quellen gehen aus, wenn ihre Landmarken dazukommen, und umgekehrt
-_PAIR = (("landmarks", "packs"), ("packs", "landmarks"))
+_PAIR = (("landmarks", "packs"), ("packs", "landmarks"), ("overlays", "packs"), ("packs", "overlays"))
 
 
 def _later_lines(change: Change, lines: set[str]) -> str | None:
@@ -648,12 +683,14 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
             raise ValueError("Die Overlays gehören zu den Orthos dieser Änderung. Ohne Orthos stünden Straßen und Wälder doppelt. "
                              "Bitte beides zusammen importieren.")
     if any(k in names and o not in names and change["groups"].get(o, {}).get("state") in (READY, SAVED) for k, o in _PAIR):
-        raise ValueError("Die Landmarken und das Ausschalten ihrer Quellen gehören zusammen, sonst steht alles doppelt. Bitte beides zusammen importieren.")
+        raise ValueError(f"{'Die Overlays' if 'overlays' in change['groups'] else 'Die Landmarken'} und das Ausschalten ihrer Quellen gehören zusammen, sonst steht alles doppelt. Bitte beides zusammen importieren.")
     for key in names:
         g = change["groups"][key]
         for it in g["items"]:
             if it.get("target") and it.get("done"):
                 continue                                    # nach einem Abbruch schon erledigt
+            if key == "overlays":
+                _join_overlays(change, it, _target(it, key, settings, root), root)
             if it["kind"] == "merge":
                 notes += _merge_in(change, it, log)
             elif it["kind"] in ("ini", "edits"):
@@ -696,9 +733,9 @@ def import_groups(change: Change, groups: list[str], settings: dict, root: Path,
                     change.save()
                     scenery_ini.switch(root, Path(d), False)
         if key == "overlays":
-            for it in g["items"]:
-                for f in Path(it["where"]).glob("Earth nav data/*/*.dsf.inaktiv"):
-                    f.replace(f.with_suffix(""))
+            packs = [Path(i["target"]) for i in g["items"] if i["kind"] == "merge"]
+            if packs and scenery_ini.register(root, packs, PLACE[key]):
+                log("In die scenery_packs.ini eingetragen (die vorige Fassung liegt als .bak daneben)")
         for it in g["items"]:
             it.pop("begun", None)
         g["state"] = ACTIVE
@@ -765,7 +802,7 @@ def _merge_in(change: Change, it: dict, log: Log) -> list[str]:
     """Geänderte Dateien in ein vorhandenes Paket einsetzen; die Originale bleiben im Arbeitsordner der Änderung."""
     src, pack = Path(it["where"]), Path(it["target"])
     keep = change.folder / "ersetzt" / it["name"]
-    if not pack.is_dir():
+    if not pack.is_dir() and not it.get("overlay"):
         raise ValueError(f"Das Paket „{pack.name}“ gibt es nicht mehr.")
     if it.get("replaced"):                                  # ein früherer Versuch brach ab: erst zurück auf Anfang
         _merge_out(it, log)
@@ -791,6 +828,9 @@ def _merge_in(change: Change, it: dict, log: Log) -> list[str]:
         it["switched"] = True
     change.save()
     try:
+        if it.get("overlay") and not (pack.is_dir() and any(pack.iterdir())):
+            pack.mkdir(parents=True, exist_ok=True)
+            (pack / MARK).write_text(json.dumps({"change": "gemeinsam", "title": "Overlays", "group": "overlays", "version": __version__}), encoding="utf-8")
         for rel in it["before"]:
             if rel in it["after"]:
                 _put(src / rel, pack / rel)
@@ -801,6 +841,8 @@ def _merge_in(change: Change, it: dict, log: Log) -> list[str]:
         return []
     except BaseException:
         if not _merge_out(it, log):
+            if it.get("overlay") and pack.is_dir() and not any(f.is_file() and f.name != MARK for f in pack.rglob("*")):
+                remove(pack, quiet=True)
             remove(keep, quiet=True)
             for k in ("replaced", "begun"):
                 del it[k]
@@ -953,13 +995,13 @@ def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, ro
     if "orthos" in names and change["groups"]["orthos"]["state"] == ACTIVE and over and over["state"] == ACTIVE and "overlays" not in names:
         raise ValueError("Ohne die Orthos stünden Straßen und Wälder doppelt. Bitte die Overlays mit auswählen.")
     if any(k in names and change["groups"][k]["state"] == ACTIVE and o not in names and change["groups"].get(o, {}).get("state") == ACTIVE for k, o in _PAIR):
-        raise ValueError("Die Landmarken und das Ausschalten ihrer Quellen gehören zusammen. Bitte beides zusammen auswählen.")
+        raise ValueError(f"{'Die Overlays' if 'overlays' in change['groups'] else 'Die Landmarken'} und das Ausschalten ihrer Quellen gehören zusammen. Bitte beides zusammen auswählen.")
     for i in (i for g in names for i in change["groups"][g]["items"] if i["kind"] == "pack" and i.get("replaced") and not i.get("away")):
         if i.get("target") and Path(i["where"]) == Path(i["target"]) and not os.path.lexists(i["replaced"]):
             raise ValueError(f"Die vorige Fassung von „{i['name']}“ liegt in {i['replaced']} und ist nicht erreichbar. Ist das Laufwerk angeschlossen? "
                              "Ohne sie würde das Paket ganz fehlen, deshalb bleibt alles, wie es ist.")
     targets = {os.path.normcase(i["target"]) for g in names if change["groups"][g]["state"] == ACTIVE
-               for i in change["groups"][g]["items"] if i.get("target") and (i.get("replaced") or i["kind"] == "merge" or i.get("replace") or g == "packs")}
+               for i in change["groups"][g]["items"] if i.get("target") and (i.get("replaced") or i["kind"] == "merge" or i.get("replace") or g in ("packs", "overlays"))}
     if targets and (title := _later(change, targets)):
         raise ValueError(f"„{title}“ baut darauf auf. Bitte zuerst diese spätere Änderung rückgängig machen.")
     lines = {x for g in names for i in change["groups"][g]["items"] if change["groups"][g]["state"] == ACTIVE or i.get("begun") for x in i.get("lines") or []}
@@ -978,6 +1020,8 @@ def undo_groups(change: Change, groups: list[str], mode: str, settings: dict, ro
                 _take_out(change, it, g, mode, dest, settings, root, log, mover)
                 it["away"] = mode
                 change.save()
+            if it.get("overlay") and active:
+                _drop_overlays(it, root, log)
             _put_back(change, it, key, root, log, mover)
             it["done"] = False
             change.save()
@@ -1158,16 +1202,16 @@ def merge(new: Change, old: Change, others: list[Change]) -> Change:
             if key in old.get("imported", {}):
                 res.setdefault("imported", {})[key] = old["imported"][key]
             if og["state"] == ACTIVE:
-                carried |= {_norm(i["target"]) for i in og["items"] if i.get("target")}
+                carried |= {_norm(i["target"]) for i in og["items"] if i.get("target") and not i.get("overlay")}
             continue
         mine = {_norm(i["target"]): i for i in ng["items"] if i.get("target")}
-        rest = [i for i in og["items"] if not (i.get("target") and _norm(i["target"]) in mine)]
+        rest = [i for i in og["items"] if not (i.get("target") and _norm(i["target"]) in mine) or key == "overlays" and _apart(res, i)]
         pairs = [(mine[_norm(i["target"])], i) for i in og["items"] if i not in rest]
         if any(i["kind"] in ("merge", "shared", "ini", "edits") for pair in pairs for i in pair):
             raise ValueError(f"{LABELS[key]}: Änderungen an gemeinsamen oder fremden Paketen lassen sich nicht zusammenführen." + NEW_HINT)
         if (og["state"] == ACTIVE and ng["state"] != ACTIVE) or (og["state"] == SAVED and ng["state"] not in (ACTIVE, SAVED)):
             raise ValueError(f"{LABELS[key]}: Der neue Stand ist nicht so weit wie der alte. Bitte ihn zuerst importieren." + " Oder „Neuen Eintrag anlegen“ wählen.")
-        if rest and (og["state"] != ng["state"] or any(i["kind"] not in ("pack", "file") for i in rest + ng["items"])):
+        if rest and (og["state"] != ng["state"] or any(i["kind"] not in ("pack", "file") and not i.get("overlay") for i in rest + ng["items"])):
             raise ValueError(f"{LABELS[key]}: Alter und neuer Eintrag decken sich nur teilweise und stehen verschieden." + NEW_HINT)
         for it, was in pairs:
             _merge_item(res, old, key, it, was, ng["state"], og["state"], drop)
@@ -1178,7 +1222,7 @@ def merge(new: Change, old: Change, others: list[Change]) -> Change:
                 first["disabled"] = list(dict.fromkeys(first.get("disabled", []) + extra))
         for it in rest:
             it["mark"] = it.get("mark", old["id"])
-            if og["state"] == ACTIVE and it.get("target"):
+            if og["state"] == ACTIVE and it.get("target") and not it.get("overlay"):
                 carried.add(_norm(it["target"]))
         ng["items"] = ng["items"] + rest
         ng["size"] = sum(i["size"] for i in ng["items"])

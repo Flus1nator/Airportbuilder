@@ -145,6 +145,25 @@ def parse_airport_lines(lines: list[str], icao: str, source: str, version_line: 
     )
 
 
+def replace_airport(data: bytes, airport: Airport) -> bytes:
+    """Nur den Abschnitt dieses Airports in einer apt.dat austauschen, alles andere bleibt Byte für Byte."""
+    lines, start, end = data.split(b"\n"), None, None
+    for i, raw in enumerate(lines):
+        tok = raw.split(maxsplit=5)
+        code = tok[0].decode("ascii", "replace") if tok else ""
+        if code in AIRPORT_HEADER_CODES or code == "99":
+            if start is not None:
+                end = i
+                break
+            if code != "99" and len(tok) >= 5 and tok[4].decode("utf-8", "replace").upper() == airport.icao:
+                start = i
+    if start is None:
+        raise ValueError(f"In der apt.dat steht kein Layout für {airport.icao}.")
+    end = len(lines) if end is None else end
+    cr = b"\r" if lines[start].endswith(b"\r") else b""
+    return b"\n".join([*lines[:start], *(x.encode("utf-8") + cr for x in [*airport.lines, ""]), *lines[end:]])
+
+
 def write_apt_dat(airport: Airport, path: os.PathLike | str) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

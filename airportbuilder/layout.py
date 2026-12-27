@@ -37,6 +37,13 @@ LINE_TYPES.update({k + 50: LINE_TYPES[k] + ", schwarzer Rand" for k in range(1, 
 LINE_LIGHTS = {0: "keine", 101: "Mittellinie grün", 102: "Rand blau", 103: "Haltelinie gelb",
                104: "Runway-Haltelinie gelb, pulsierend", 105: "Mittellinie grün und gelb", 106: "Rand rot",
                107: "Abrollweg grün", 108: "Abrollweg grün und gelb"}
+# Vorlagen für neue Schilder {Text der apt.dat: Bezeichnung}. Buchstaben und Zahlen passt der Nutzer danach an.
+SIGN_TYPES = {
+    "{@L}A": "Standort: Rollweg A", "{@Y}{^l}B": "Richtung: B nach links", "{@Y}B{^r}": "Richtung: B nach rechts",
+    "{@L}A{@Y}{^l}B{^r}": "Standort A mit Richtung B", "{@L}A{@R}06-24": "Standort A mit Halt vor der Runway",
+    "{@R}06-24": "Halt: Runway 06-24", "{@R}06CAT{r1}": "Halt: CAT I", "{@R}06CAT{r2}": "Halt: CAT II", "{@R}06CAT{r3}": "Halt: CAT III",
+    "{@R}06CAT{r2}/{r3}": "Halt: CAT II/III", "{@R}{no-entry}": "Einfahrt verboten", "{@Y}{critical}": "Grenze der ILS-Schutzzone",
+    "{@Y}{safety}": "Grenze der Runway-Schutzzone", "{@Y}{hazard}": "Ende des Rollwegs", "{@B}3": "Entfernung zum Runway-Ende (in 1000 Fuß)"}
 SIGN_SIZES = {1: "klein", 2: "mittel", 3: "groß", 4: "Entfernungsschild groß", 5: "Entfernungsschild klein"}
 
 NODES = ("111", "112", "113", "114", "115", "116")
@@ -313,7 +320,7 @@ def parse_layout(airport: Airport, edits: dict[str, Any] | None = None) -> dict[
             "runways": runways, "features": {"type": "FeatureCollection", "features": feats},
             "options": {"edge_lights": EDGE_LIGHTS, "approach_lights": APPROACH_LIGHTS, "reil": REIL,
                         "light_types": LIGHT_TYPES, "beacon_types": BEACON_TYPES, "line_types": LINE_TYPES,
-                        "line_lights": LINE_LIGHTS, "sign_sizes": SIGN_SIZES}}
+                        "line_lights": LINE_LIGHTS, "sign_sizes": SIGN_SIZES, "sign_types": SIGN_TYPES}}
 
 
 # ---------------------------------------------------------------- Vorschläge und Änderungen
@@ -487,6 +494,61 @@ def apply_edits(airport: Airport, edits: dict[str, Any] | None) -> Airport:
     if edits:
         ap.lines = [line for _, line in edited_rows(airport, edits)]
     return ap
+
+
+def _spot(el: list[tuple[int, str]]) -> tuple[float, float] | None:
+    """Erster Punkt eines Elements: (Breite, Länge)."""
+    for _, line in el:
+        tok = line.split()
+        if tok and (tok[0] in NODES or tok[0] in POINT_CODES or tok[0] == "20"):
+            return _f(tok, 1), _f(tok, 2)
+    return None
+
+
+def transfer(source: Airport, target: Airport, edits: dict[str, Any]) -> tuple[Airport, list[str]]:
+    """Bearbeitungen am Layout von source auf target (gleicher Flughafen, andere apt.dat) übertragen. Elemente gelten als
+    dieselben, wenn sie an derselben Stelle liegen. Findet sich eines nicht, kommt die ganze Gruppe aus source.
+    Liefert das neue Layout und die Namen der ganz ausgetauschten Gruppen."""
+    theirs = [(code, el[0][0], at) for code, el in _elements(list(enumerate(target.lines))) if (at := _spot(el))]
+    mine = {el[0][0]: (code, _spot(el)) for code, el in _elements(base_rows(source, edits))}
+    kind_of = {c: k for k, codes in TAKE.items() for c in codes}
+    taken = edits.get("taken") or {}
+    whole = set(taken.get("kinds") or []) if taken.get("rows") else set()
+    points, lines = [], {}
+
+    def partner(ref: int) -> int | None:
+        code, at = mine.get(ref, ("", None))
+        near = [(length_m(*at, *b), n) for c, n, b in theirs if c == code] if at else []
+        if near and min(near)[0] < 2.0:
+            return min(near)[1]
+        if code in kind_of:
+            whole.add(kind_of[code])
+        return None
+
+    for p in edits.get("points") or []:
+        if (n := partner(int(p["line"]))) is not None:
+            points.append({**p, "line": n})
+    for ref, change in (edits.get("lines") or {}).items():
+        if (n := partner(int(ref))) is not None:
+            lines[str(n)] = change
+    new = {**edits, "points": points, "lines": lines, "taken": {}, "runways": {}}
+    if whole:
+        found = take_rows(apply_edits(source, {**edits, "added": []}), sorted(whole))
+        gone = {c for k in whole for c in TAKE[k]}
+        old = {el[0][0] for code, el in _elements(list(enumerate(target.lines))) if code in gone}
+        new["points"] = [p for p in points if p["line"] not in old]
+        new["lines"] = {k: v for k, v in lines.items() if int(k) not in old}
+        new["taken"] = {"kinds": sorted(whole), "rows": found["rows"]}
+    if edits.get("runways"):
+        ends = {str(rw["index"]): [e["number"] for e in rw["ends"]] for rw in parse_layout(source)["runways"]}
+        for rw in parse_layout(target)["runways"]:
+            names = [e["number"] for e in rw["ends"]]
+            for key, change in edits["runways"].items():
+                if ends.get(str(key)) == names:
+                    new["runways"][str(rw["index"])] = change
+                elif ends.get(str(key)) == names[::-1]:     # andersherum eingetragen
+                    new["runways"][str(rw["index"])] = {k.translate(str.maketrans("01", "10")) if k.startswith("end") else k: v for k, v in change.items()}
+    return apply_edits(target, new), sorted(whole)
 
 
 def changed(edits: dict[str, Any] | None) -> bool:

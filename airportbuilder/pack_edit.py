@@ -13,9 +13,10 @@ import tempfile
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 from . import custompack, landmarks, pack_items
+from . import work as work_steps
 from .dsf import Tile, compile_dsf, decompile_dsf, item_lines, tile_name, tile_of, tile_relpath
 from .dsfread import DsfItem
 from .geo import offset_point, to_local
@@ -99,6 +100,7 @@ def merge(packs: list[Path], out: Path, tool: Path, log: Log = print, titles: di
     known = {e["id"]: e for e in landmarks.entries()}
     tiles: dict[Tile, _Joined] = {}
     seen: dict[tuple, list[tuple[float, float]]] = defaultdict(list)
+    sources = Counter(_tile(f) for p in packs for f in pack_items.dsf_files(p).values())
     tmp = out.with_name(out.name + ".neu")
     shutil.rmtree(tmp, ignore_errors=True)
     try:
@@ -114,8 +116,15 @@ def merge(packs: list[Path], out: Path, tool: Path, log: Log = print, titles: di
                 for m, (rel, f) in enumerate(pack_items.dsf_files(pack).items()):
                     data = pack_items.unpacked(f.read_bytes(), f.name)
                     tile = _tile(f)
+                    text = _text(tool, data, Path(td) / f"{n}_{m}")
+                    if sources[tile] == 1 and not _own_files(text, pack):       # nichts zu verbinden: samt Straßen und Leitungen übernehmen
+                        to = tmp / tile_relpath(tile)
+                        to.parent.mkdir(parents=True, exist_ok=True)
+                        to.write_bytes(data)
+                        report.items += sum(x.startswith(("OBJECT ", "OBJECT_AGL ", "OBJECT_MSL ", "BEGIN_POLYGON ", "BEGIN_SEGMENT ")) for x in text.splitlines())
+                        continue
                     joined = tiles.setdefault(tile, _Joined(tile))
-                    roads += _join(joined, _text(tool, data, Path(td) / f"{n}_{m}"), pack, home, digests, before, seen, known, report)
+                    roads += _join(joined, text, pack, home, digests, before, seen, known, report)
                 if roads:
                     report.notes.append(f"{pack.name}: Straßen, Leitungen und Gelände lassen sich nicht zusammenführen und fehlen im neuen Paket.")
             for tile, joined in sorted(tiles.items()):
@@ -137,6 +146,12 @@ def merge(packs: list[Path], out: Path, tool: Path, log: Log = print, titles: di
         report.notes.append(f"{len(report.doubled)} doppelte Landmarken stehen nur einmal im neuen Paket.")
     log(f"Fertig: {report.items} Objekte aus {len(packs)} Paketen")
     return report
+
+
+def _own_files(text: str, pack: Path) -> bool:
+    """Verweist die DSF auf Dateien im Paket? Dann müssen ihre Pfade mit umziehen."""
+    return any(pack_items.local_file(pack, x.split(None, 1)[1].strip()) for x in text.splitlines()
+               if x.startswith(("OBJECT_DEF ", "POLYGON_DEF ", "NETWORK_DEF ", "TERRAIN_DEF ")) and len(x.split(None, 1)) > 1)
 
 
 def _tile(f: Path) -> Tile:
@@ -246,6 +261,8 @@ def extract(pack: Path, items: list[DsfItem], out: Path, tool: Path) -> None:
         tiles.setdefault(tile_of(it.lon, it.lat), []).append(it)
     zones: list[str] = []
     for f in pack_items.dsf_files(pack).values():
+        if _tile(f) not in tiles:
+            continue
         for k, v in pack_items.parse(f.read_bytes(), f.name).properties:
             box = re.split(r"[/ ]+", v.strip()) if k.startswith("sim/exclude_") else []
             if len(box) == 4:
@@ -359,10 +376,11 @@ def _placed(it: DsfItem, key: str, off: set[str], moved: Moved) -> DsfItem | Non
     return None if key in off else shifted(it, moved[key]) if key in moved else it
 
 
-def rewrite(pack: Path, out: Path, off: set[str], moved: Moved, tool: Path) -> list[Path]:
+def rewrite(pack: Path, out: Path, off: set[str], moved: Moved, tool: Path, deleted: Iterable[str] = ()) -> list[Path]:
     """Nebenkopie der Dateien, die sich ändern, nach out schreiben (samt Sicherung). off und moved gelten vollständig für das
-    ganze Paket. Liefert die DSF, die sich ändern. Die Originale gehen nie verloren, das Paket selbst bleibt unberührt."""
-    pack = Path(pack)
+    ganze Paket. Liefert die DSF, die sich ändern. Die Originale gehen nie verloren, das Paket selbst bleibt unberührt.
+    deleted: Teil von off, der im Deepdive nicht mehr gezeigt wird."""
+    pack, deleted = Path(pack), set(deleted)
     pack_items.writable(pack)
     files = pack_items.dsf_files(pack)
     by_name = {rel.rsplit("/", 1)[-1]: rel for rel in files}
@@ -383,13 +401,16 @@ def rewrite(pack: Path, out: Path, off: set[str], moved: Moved, tool: Path) -> l
     state, changed, swap = dict(before), [], None
     with tempfile.TemporaryDirectory() as td:
         for n, (rel, (gone, places)) in enumerate(todo.items()):
-            f = files[rel]
+            if not gone and not places and rel not in before:
+                continue                                    # nichts zu tun: große Pakete nicht ganz lesen
+            work_steps.step(rel.rsplit("/", 1)[-1])
+            f, dead = files[rel], sorted(gone & deleted)
             data, had = pack_items.original(pack, rel)
             was = (set(had.get("off") or {}), {k: tuple(v) for k, v in (had.get("moved") or {}).items()})
             if rel in state and not had:                # vom Hersteller erneuert: die alte Sicherung ist überholt
                 state.pop(rel)
                 (out / pack_items.BACKUP / rel).unlink(missing_ok=True)
-            if (gone, places) == was:
+            if (gone, places) == was and dead == sorted(had.get("deleted") or []):
                 continue
             if pack_items.added_by_airport(pack, rel, pack_items.sha(f.read_bytes())):
                 raise ValueError(f"Die Kachel {f.stem} hat der Reiter „Flughafen“ in diesem Paket angelegt. Bitte ihre Gebäude dort ändern.")
@@ -408,7 +429,8 @@ def rewrite(pack: Path, out: Path, off: set[str], moved: Moved, tool: Path) -> l
             now = f.read_bytes()
             layered = pack_items.swapped(pack, rel, pack_items.sha(now))
             new = data if not gone and not places else _fresh(tool, data, items, f.name, gone, places, work / "neu")
-            entry = {"sha": pack_items.sha(new), "off": {k: True for k in sorted(gone)}, "moved": {k: list(v) for k, v in sorted(places.items())}}
+            entry = {"sha": pack_items.sha(new), "off": {k: True for k in sorted(gone)}, "moved": {k: list(v) for k, v in sorted(places.items())},
+                     **({"deleted": dead} if dead else {})}
             if layered:
                 # Im Reiter „Flughafen“ wurden hier Gebäude getauscht. Dessen Original ist unsere Fassung darunter, die
                 # sichtbare Datei bekommt nur den Unterschied, damit der Tausch erhalten bleibt.

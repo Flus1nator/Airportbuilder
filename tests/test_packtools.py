@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from airportbuilder import changes, landmark_import, landmark_pack, landmarks, landmarks_api, pack_edit, pack_items, packtools_api, scenery_ini
+from airportbuilder import changes, landmark_import, landmark_pack, landmarks, landmarks_api, pack_check, pack_edit, pack_items, packtools_api, scenery_ini
 from airportbuilder.dsfread import read_dsf
 from airportbuilder.server import error_text
 
@@ -309,13 +309,13 @@ def test_a_pack_outside_custom_scenery_is_only_shown(st, tmp_path):
 
 
 def check(st, p) -> dict:
-    return packtools_api.api_check(st, {"source": str(p)})
+    return pack_check.api_check(st, {"source": str(p)})
 
 
 def test_check_names_missing_files_and_double_places(st):
     p = overlay(st.cs, "Kaputt", "OBJECT_DEF objects/turm.obj\nOBJECT_DEF objects/fehlt.obj\nOBJECT_DEF objects/blass.obj\n"
                 "OBJECT 0 7.2 50.2 0\nOBJECT 0 7.2 50.2 0\nOBJECT 1 7.3 50.3 0\nOBJECT 2 7.4 50.4 0\n",
-                {"objects/turm.obj": tower(), "objects/turm.png": "bild", "objects/blass.obj": tower(texture="weg.png")})
+                {"objects/turm.obj": tower(), "objects/turm.png": b"\x89PNG", "objects/blass.obj": tower(texture="weg.png")})
     put_ini(st, line("Kaputt"))
     before = tree(p)
     found = check(st, p)["items"]
@@ -398,7 +398,7 @@ def test_taking_a_foreign_object_leaves_the_pack_as_it_is(st):
 def grouped_set(st, base: Path) -> tuple[list[str], str]:
     """Vier Landmarken als eine Gruppe in X-Plane."""
     placed = "OBJECT_DEF objects/turm.obj\n" + "".join(f"OBJECT 0 {7.2 + n / 100:.6f} 50.2 0\n" for n in range(4))
-    info = pack_items.read(overlay(base, "Schleusen", placed, {"objects/turm.obj": tower(), "objects/turm.png": "bild"}), st)
+    info = pack_items.read(overlay(base, "Schleusen", placed, {"objects/turm.obj": tower(), "objects/turm.png": b"\x89PNG"}), st)
     ids = [e["id"] for e in landmark_import.take(st, info, [i.key for i in info.items])]
     r = landmarks_api.api_commit(st, {"ids": ids, "xp": True, "lib": False, "group": "Schleusen"})
     changes.import_groups(changes.load(r["change"]), ["landmarks"], st.settings, st.root, QUIET)
@@ -530,7 +530,7 @@ def test_a_source_with_ground_and_trees_stays_on(st, tmp_path):
     own_set(st, tmp_path)
     p = overlay(st.cs, "Hafen", "OBJECT_DEF objects/turm.obj\nPOLYGON_DEF objects/kai.pol\nOBJECT 0 7.2 50.2 90\n"
                 "BEGIN_POLYGON 0 0 2\nBEGIN_WINDING\nPOLYGON_POINT 7.4 50.4\nPOLYGON_POINT 7.401 50.4\nPOLYGON_POINT 7.401 50.401\nEND_WINDING\nEND_POLYGON\n",
-                {"objects/turm.obj": tower(), "objects/turm.png": "bild", "objects/kai.pol": "A\n850\nDRAPED_POLYGON\n"})
+                {"objects/turm.obj": tower(), "objects/turm.png": b"\x89PNG", "objects/kai.pol": "A\n850\nDRAPED_POLYGON\n"})
     scenery_ini.register(st.root, [p], "top")
     before = tree(p)
     r = packtools_api.api_merge(st, {"sources": [str(p)], "target": "set"})
@@ -550,7 +550,7 @@ def test_the_same_landmark_in_two_sources_comes_once(st, tmp_path):
 
 def test_twice_at_the_same_place_does_not_stop_the_transfer(st, tmp_path):
     p = overlay(tmp_path, "Doppelt", "OBJECT_DEF objects/turm.obj\nOBJECT 0 7.2 50.2 0\nOBJECT 0 7.2 50.2 0\nOBJECT 0 7.2 50.2 45\n",
-                {"objects/turm.obj": tower(), "objects/turm.png": "bild"})
+                {"objects/turm.obj": tower(), "objects/turm.png": b"\x89PNG"})
     r = packtools_api.api_merge(st, {"sources": [str(p)], "target": "set"})
     bring(st, r)
     assert sorted(round(i.heading) for i in placed_in_set(st)) == [0, 45] and not any("Modelldatei" in n for n in r["notes"])
@@ -585,7 +585,7 @@ def test_a_pack_listed_twice_is_switched_off_completely(st):
 
 
 def test_update_does_not_take_the_neighbour(st, tmp_path):
-    files = {"objects/turm.obj": tower(), "objects/turm.png": "bild"}
+    files = {"objects/turm.obj": tower(), "objects/turm.png": b"\x89PNG"}
     text = "OBJECT_DEF objects/turm.obj\n" + "".join(f"OBJECT 0 {7.2 + n * .002:.3f} 50.2 0\n" for n in range(3))
     p = overlay(st.cs, "Wind", text, files)
     put_ini(st, line("Wind"))
@@ -636,7 +636,7 @@ def test_extract_makes_an_own_pack_and_switches_off(st):
     ident = bring(st, r)
     new = st.cs / "Nur zwei"
     assert sorted(i.path for i in read_dsf(new / REL).items) == ["objects/halle.fac", "objects/turm.obj"]
-    assert (new / "objects" / "turm.obj").is_file() and (new / "objects" / "turm.png").read_bytes() == b"bild"
+    assert (new / "objects" / "turm.obj").is_file() and (new / "objects" / "turm.png").read_bytes() == b"\x89PNG"
     assert "sim/exclude_obj" in dict(read_dsf(new / REL).properties), "die Ausschlusszone am Turm zieht mit um"
     assert [x["on"] for x in opened(st, p)["items"]] == [False, True, False]
     assert line("Nur zwei") in scenery_ini.read(st.root)
@@ -689,3 +689,36 @@ def test_list_is_tidied_after_an_import_and_can_be_taken_back(st, tmp_path):
     assert len(changes.all_changes()) == 1, "ohne Anlass entsteht kein Eintrag"
     undo(st, c["id"])
     assert f.read_bytes() == was
+
+
+# ------------------------------------------------------------------ Eigene Overlays liegen in einem Paket
+
+ROADS = "NETWORK_DEF lib/g10/roads.net\nBEGIN_SEGMENT 0 1 7 7.1 50.1 0\nEND_SEGMENT 8 7.2 50.2 0\n"
+
+
+def own_overlay(st, name, tile="+50+007"):
+    p = overlay(st.cs, name, ROADS, {"airportbuilder_paket.json": '{"change": "x", "group": "overlays"}'})
+    if tile != "+50+007":
+        (p / REL).rename(p / REL.replace("+50+007", tile))
+    return p
+
+
+def test_own_overlays_are_joined_with_their_roads_and_come_apart_again(st):
+    parts = [own_overlay(st, "yAirportbuilder_Overlays"), own_overlay(st, "yAirportbuilder_Overlays_2", "+50+008"), own_overlay(st, "yAirportbuilder_Overlays_3", "+50+009")]
+    put_ini(st, *(line(p.name) for p in parts))
+    before, road = tree(st.cs), (parts[1] / REL.replace("007", "008")).read_bytes()
+    ident = bring(st, packtools_api.api_merge(st, {"sources": [str(p) for p in parts], "target": "neu", "name": "egal"}))
+    assert (parts[0] / REL.replace("007", "008")).read_bytes() == road and len(list(parts[0].rglob("*.dsf"))) == 3
+    text = scenery_ini.ini_path(st.root).read_text()
+    assert line("yAirportbuilder_Overlays") in text and line("yAirportbuilder_Overlays_2", False) in text and line("yAirportbuilder_Overlays_3", False) in text
+    undo(st, ident)
+    assert {k: v for k, v in tree(st.cs).items() if ".bak" not in k} == {k: v for k, v in before.items() if ".bak" not in k}
+
+
+def test_new_pack_keeps_roads_of_a_tile_only_one_source_has(st):
+    own = overlay(st.cs, "Strassen", ROADS, {})
+    (own / REL).rename(own / REL.replace("007", "008"))
+    out = st.root.parent / "neu"
+    report = pack_edit.merge([own, one_tower(st.cs, "Turm")], out, st.tool)
+    assert (out / REL.replace("007", "008")).read_bytes() == (own / REL.replace("007", "008")).read_bytes()
+    assert not any("Straßen" in n for n in report.notes) and (out / REL).is_file()
