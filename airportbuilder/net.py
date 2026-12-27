@@ -163,7 +163,8 @@ class _Line:
 def reason(ex: BaseException) -> str:
     """Warum ein Dienst nichts lieferte, als Satzende: „SimBrief ist nicht erreichbar.“ Nie der Text von Python."""
     if isinstance(ex, urllib.error.HTTPError):
-        return "ist gerade überlastet. Bitte später noch einmal versuchen." if ex.code in (429, 503) else f"antwortet mit Fehler {ex.code}."
+        return "ist gerade überlastet. Bitte später noch einmal versuchen." if ex.code in (429, 503) else \
+            "lehnt die Anfrage gerade ab (Fehler 403). Bitte später noch einmal versuchen." if ex.code == 403 else f"antwortet mit Fehler {ex.code}."
     if isinstance(ex, OSError):
         return "ist nicht erreichbar."
     return "hat eine unverständliche Antwort geschickt."

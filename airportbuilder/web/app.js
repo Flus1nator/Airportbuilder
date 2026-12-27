@@ -69,7 +69,6 @@ async function pollLog() {
 }
 async function withBusy(text, fn) {
   busy(true, text);
-  S.logNext = 0;
   const timer = setInterval(() => polling || pollLog(), 700);
   try { return await fn(); }
   catch (e) { logLine("FEHLER: " + e.message); alert(e.message); }
@@ -1291,6 +1290,36 @@ $("#btn-scn-refresh").addEventListener("click", () => { if (S.project) searchSce
 
 // ------------------------------------------------------------------ Einstellungen, Start
 $("#log-toggle").addEventListener("click", () => $("#log").classList.toggle("hidden"));
+async function toClipboard(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {                                            // ältere Fenster ohne diese Schnittstelle
+    const box = document.createElement("textarea");
+    box.value = text; document.body.append(box); box.select();
+    const ok = document.execCommand("copy");
+    box.remove();
+    return ok;
+  }
+}
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+// Antwort von „Speichern unter“ zeigen. Im Browser kommt der Text zurück und wird heruntergeladen
+async function showSaved(d, title) {
+  if (d.saved) {
+    logLine(`${title}: ${d.saved}`);
+    await ask(title, `<p class="path">${esc(d.saved)}</p>`, [["ok", "Schließen", "primary"]]);
+  } else if (d.text != null) { download(d.file, d.text); logLine(`${title}: ${d.file}`); }
+}
+$("#log-copy").addEventListener("click", async () => {
+  const b = $("#log-copy"), ok = await toClipboard($("#log").textContent);
+  b.textContent = ok ? "Kopiert" : "Kopieren ging nicht";
+  setTimeout(() => { b.textContent = "Kopieren"; }, 1500);
+});
+$("#log-save").addEventListener("click", async () => {
+  try { await showSaved(await api("/api/log/save", { text: $("#log").textContent }), "Protokoll gespeichert"); } catch (e) { alert(e.message); }
+});
 
 function backupNote() {
   const on = $("#set-backup-on").checked, dir = $("#set-backup").value.trim();

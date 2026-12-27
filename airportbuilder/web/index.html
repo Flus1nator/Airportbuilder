@@ -562,6 +562,9 @@
       <div id="rt-options">
         <div id="rt-quality" class="rt-quality" role="radiogroup" aria-label="Qualitätsstufe"></div>
         <div id="rt-rules-note" class="muted small"></div>
+        <div id="rt-source-box"><div class="muted small" id="rt-source-label">Bildquelle, Stern = Favorit</div>
+          <div id="rt-sources" class="or-sources" role="radiogroup" aria-labelledby="rt-source-label"></div>
+          <div id="rt-source-note" class="muted small" role="status"></div></div>
         <label class="check"><input id="rt-overlays" type="checkbox" checked> Overlays mit erzeugen (Straßen, Wälder, Autogen)</label>
         <label class="check"><input id="rt-landmarks" type="checkbox" checked> <span id="rt-landmarks-text"></span></label>
         <label id="rt-width-row" title="So weit links und rechts der Route gilt die volle Detailstufe. Mit jeder Verdopplung des Abstands sinkt sie um eins.">Breite je Seite (km) <input id="rt-width" type="number" min="0.5" max="15" step="0.5" value="3"></label>
@@ -576,7 +579,8 @@
       <div id="rt-result" class="hidden">
         <div class="card">
           <div class="card-title">Höhe und Detailstufe</div>
-          <svg id="rt-profile" class="rt-profile" preserveAspectRatio="none"></svg>
+          <div id="rt-profile-box"><div class="rt-profile-box"><svg id="rt-profile" class="rt-profile" preserveAspectRatio="none"></svg><div id="rt-marks"></div></div>
+            <div id="rt-scale" class="muted small"></div></div>
           <div id="rt-legend" class="rt-legend"></div>
         </div>
         <div class="card">
@@ -790,7 +794,9 @@
 
 <footer id="logbar" class="logbar">
   <div id="log-last" class="log-last">Bereit.</div>
-  <button id="log-toggle" class="btn tiny">Protokoll</button>
+  <div class="log-acts"><button id="log-copy" class="btn tiny" title="Legt das ganze Protokoll in die Zwischenablage.">Kopieren</button>
+    <button id="log-save" class="btn tiny" title="Speichert das Protokoll als Textdatei. Den Ort wählst du selbst.">Als .txt speichern …</button>
+    <button id="log-toggle" class="btn tiny" title="Protokoll auf- oder zuklappen">Protokoll</button></div>
   <pre id="log" class="log hidden"></pre>
 </footer>
 

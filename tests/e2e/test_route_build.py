@@ -246,3 +246,44 @@ def test_landmarks_stand_in_the_3d_view(ui, app):
     ui.click("#rt-3d")                                      # beim zweiten Mal werden die alten Modelle ersetzt
     ui.page.wait_for_function("() => window.AB_route3d.F.marks.size > 0 && !window.AB_route3d.busy()")
     ui.click("#rt-close")
+
+
+def test_profile_shows_the_waypoints(ui, app):                # 0.15.1 F3
+    ui.plan_route()
+    ui.click("#rt-plan")
+    ui.idle()
+    points = ui.route()["points"]
+    assert ui.page.locator("#rt-marks .rt-mark").count() == len(points)
+    names = ui.page.locator("#rt-marks .rt-mark-name").all_text_contents()
+    assert names[0] == points[0]["name"] and names[-1] == points[-1]["name"]
+    assert "ft" in ui.text("#rt-scale") and "NM" in ui.text("#rt-scale")
+    assert "ft" in ui.page.locator("#rt-marks .rt-mark").nth(1).get_attribute("title")
+
+
+def test_quality_buttons_follow_the_width(ui):                # 0.15.1 F2
+    ui.plan_route()
+    for width in (390, 230, 160):
+        cut = ui.page.evaluate("""(w) => { document.querySelector('#rt-options').style.width = w + 'px';
+            const box = document.querySelector('#rt-quality');
+            return [...box.children].filter((b) => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > box.getBoundingClientRect().right + 1).length; }""", width)
+        assert cut == 0, width
+
+
+def test_source_can_be_chosen_for_a_route(app, ui, monkeypatch):      # 0.15.1 F4
+    from .test_orthos import _two_sources
+    _two_sources(app, ui, monkeypatch)
+    ui.plan_route()
+    pick = lambda key: ui.page.locator(f'#rt-sources [data-pick="{key}"]')      # noqa: E731
+    assert "gut" in pick("PNOA").text_content() and pick("").get_attribute("aria-checked") == "true"
+    ui.click('#rt-quality [data-zl="16"]')
+    ui.idle()
+    ui.click("#rt-plan")
+    ui.idle()
+    first = ui.page.evaluate("RT.plan.version")
+    ui.route_step("quality")
+    ui.click('#rt-sources [data-pick="UEBUNG"]')
+    ui.idle()
+    assert ui.page.evaluate("RT.plan.version") != first and "Eigene Quelle" in ui.page.locator("#rt-tiles").text_content()
+    assert ui.page.locator("#body-route-quality").is_visible(), "die Wahl bleibt in diesem Schritt"
+    assert pick("UEBUNG").get_attribute("aria-checked") == "true"
+    assert ui.page.locator('#or-sources [data-pick=""]').get_attribute("aria-checked") == "true", "Orthos behalten ihre eigene Wahl"

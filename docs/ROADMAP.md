@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 26.12.2026, veröffentlicht ist 0.15.0.
+Stand: 27.12.2026, veröffentlicht ist 0.15.0.
 
 ## Zuletzt veröffentlicht: 0.15.0
 
@@ -17,9 +17,11 @@ Sie gelten für jede Version.
 - [x] Screenshots gezeigt, Freigabe erhalten.
 - [ ] Nur 0.15.0: Orthos viermal so schnell wie 0.14.1. Gemessen an echten Diensten: Spanien 3,8-fach, Niederlande 4,0-fach, Österreich 6,9-fach. NRW ist nicht gemessen.
 
-## Nächste Version
+## Nächste Version: 0.15.1
 
-Noch kein Ziel festgelegt.
+**Ziel:** Gemeldete Fehler in Route, Tools und Protokoll beheben. Die 3D-Vorschau des Flughafens zeigt auch Linien, Lichter, Schilder und Bäume.
+
+Umfang (F1 bis F14) und Aufgaben: `docs/superpowers/plans/2026-12-27-airportbuilder-0.15.1.md`.
 
 ## Danach
 

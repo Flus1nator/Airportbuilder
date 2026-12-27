@@ -291,6 +291,18 @@ def _profile(plan: Plan) -> list[list[float]]:
     return out
 
 
+def _marks(plan: Plan) -> list[list]:
+    """Die Wegpunkte im Höhenprofil: Strecke in NM, Höhe in Fuß, Name."""
+    if plan.samples is None or len(plan.route.points) < 2:
+        return []
+    line, pts, d, out = _profile(plan), plan.route.points, 0.0, []
+    for i, p in enumerate(pts):
+        if i:
+            d += distance_m((pts[i - 1].lon, pts[i - 1].lat), (p.lon, p.lat)) / 1852
+        out.append([round(d, 2), round(float(np.interp(d, [x[0] for x in line], [x[1] for x in line]))), p.name])
+    return out
+
+
 def api_plan(st: "AppState", body: dict) -> dict:
     ortho_ahead.stop(st)
     st.orthos.store.try_again()
@@ -338,7 +350,7 @@ def _plan_json(st: "AppState", plan: Plan) -> dict:
     new = [t for t in plan.tiles.values() if t.state == "neu"]
     folder = changes.work_dir(st.settings, st.root)
     return {"version": plan.version, "tiles": [t.to_json() for t in plan.tiles.values()], "total": _size(new, lambda t: t.cells),
-            "profile": _profile(plan), "length_nm": round(plan.route.length_m() / 1852, 1), "folder": str(folder),
+            "profile": _profile(plan), "marks": _marks(plan), "length_nm": round(plan.route.length_m() / 1852, 1), "folder": str(folder),
             "free_mb": ortho_build.free_mb(folder) + ortho_ahead.size_mb(st), "single_tiles": plan.samples is None, "quality": _quality(plan),
             "qualities": [{**_size(new, lambda t, q=zl: t.choices.get(q, ())), "zl": zl}
                           for zl in (QUALITIES if plan.samples is not None else range(MAX_ZL, MIN_ZL - 1, -1))]}

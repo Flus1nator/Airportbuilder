@@ -20,6 +20,7 @@ import os
 import re
 import time
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -31,6 +32,7 @@ from .net import reason, urlopen
 
 UA = f"Airportbuilder/{__version__}"
 CACHE_HOURS = 12
+RETRY_S = 1.0
 
 # Qualitätsstufen für den Vergleich
 RANK = {
@@ -165,7 +167,17 @@ def installed_sceneries(xplane_root: Path, icao: str) -> list[dict]:
 # ------------------------------------------------------------------ Quellen
 
 def search_gateway(icao: str, installed_date: datetime | None) -> list[dict]:
-    d = json.loads(_get(f"https://gateway.x-plane.com/apiv1/airport/{urllib.parse.quote(icao)}"))
+    url = f"https://gateway.x-plane.com/apiv1/airport/{urllib.parse.quote(icao)}"
+    try:
+        text = _get(url)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:                       # das Gateway kennt den Platz nicht
+            return []
+        if e.code != 403:
+            raise
+        time.sleep(RETRY_S)                     # manchmal weist der Schutz des Dienstes eine einzelne Anfrage ab
+        text = _get(url)
+    d = json.loads(text)
     ap = d.get("airport") or {}
     sc = [s for s in ap.get("scenery") or [] if (s.get("Status") or s.get("status")) == "Approved"]
     rec_id = ap.get("recommendedSceneryId")

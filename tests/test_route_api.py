@@ -32,7 +32,7 @@ def st(tmp_path, monkeypatch):
     monkeypatch.setattr(route_export, "_today", lambda: date(2026, 12, 26))
     root = make_xplane(tmp_path)
     (root / "Global Scenery" / "Global Airports" / "Earth nav data" / "apt.dat").write_text(APT, encoding="utf-8")
-    return SimpleNamespace(root=root, cache_dir=tmp_path / "cache", log=lambda m: None, settings={}, pick_folder=None)
+    return SimpleNamespace(root=root, cache_dir=tmp_path / "cache", log=lambda m: None, settings={}, pick_folder=None, pick_save=None)
 
 
 def point(lat, lon, name="", airport=False, **more):
@@ -132,18 +132,19 @@ def test_export_without_a_window_returns_the_text(st):
     assert [(p.lat, p.lon) for p in parse_route("x.gpx", d["text"]).points] == [(50, 7), (50.1, 7.5), (50, 8)]
 
 
-def test_export_never_overwrites_a_file(st, tmp_path):
+def test_export_goes_where_the_user_says(st, tmp_path):
     out = tmp_path / "Export"
     out.mkdir()
-    (out / "APB_AAAABBBB20261226.kml").write_bytes(b"alt")
-    asked = []
-    st.pick_folder = lambda start: asked.append(start) or str(out)
-    files = [route_api.api_export(st, {"route": ROUTE, "format": "kml"})["file"] for _ in range(2)]
-    assert files == ["APB_AAAABBBB20261226_2.kml", "APB_AAAABBBB20261226_3.kml"] and (out / "APB_AAAABBBB20261226.kml").read_bytes() == b"alt"
-    assert asked[1] == str(out)                             # beim zweiten Mal steht der letzte Ordner schon da
-    st.pick_folder = lambda start: None
-    assert route_api.api_export(st, {"route": ROUTE, "format": "kml"}) == {"file": "", "text": None}
-    assert len(list(out.iterdir())) == 3
+    (out / "ohne.kml").write_bytes(b"alt")
+    asked, answers = [], [str(out / "Mein Flug.kml"), str(out / "ohne"), ""]
+    st.pick_save = lambda start, name: asked.append((start, name)) or answers.pop(0)
+    export = lambda: route_api.api_export(st, {"route": ROUTE, "format": "kml"})      # noqa: E731
+    assert export() == {"file": "Mein Flug.kml", "saved": str(out / "Mein Flug.kml")}
+    assert b"<kml" in (out / "Mein Flug.kml").read_bytes()
+    # Fehlt die Endung, kommt sie dazu. Nach diesem Namen hat das Fenster nicht gefragt, also wird nichts überschrieben
+    assert export()["file"] == "ohne_2.kml" and (out / "ohne.kml").read_bytes() == b"alt"
+    assert asked[0][1] == "APB_AAAABBBB20261226.kml" and asked[1][0] == str(out)      # beim zweiten Mal steht der letzte Ordner schon da
+    assert export() == {"file": "", "text": None} and len(list(out.iterdir())) == 3
 
 
 def test_plan_lands_where_the_fms_finds_it(st):

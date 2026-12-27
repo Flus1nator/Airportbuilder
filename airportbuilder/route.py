@@ -173,7 +173,9 @@ def parse_route(name: str, text: str) -> Route:
         raise ValueError("In der Datei stehen keine zwei Wegpunkte mit Position.")
     _checked(r.points)
     r.name = re.sub(r"\.[^.]+$", "", name)
-    alts = [p.alt_ft for p in r.points if p.alt_ft]
+    free = [p for p in r.points if p.alt_ft and not p.airport]         # an Plätzen steht die Platzhöhe
+    ends = (r.points[0], r.points[-1])
+    alts = [p.alt_ft for p in free if not any(p is e for e in ends)] or [p.alt_ft for p in free]
     if r.cruise_ft is None and alts:
         r.cruise_ft = max(alts)
     if r.vfr is None:

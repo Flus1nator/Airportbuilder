@@ -22,7 +22,7 @@ function ask(title, html, buttons) {
 // Aufgabe starten und bis zum Ende verfolgen. Liefert true, wenn alles geklappt hat.
 async function followTask(start, text) {
   let t;
-  busy(true, text); S.logNext = 0;
+  busy(true, text);
   try {
     t = await start();
     while (!t.finished) {

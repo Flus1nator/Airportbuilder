@@ -195,12 +195,19 @@ def window(app, monkeypatch):
     """Nachbau von pywebview. closing() fragt wie das Fenster, scripts: was in der Seite ausgeführt würde."""
     win = types.SimpleNamespace(events=types.SimpleNamespace(closing=Events()), scripts=[], asked=threading.Event())
     win.evaluate_js = lambda js: (win.scripts.append(js), win.asked.set())
-    fake = types.SimpleNamespace(create_window=lambda *a, **k: win, start=lambda **k: None, windows=[])
+    win.create_file_dialog = lambda kind, **k: win.scripts.append((kind, k)) or (str(k.get("save_filename") or "ordner"),)
+    fake = types.SimpleNamespace(FileDialog=types.SimpleNamespace(FOLDER="ordner", SAVE="speichern"), create_window=lambda *a, **k: setattr(win, "options", k) or win, start=lambda **k: None, windows=[])
     monkeypatch.setitem(sys.modules, "webview", fake)
     assert program._window(app.url, app.state)
     win.closing = lambda: win.events.closing.handlers[0]()
     yield win
     app.state.quit_event.set()
+
+
+def test_window_allows_copying_and_saving(app, window, tmp_path):      # 0.15.1 F1, F11
+    assert window.options["text_select"] is True, "sonst lässt sich kein Text markieren"
+    assert app.state.pick_save(str(tmp_path), "a.txt") == "a.txt" and app.state.pick_folder("") == "ordner"
+    assert window.scripts == [("speichern", {"directory": str(tmp_path), "save_filename": "a.txt"}), ("ordner", {"directory": ""})]
 
 
 def test_closing_the_window_asks_too(app, window, monkeypatch):        # F3

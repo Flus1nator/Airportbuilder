@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import changes, navdata, route_export
+from . import changes, navdata, route_export, savefile
 from .airports import load_index
 from .geo import distance_m
 from .net import reason, urlopen
@@ -158,20 +158,7 @@ def _cycle(st: "AppState") -> str:
 def api_export(st: "AppState", body: dict) -> dict:
     r, fmt = _named(st, Route.from_json(body["route"])), str(body["format"])
     text = route_export.write(r, fmt, r.name, _cycle(st) if fmt == "fms" else "")
-    if st.pick_folder is None:                  # im Browser lädt die Seite die Datei herunter
-        return {"file": f"{r.name}.{fmt}", "text": text}
-    folder = st.pick_folder(str(st.settings.get("export_dir") or Path.home()))
-    if not folder:
-        return {"file": "", "text": None}
-    f = Path(folder) / f"{r.name}.{fmt}"
-    n = 1
-    while f.exists():                           # nie eine vorhandene Datei überschreiben
-        n += 1
-        f = Path(folder) / f"{r.name}_{n}.{fmt}"
-    f.write_text(text, encoding="utf-8", newline="\n")
-    st.settings["export_dir"] = str(folder)
-    save_settings(st.settings)
-    return {"file": f.name, "saved": str(f)}
+    return savefile.save_text(st, f"{r.name}.{fmt}", text)
 
 
 def _put_plan(st: "AppState", c: changes.Change, r: Route, text: str) -> None:

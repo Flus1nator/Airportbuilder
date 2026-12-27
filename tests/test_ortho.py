@@ -73,6 +73,21 @@ def test_zoom_follows_height():
     assert s.zl[len(s.zl) // 2] == 17
 
 
+def test_field_elevation_is_not_the_flight_altitude():      # 0.15.1 F3
+    """22FD nach KPMP: Die Platzhöhe des Ziels (19 ft) galt als Flughöhe der ganzen letzten Strecke."""
+    pts = [Waypoint(39.5, 2.0, "A", 400, True), Waypoint(39.5, 3.0, "MITTE", 8000), Waypoint(39.5, 4.0, "PLATZ", 60, True), Waypoint(39.5, 5.0, "B", 19, True)]
+    s = ortho_plan.sample_route(Route(pts), ortho_plan.Options(cruise_ft=10000))
+    at = lambda lon: s.alt_ft[np.abs(s.lon - lon).argmin()]      # noqa: E731
+    assert [round(at(x), -2) for x in (3.0, 3.5, 4.0, 4.2)] == [8000, 9000, 10000, 10000]
+    assert s.alt_ft[0] == s.alt_ft[-1] == 0 and at(4.95) < 5000
+
+
+def test_cruise_from_a_file_ignores_airfields():
+    gpx = '<gpx xmlns="http://www.topografix.com/GPX/1/1"><rte>' + "".join(
+        f'<rtept lat="39.{i}" lon="2.5"><ele>{m}</ele><name>P{i}</name></rtept>' for i, m in enumerate((2400, 900, 5))) + "</rte></gpx>"
+    assert round(parse_route("x.gpx", gpx).cruise_ft) == 2953
+
+
 def test_zoom_drops_with_distance():
     s = _samples(True, 1500)
     mid = 2.0 + 75 / 85.9

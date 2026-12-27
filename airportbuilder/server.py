@@ -38,7 +38,7 @@ from .library_api import ROUTES as LIBRARY_ROUTES
 from .models import subtype_models
 from .auto_api import ROUTES as AUTO_ROUTES
 from .photo_api import ROUTES as PHOTO_ROUTES
-from . import changes, changes_api, claude_api, instance, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api, workstate
+from . import changes, changes_api, claude_api, instance, ortho4xp_import, ortho_api, ortho_sources, ortho_tiles, photo_search, provider_file, refine, region, route_api, savefile, workstate
 from .xpimport import ROUTES as XP_ROUTES
 from .phototex import PhotoStore
 from .replace import ROUTES as REPLACE_ROUTES
@@ -59,6 +59,20 @@ from .settings import detect_xplane_roots, is_xplane_root, load_settings, save_s
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
 
+class Log(list):
+    """Protokoll seit der letzten Aktion. Die Seite merkt sich, wie weit sie gelesen hat: Die Zählung läuft nach clear() weiter,
+    sonst erschienen alte Zeilen bei der nächsten Aktion noch einmal."""
+    start = 0
+
+    def clear(self) -> None:
+        self.start += len(self)
+        super().clear()
+
+    def since(self, n: int) -> dict:
+        end = self.start + len(self)
+        return {"lines": self[max(0, n - self.start):] if n <= end else [], "next": end}
+
+
 class AppState:
     def __init__(self) -> None:
         self.token = instance.token()        # bleibt über Programmstarts gleich
@@ -67,6 +81,7 @@ class AppState:
         self._settle_lock = threading.RLock()
         self.browser_mode = False            # Oberfläche läuft im Standardbrowser (kein eigenes Fenster)
         self.pick_folder = None              # Ordnerauswahl des eigenen Fensters (app.py)
+        self.pick_save = None                # „Speichern unter“ des eigenen Fensters
         self.quit_event = threading.Event()  # "Beenden" im Browser-Modus
         self.settings = load_settings()
         from .settings import broken_file      # erst nach dem Laden lesen
@@ -78,7 +93,7 @@ class AppState:
         self.ortho: dict[str, Path] = {}
         self._lib: FacadeLibrary | None = None
         self._lib_root: str | None = None
-        self.log_lines: list[str] = []
+        self.log_lines = Log()
         self.lock = threading.Lock()
         self.cache_dir = default_cache_dir()
         self.textures = TextureStore(self.cache_dir)
@@ -768,7 +783,7 @@ POST_ROUTES = {
     **region.ROUTES, **photo_search.ROUTES, **refine.ROUTES, **claude_api.ROUTES, **CLAUDE_PROMPT_ROUTES, **CLAUDE_DESKTOP_ROUTES,
     **CLAUDE_TASK_ROUTES, **CLAUDE_AIRPORT_ROUTES,
     "/api/airports": api_airports, "/api/airport_info": api_airport_info,
-    "/api/pick_folder": api_pick_folder,
+    "/api/pick_folder": api_pick_folder, "/api/log/save": savefile.api_save_log,
     "/api/scenery_search": api_scenery_search, "/api/quit": api_quit,
     "/api/busy": api_busy, "/api/unsaved": api_unsaved,
     "/api/tools_check": api_tools_check, "/api/tools_download": api_tools_download,
@@ -841,7 +856,7 @@ def make_handler(st: AppState):
                     return self._json(200, api_state(st, {}))
                 if path == "/api/log":
                     since = int((q.get("since") or ["0"])[0])
-                    return self._json(200, {"lines": st.log_lines[since:], "next": len(st.log_lines)})
+                    return self._json(200, st.log_lines.since(since))
                 if path.startswith("/ortho/") and path.endswith(".jpg"):
                     key = path[len("/ortho/"):-4]
                     if key not in st.ortho:
