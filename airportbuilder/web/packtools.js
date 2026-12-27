@@ -2,8 +2,9 @@
 "use strict";
 
 // packs: Liste wie in der scenery_packs.ini. was: Zustand davor. moves: Umstellungen in ihrer Reihenfolge. merge: Quellen.
+// marks: ausgewählte Objekte im Deepdive, from: Anfang einer Auswahl mit Umschalt.
 // D: geöffnetes Paket mit off (abgeschaltet), moved (neue Lage) und split (Gruppe -> null für alle oder Kennungen)
-const PT = { packs: [], was: new Map(), moves: [], merge: [], D: null, change: "", made: "", moving: null, sel: null, layer: L.layerGroup(), pins: new Map(), open: new Set(), loaded: false };
+const PT = { packs: [], was: new Map(), moves: [], merge: [], D: null, marks: new Set(), from: null, change: "", made: "", moving: null, sel: null, layer: L.layerGroup(), pins: new Map(), open: new Set(), loaded: false };
 const PT_KIND = { set: "dein Set", overlay: "", airport: "Flughafen", library: "Bibliothek", mesh: "Orthos oder Gelände", leer: "ohne Objekte", fehlt: "Ordner fehlt" };
 const ptDives = (p) => p.kind === "set" || p.kind === "overlay" || p.kind === "airport" && !p.fixed;
 
@@ -57,7 +58,7 @@ function ptDrawList() {
       <input type="checkbox" aria-label="${esc(p.name)}"${p.on ? " checked" : ""}${p.fixed ? " disabled" : ""}>
       <div class="lm-text">${ptDives(p) ? `<button type="button" class="lm-go" data-pt="dive" title="Im Deepdive öffnen">${esc(p.name)}</button>` : `<span>${esc(p.name)}</span>`}
         <div class="muted small">${[PT_KIND[p.kind], !p.listed && "noch nicht in der Liste"].filter(Boolean).join(" · ")}</div></div>
-      <button type="button" class="btn tiny" data-pt="up" aria-label="${esc(p.name)} nach oben">↑</button><button type="button" class="btn tiny" data-pt="down" aria-label="${esc(p.name)} nach unten">↓</button>
+      <button type="button" class="btn tiny" data-pt="up" title="Weiter nach oben: Das Paket gewinnt gegen die darunter" aria-label="${esc(p.name)} nach oben">↑</button><button type="button" class="btn tiny" data-pt="down" title="Weiter nach unten" aria-label="${esc(p.name)} nach unten">↓</button>
       <span class="pill ${p.on ? "rt-new" : "rt-old"}">${p.on ? "an" : "aus"}</span></li>`;
   }).join("");
   $("#pt-list-info").textContent = PT.packs.length ? "Weiter oben gewinnt. Ziehen oder die Pfeile ändern die Reihenfolge." : "Noch keine scenery_packs.ini gefunden.";
@@ -92,7 +93,8 @@ $("#pt-list").addEventListener("drop", (e) => {
 function ptDrawMerge() {
   const have = new Set(PT.merge);
   $("#pt-merge-pick").innerHTML = '<option value="">Paket aus X-Plane wählen …</option>' + PT.packs.filter((p) => p.kind === "overlay" && !have.has(p.folder)).map((p) => `<option value="${esc(p.folder)}">${esc(p.name)}</option>`).join("");
-  $("#pt-sources").innerHTML = PT.merge.map((s, i) => `<li><div class="lm-text">${esc(s.replace(/[\\/]+$/, "").split(/[\\/]/).pop())}<div class="muted small">${esc(s)}</div></div><button type="button" class="btn tiny" data-i="${i}" aria-label="Quelle entfernen">✕</button></li>`).join("");
+  $("#pt-dive-pick").innerHTML = '<option value="">Paket wählen …</option>' + PT.packs.filter((p) => ptDives(p) && p.folder).map((p) => `<option value="${esc(p.folder)}"${PT.D?.folder === p.folder ? " selected" : ""}>${esc(p.name)}</option>`).join("");
+  $("#pt-sources").innerHTML = PT.merge.map((s, i) => `<li><div class="lm-text">${esc(s.replace(/[\\/]+$/, "").split(/[\\/]/).pop())}<div class="muted small">${esc(s)}</div></div><button type="button" class="btn tiny" data-i="${i}" title="Aus der Auswahl nehmen, das Paket selbst bleibt" aria-label="Quelle entfernen">✕</button></li>`).join("");
   const neu = $("#pt-to-new").checked;
   $("#pt-name").classList.toggle("hidden", !neu);
   $("#pt-merge").disabled = PT.merge.length < (neu ? 2 : 1) || (neu && !$("#pt-name").value.trim());
@@ -105,6 +107,7 @@ function ptAddSource(path) {
 $("#pt-merge-pick").addEventListener("change", (e) => ptAddSource(e.target.value));
 $("#pt-source-add").addEventListener("click", () => ptAddSource($("#pt-source").value.trim()));
 $("#pt-source").addEventListener("keydown", (e) => { if (e.key === "Enter") ptAddSource(e.target.value.trim()); });
+$("#pt-source").addEventListener("ab-picked", (e) => ptAddSource(e.target.value));
 lmZip("#pt-source-zip", "#pt-source-file", "#pt-source", () => ptAddSource($("#pt-source").value));
 $("#pt-sources").addEventListener("click", (e) => { if (e.target.dataset.i) { PT.merge.splice(Number(e.target.dataset.i), 1); ptDraw(); } });
 for (const id of ["pt-to-set", "pt-to-new"]) $("#" + id).addEventListener("change", ptDraw);
@@ -137,9 +140,15 @@ function ptGroupOf(it) {
 async function ptOpen(source, keep) {
   const d = await withBusy("Paket wird geöffnet …", () => api("/api/packs_open", { source }));
   if (!d) return false;
+  if (d.packs) {                                               // mehrere Pakete in einem Ordner oder ZIP
+    const pick = ask("Welches Paket öffnen?", `<p>Darin stecken mehrere Pakete.</p><label>Paket <select id="pt-which">${d.packs.map((p) => `<option value="${esc(p.folder)}">${esc(p.name)}</option>`).join("")}</select></label>`,
+      [["", "Abbrechen"], ["go", "Öffnen", "primary"]]);
+    if (await pick !== "go") return false;
+    return ptOpen($("#pt-which").value, keep);
+  }
   if (!keep && ptDiveCount() && !confirm(`Die Bearbeitung von „${PT.D.title}“ ist noch nicht übernommen. Trotzdem ein anderes Paket öffnen?`)) return false;
   PT.D = { ...d, source, byKey: new Map(d.items.map((x) => [x.key, x])), off: new Set(d.items.filter((x) => !x.on).map((x) => x.key)), moved: new Map(), split: new Map(), bad: null };
-  PT.sel = null; ptMoving(null);
+  PT.sel = null; PT.marks.clear(); PT.from = null; ptMoving(null);
   PT.open = new Set(d.items.length > 200 ? [] : d.items.flatMap((x) => [`t${x.tile}`, `t${x.tile}/${x.group}`]));
   $("#pt-dive-path").value = d.folder;
   goArea("tools"); go("pt-dive"); ptDraw(); ptFit();
@@ -148,8 +157,10 @@ async function ptOpen(source, keep) {
 const ptOpenPath = () => { const p = $("#pt-dive-path").value.trim(); if (p) ptOpen(p); else $("#pt-dive-path").focus(); };
 $("#pt-dive-open").addEventListener("click", ptOpenPath);
 $("#pt-dive-path").addEventListener("keydown", (e) => { if (e.key === "Enter") ptOpenPath(); });
+$("#pt-dive-path").addEventListener("ab-picked", ptOpenPath);
+$("#pt-dive-pick").addEventListener("change", async (e) => { if (e.target.value && !await ptOpen(e.target.value)) ptDraw(); });
 lmZip("#pt-dive-zip", "#pt-dive-file", "#pt-dive-path", ptOpenPath);
-function ptClose() { PT.D = null; PT.sel = null; ptMoving(null); map.closePopup(); ptDraw(); }
+function ptClose() { PT.D = null; PT.sel = null; PT.marks.clear(); ptMoving(null); map.closePopup(); ptDraw(); }
 $("#pt-dive-close").addEventListener("click", () => { if (!ptDiveCount() || confirm("Die Bearbeitung ist noch nicht übernommen. Paket trotzdem schließen?")) ptClose(); });
 function ptFit() {
   const its = PT.D.items;
@@ -177,7 +188,7 @@ function ptRow(cls, id, label, its, more) {
 function ptLeaf(it, deep) {
   const on = !PT.D.off.has(it.key), bad = PT.D.bad?.[it.key];
   const [cls, text] = !on ? ["rt-old", "aus"] : bad ? [bad.endsWith("fehlt") ? "rt-bad" : "ch-back", bad] : PT.D.moved.has(it.key) ? ["ch-ready", "verschoben"] : PT.D.bad ? ["rt-new", "ok"] : ["rt-new", "an"];
-  return `<li class="pt-l${deep}${PT.sel === it.key ? " sel" : ""}" data-key="${esc(it.key)}"><input type="checkbox" aria-label="${esc(it.name)}"${on ? " checked" : ""}${PT.D.locked || !PT.D.installed && !PT.D.own ? " disabled" : ""}>
+  return `<li class="pt-l${deep}${PT.sel === it.key ? " sel" : ""}${PT.marks.has(it.key) ? " marked" : ""}" aria-selected="${PT.marks.has(it.key)}" data-key="${esc(it.key)}"><input type="checkbox" aria-label="${esc(it.name)}"${on ? " checked" : ""}${PT.D.locked || !PT.D.installed && !PT.D.own ? " disabled" : ""}>
     <button type="button" class="lm-go grow">${esc(it.name)}</button><span class="pill ${cls}">${esc(text)}</span></li>`;
 }
 const PT_MAX = 1500;                                           // mehr Zeilen auf einmal machen die Liste zäh
@@ -201,14 +212,69 @@ function ptDrawDive() {
   $$("#pt-tree [data-part='1']").forEach((x) => { x.indeterminate = true; });
   $("#pt-notes").innerHTML = [d.locked, !d.own && !d.installed ? "Dieses Paket liegt nicht in „Custom Scenery“ und lässt sich nur ansehen. Mit Schritt 3 kommt es nach X-Plane." : "", ...d.notes, ...(d.checkNotes || [])].filter(Boolean).map((t) => `<p>${esc(t)}</p>`).join("");
   $("#pt-update").disabled = d.own || !d.installed || !!d.locked;
-  $("#pt-split").disabled = !d.own || !d.groups.length;
+  ptDrawMarks();
   for (const it of d.items.slice(0, 5000)) {
-    const p = ptAt(it), on = !d.off.has(it.key), bad = d.bad?.[it.key], sel = PT.sel === it.key;
-    const pin = L.circleMarker([p.lat, p.lon], { radius: sel ? 9 : 6, weight: sel ? 4 : 2, color: "#ffffff", fillColor: !on ? "#6b7280" : bad ? "#f08c00" : "#4c9aff", fillOpacity: 1, pmIgnore: true });
+    const p = ptAt(it), on = !d.off.has(it.key), bad = d.bad?.[it.key], sel = PT.sel === it.key || PT.marks.has(it.key);
+    const pin = L.circleMarker([p.lat, p.lon], { radius: sel ? 9 : 6, weight: sel ? 4 : 2, color: "#ffffff", fillColor: PT.marks.has(it.key) ? "#ffd43b" : !on ? "#6b7280" : bad ? "#f08c00" : "#4c9aff", fillOpacity: 1, pmIgnore: true });
     pin.bindTooltip(esc(it.name));
-    pin.on("click", (e) => { L.DomEvent.stop(e); if (!PT.moving) ptSelect(it.key); });
+    pin.on("click", (e) => { L.DomEvent.stop(e); if (PT.moving) return; if (!ptMark(it.key, e.originalEvent)) ptSelect(it.key); });
     pin.addTo(PT.layer); PT.pins.set(it.key, pin);
   }
+}
+// ---- Mehrfachauswahl: Strg schaltet einzeln um, Umschalt wählt bis hierher. Liefert true, wenn der Klick zur Auswahl gehörte
+function ptMark(key, e, all) {
+  if (!e || !(e.ctrlKey || e.metaKey || e.shiftKey)) { if (PT.marks.size) { PT.marks.clear(); ptDrawDive(); } PT.from = key; return false; }
+  const its = all || [key];
+  if (e.shiftKey) {
+    const order = ptTree().flatMap(([, t]) => [...[...t.groups.values()].flat(), ...t.items]).map((x) => x.key);
+    const a = order.indexOf(PT.from ?? order[0]), b = order.indexOf(its[its.length - 1]), c = order.indexOf(its[0]);
+    order.slice(Math.max(0, Math.min(a, b, c)), Math.max(a, b, c) + 1).forEach((k) => PT.marks.add(k));
+  } else {
+    if (!PT.marks.size && PT.from && ptItem(PT.sel) && PT.sel === PT.from) PT.marks.add(PT.from);      // der zuerst angeklickte zählt mit
+    const on = its.some((k) => !PT.marks.has(k));
+    its.forEach((k) => PT.marks[on ? "add" : "delete"](k));
+    PT.from = key;
+  }
+  map.closePopup();
+  ptDrawDive();
+  return true;
+}
+function ptDrawMarks() {
+  const n = PT.marks.size, d = PT.D, edit = !d.locked && (d.own || d.installed);
+  $("#pt-marks").classList.toggle("hidden", !n);
+  $("#pt-marks-count").textContent = `${n} ausgewählt`;
+  for (const b of $$("#pt-marks [data-marks]")) {
+    const what = b.dataset.marks;
+    b.disabled = (what === "on" || what === "off") && !edit;
+    if (what === "single") b.classList.toggle("hidden", !d.own || ![...PT.marks].some((k) => ptGroupOf(ptItem(k))));
+  }
+}
+$("#pt-marks").addEventListener("click", async (e) => {
+  const what = e.target.dataset.marks, keys = [...PT.marks], d = PT.D;
+  if (!what) return;
+  if (what === "on" || what === "off") keys.forEach((k) => d.off[what === "on" ? "delete" : "add"](k));
+  if (what === "single") {
+    const by = new Map();
+    for (const k of keys) { const g = ptGroupOf(ptItem(k)); if (g) by.set(g, [...(by.get(g) || []), k]); }
+    for (const [g, ks] of by) ptSingle(g, ks);
+  }
+  if (what === "extract") return ptExtract(keys);
+  if (what === "none") PT.marks.clear();
+  ptDraw();
+});
+async function ptExtract(keys) {
+  const d = PT.D;
+  if (ptDiveCount()) return void ask("Zuerst übernehmen", "<p>In diesem Paket ist noch etwas vorgemerkt. Bitte zuerst übernehmen oder das Paket neu öffnen.</p>", [["ok", "Schließen", "primary"]]);
+  const name = keys.length === 1 ? ptItem(keys[0]).name : `${d.title} Auswahl`;
+  const v = await ask(keys.length === 1 ? "1 Objekt extrahieren" : `${keys.length} Objekte extrahieren`, `<p>Die Auswahl kommt mit ihren Modellen und Texturen in ein eigenes Paket.${d.own || d.installed ? ` In „${esc(d.title)}“ wird sie ausgeschaltet, nicht gelöscht.` : ""}</p>
+    <label>Name des neuen Pakets <input id="pt-extract-name" type="text" maxlength="60" value="${esc(name)}"></label>`, [["", "Abbrechen"], ["go", "Extrahieren", "primary"]]);
+  if (v !== "go") return;
+  const r = await withBusy("Paket wird angelegt …", () => api("/api/packs_extract", { source: d.source, keys, name: $("#pt-extract-name").value.trim() }));
+  if (!r) return;
+  const id = r.change.id;
+  if (await ptOffer(r, "Das neue Paket ist vorbereitet.") && d.own) lmLoad();
+  await ptOpen(d.source, true);
+  PT.change = id; PT.made = ptKey(); ptDraw();
 }
 function ptSelect(key) {
   const it = ptItem(key);
@@ -223,9 +289,12 @@ function ptCentre(p) {
   const zoom = Math.max(map.getZoom(), 14), at = map.project([p.lat, p.lon], zoom).subtract([$("#pt-view").offsetWidth / 2, 0]);
   map.setView(map.unproject(at, zoom), zoom, { animate: false });
 }
+const PT_TIPS = { edit: "Öffnet das Modell zum Bearbeiten. Fremde Pakete behalten ihre Dateien, geändert wird eine Kopie.", view: "Zeigt das Objekt an seiner Stelle in 3D.",
+  single: "Löst diese Landmarke aus ihrer Gruppe. Sie bleibt im Set.", toggle: "Merkt das Objekt zum Ein- oder Ausschalten vor. Gelöscht wird nichts.",
+  move: "Danach auf der Karte die neue Stelle anklicken.", home: "Setzt das Objekt wieder an seine Stelle zurück." };
 function ptPopup(it) {
   const p = ptAt(it), d = PT.D, edit = !d.locked && (d.own || d.installed), off = d.off.has(it.key);
-  const b = (what, text) => `<button type="button" class="btn tiny" data-do="${what}">${text}</button>`;
+  const b = (what, text) => `<button type="button" class="btn tiny" data-do="${what}" title="${PT_TIPS[what]}">${text}</button>`;
   const html = `<div class="ap-pop pt-pop" data-key="${esc(it.key)}"><b>${esc(it.name)}</b><div class="pills">${edit ? b("edit", d.own ? "Bearbeiten" : "Textur ändern oder ersetzen") : ""}${b("view", "In 3D ansehen")}${edit && d.own && ptGroupOf(it) ? b("single", "Herauslösen") : ""}${edit ? b("toggle", off ? "Einschalten" : "Ausschalten") + b("move", "Verschieben") : ""}</div>
     ${edit ? `<label class="small">Kurs in Grad <input type="number" class="pt-heading" min="0" max="360" step="1" value="${Math.round(p.heading * 10) / 10}"></label>` : ""}
     ${edit && (d.moved.has(it.key) || it.home) ? b("home", d.moved.has(it.key) ? "Verschiebung verwerfen" : "An die ursprüngliche Stelle") : ""}</div>`;
@@ -290,6 +359,7 @@ $("#pt-tree").addEventListener("change", (e) => {
 $("#pt-tree").addEventListener("click", (e) => {
   if (!e.target.closest(".lm-go")) return;
   const li = e.target.closest("li"), node = li.dataset.node;
+  if (ptMark(node ? ptUnder(node)[0].key : li.dataset.key, e, node && ptUnder(node).map((x) => x.key))) return;
   if (!node) { const p = ptAt(ptItem(li.dataset.key)); ptCentre(p); return ptSelect(li.dataset.key); }
   PT.sel = node; PT.open[PT.open.has(node) ? "delete" : "add"](node);
   ptDrawDive();
@@ -312,7 +382,13 @@ function ptSingle(group, keys) {
 }
 $("#pt-split").addEventListener("click", async () => {
   const d = PT.D, open = d.groups.filter((g) => d.items.some((x) => ptGroupOf(x) === g.id));
-  if (!open.length) return void ask("Gruppe aufteilen", "<p>Alle Gruppen sind schon aufgelöst.</p>", [["ok", "Schließen", "primary"]]);
+  if (!d.own) {                                                // sagen, woran es liegt, statt den Knopf zu sperren
+    const mine = PT.packs.find((p) => p.kind === "set" && p.folder);
+    const v = await ask("Gruppe aufteilen", `<p>Aufteilen lassen sich nur Gruppen in deinem eigenen Landmarken-Set in X-Plane. „${esc(d.title)}“ ist ${d.installed ? "ein anderes Paket" : "eine Kopie außerhalb von X-Plane"}.</p>`,
+      mine ? [["", "Schließen"], ["set", "Mein Set öffnen", "primary"]] : [["", "Schließen", "primary"]]);
+    return void (v === "set" && ptOpen(mine.folder));
+  }
+  if (!open.length) return void ask("Gruppe aufteilen", `<p>${d.groups.length ? "Alle Gruppen sind schon aufgelöst." : "In deinem Set gibt es noch keine Gruppe. Gruppen entstehen im Reiter „Landmarken“ beim Importieren „als Gruppe“."}</p>`, [["ok", "Schließen", "primary"]]);
   const at = PT.sel?.includes("/") ? PT.sel.split("/")[1] : ptItem(PT.sel) ? ptGroupOf(ptItem(PT.sel)) : "";
   const list = (id) => d.items.filter((x) => ptGroupOf(x) === id).map((x) => `<label class="check"><input type="checkbox" class="pt-one" value="${esc(x.key)}"> ${esc(x.name)}</label>`).join("");
   const first = open.find((g) => g.id === at) || open[0];
@@ -337,6 +413,7 @@ async function ptUpdate() {
   if (await ptOffer(r, "Die neue Fassung ist vorbereitet. Schalter und Verschiebungen bleiben erhalten.")) await ptOpen(d.source, true);
 }
 $("#pt-newer-go").addEventListener("click", ptUpdate);
+$("#pt-newer").addEventListener("ab-picked", ptUpdate);
 lmZip("#pt-newer-zip", "#pt-newer-file", "#pt-newer", ptUpdate);
 
 // ------------------------------------------------------------------ Übernehmen

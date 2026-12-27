@@ -337,7 +337,24 @@ def _misplaced(rows: list[tuple]) -> list[dict]:
 
 def repair(root: Path, skip: set[str]) -> list[str]:
     """Vorgeschlagene Korrekturen schreiben. skip: "Art|Paket", das unverändert bleiben soll. Liefert die neue Reihenfolge."""
-    d = check(root)
+    lines, names = _repaired(root, check(root), skip)
+    write(root, lines)
+    return names
+
+
+def tidied(root: Path) -> tuple[list[str], list[str], str]:
+    """(Zeilen vorher, aufgeräumt, was dabei geschieht). Ordner auf einem vielleicht nur nicht angeschlossenen Laufwerk bleiben stehen."""
+    before, d = read(root), check(root)
+    skip = {f"{p['kind']}|{p['pack']}" for p in d["problems"] if p.get("away")}
+    todo = [p["kind"] for p in d["problems"] if p["fix"] and f"{p['kind']}|{p['pack']}" not in skip]
+    if not todo or not any(_WORD.match(x.strip()) for x in before):
+        return before, before, ""
+    parts = [(todo.count("reihenfolge"), "verschoben"), (todo.count("doppelt"), "doppelt, entfernt"),
+             (todo.count("fehlt"), "ohne Ordner, entfernt"), (todo.count("neu"), "ergänzt")]
+    return before, _repaired(root, d, skip)[0], "; ".join(f"{n} {w}" for n, w in parts if n)
+
+
+def _repaired(root: Path, d: dict, skip: set[str]) -> tuple[list[str], list[str]]:
     todo = {(p["kind"], p["pack"]) for p in d["problems"] if p["fix"] and f"{p['kind']}|{p['pack']}" not in skip}
     rows = [r for r in d["rows"] if ("fehlt", r[2]) not in todo]
     listed = {x.strip() for x in read(root)}
@@ -353,5 +370,4 @@ def repair(root: Path, skip: set[str]) -> list[str]:
     head = list(d["head"])
     while head and not head[-1].strip():
         head.pop()
-    write(root, (head or EMPTY.splitlines()[:3]) + [""] + [r[0] for r in fixed])
-    return [r[2] for r in fixed]
+    return (head or EMPTY.splitlines()[:3]) + [""] + [r[0] for r in fixed], [r[2] for r in fixed]

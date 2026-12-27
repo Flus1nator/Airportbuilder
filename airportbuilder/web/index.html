@@ -49,11 +49,18 @@
   <details id="map-legend" class="map-legend" open><summary>Legende</summary><div id="map-legend-rows"></div></details>
 
   <section id="pt-view" class="pt-view hidden" aria-labelledby="pt-title">
-    <div class="pt-head"><h2 id="pt-title">Deepdive</h2><button type="button" id="pt-dive-close" class="btn tiny" aria-label="Paket schließen">✕</button></div>
-    <div class="action-row"><button type="button" id="pt-check" class="btn">Prüfen</button><button type="button" id="pt-update" class="btn">Aktualisieren …</button><button type="button" id="pt-split" class="btn">Gruppe aufteilen …</button></div>
-    <div id="pt-newer-box" class="hidden"><div class="row"><input id="pt-newer" class="grow" type="text" placeholder="Neue Fassung: Ordner oder ZIP" aria-label="Neue Fassung" spellcheck="false"><button type="button" id="pt-newer-go" class="btn">Vorbereiten</button></div>
-      <button type="button" id="pt-newer-zip" class="btn tiny">ZIP auswählen</button><input id="pt-newer-file" type="file" accept=".zip" class="hidden"></div>
+    <div class="pt-head"><h2 id="pt-title">Deepdive</h2><button type="button" id="pt-dive-close" title="Schließt das Paket. Nicht übernommene Bearbeitungen gehen verloren." class="btn tiny" aria-label="Paket schließen">✕</button></div>
+    <div class="action-row"><button type="button" id="pt-check" title="Sucht fehlende Modelle und Texturen, doppelte Stellen und Objekte unter Orthos. Ändert nichts." class="btn">Prüfen</button><button type="button" id="pt-update" title="Ersetzt das Paket durch eine neuere Fassung. Schalter und Verschiebungen bleiben." class="btn">Aktualisieren …</button><button type="button" id="pt-split" title="Löst Landmarken aus ihrer Gruppe, alle oder nur einzelne. Sie bleiben im Set." class="btn">Gruppe aufteilen …</button></div>
+    <div id="pt-newer-box" class="hidden"><div class="row"><input id="pt-newer" class="grow" type="text" placeholder="Neue Fassung: Ordner oder ZIP" aria-label="Neue Fassung" spellcheck="false"><button type="button" id="pt-newer-go" title="Bereitet die neue Fassung vor. Eingesetzt wird sie erst beim Import." class="btn">Vorbereiten</button></div>
+      <button type="button" class="btn tiny browse hidden" data-for="pt-newer" title="Ordner mit der neuen Fassung auswählen.">Ordner auswählen …</button><button type="button" id="pt-newer-zip" title="Neue Fassung als ZIP-Datei auswählen." class="btn tiny">ZIP auswählen</button><input id="pt-newer-file" type="file" accept=".zip" class="hidden"></div>
+    <div id="pt-marks" class="card hidden"><b id="pt-marks-count"></b><div class="row wrap">
+      <button type="button" class="btn tiny" data-marks="on" title="Merkt alle ausgewählten Objekte zum Einschalten vor.">Einschalten</button>
+      <button type="button" class="btn tiny" data-marks="off" title="Merkt alle ausgewählten Objekte zum Ausschalten vor.">Ausschalten</button>
+      <button type="button" class="btn tiny primary" data-marks="extract" title="Legt die Auswahl als eigenes Paket an und schaltet sie hier aus. Lässt sich unter „Änderungen“ zurücknehmen.">Extrahieren …</button>
+      <button type="button" class="btn tiny" data-marks="single" title="Löst die ausgewählten Landmarken aus ihrer Gruppe. Sie bleiben im Set.">Herauslösen</button>
+      <button type="button" class="btn tiny" data-marks="none" title="Hebt die Auswahl auf, an den Objekten ändert sich nichts.">Auswahl aufheben</button></div></div>
     <div id="pt-notes" class="muted small"></div>
+    <div class="muted small">Mehrere auswählen: Strg oder Umschalt halten und klicken, hier oder auf der Karte.</div>
     <ul id="pt-tree" class="pt-tree"></ul>
   </section>
 
@@ -548,7 +555,7 @@
               <option value="fms">X-Plane FMS und GPS (.fms)</option><option value="lnmpln">Little Navmap (.lnmpln)</option>
               <option value="pln">MSFS und FSX (.pln)</option><option value="fpl">Garmin, ForeFlight (.fpl)</option>
               <option value="gpx">GPX (.gpx)</option><option value="kml">Google Earth (.kml)</option></select>
-            <button id="rt-export" class="btn">Exportieren</button>
+            <button id="rt-export" class="btn" title="Speichert den Flugplan in diesem Format. Ort und Namen wählst du selbst.">Exportieren</button>
           </div>
           <button id="rt-fms" class="btn wide" title="Speichert die Route in „Output/FMS plans“. Im Simulator lässt sie sich dann im FMS oder GPS laden.">In das FMS von X-Plane laden</button>
         </div>
@@ -608,7 +615,7 @@
           <div class="row"><span id="rt-step" class="muted small grow"></span><button id="rt-cancel" class="btn tiny">Abbrechen</button></div></div>
         <button id="rt-import" class="btn primary wide hidden">In X-Plane importieren</button>
         <div id="rt-actions" class="action-row">
-          <button id="rt-plan" class="btn">Prüfen</button>
+          <button id="rt-plan" title="Prüft Gelände, vorhandene Orthos und Bildquellen. Erzeugt noch nichts." class="btn">Prüfen</button>
           <button id="rt-build" class="btn accent">Erzeugen</button>
           <button id="rt-both" class="btn accent">Erzeugen + importieren</button>
         </div>
@@ -623,9 +630,9 @@
           <div class="step-row"><button type="button" class="step-no" data-done="pt-check" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-check" aria-expanded="false" aria-controls="body-pt-check"><span class="step-title">Szenerien prüfen</span><span class="step-sub muted small">Reihenfolge, doppelte und fehlende Pakete</span></button></h3></div>
           <div class="step-body" id="body-pt-check">
             <div id="si-info" class="muted small">Prüft die scenery_packs.ini auf falsche Reihenfolge, doppelte und fehlende Pakete.</div>
-            <button id="si-check" class="btn wide">Szenerie-Check starten</button>
+            <button id="si-check" title="Prüft Reihenfolge, doppelte und fehlende Pakete. Ändert noch nichts." class="btn wide">Szenerie-Check starten</button>
             <ul id="si-list" class="rt-tiles"></ul>
-            <button id="si-fix" class="btn primary wide hidden">Korrektur übernehmen</button>
+            <button id="si-fix" title="Schreibt die angekreuzten Korrekturen in die scenery_packs.ini. Die vorige Fassung bleibt als .bak liegen." class="btn primary wide hidden">Korrektur übernehmen</button>
           </div>
         </section>
         <section class="step" id="step-pt-list">
@@ -634,28 +641,29 @@
             <input id="pt-filter" type="search" placeholder="Pakete filtern" aria-label="Pakete filtern">
             <ul id="pt-list" class="list lm-list pt-list"></ul>
             <div id="pt-list-info" class="muted small"></div>
-            <button type="button" id="pt-list-reset" class="btn tiny hidden">Liste zurücksetzen</button>
+            <button type="button" id="pt-list-reset" title="Verwirft alle noch nicht übernommenen Schalter und Verschiebungen dieser Liste." class="btn tiny hidden">Liste zurücksetzen</button>
           </div>
         </section>
         <section class="step" id="step-pt-merge">
           <div class="step-row"><button type="button" class="step-no" data-done="pt-merge" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-merge" aria-expanded="false" aria-controls="body-pt-merge"><span class="step-title">Pakete zusammenführen</span><span class="step-sub muted small">ZIP oder Ordner</span></button></h3></div>
           <div class="step-body" id="body-pt-merge">
             <select id="pt-merge-pick" aria-label="Paket aus X-Plane hinzufügen"></select>
-            <div class="row"><input id="pt-source" class="grow" type="text" placeholder="Ordner oder ZIP" aria-label="Ordner oder ZIP" spellcheck="false"><button type="button" id="pt-source-add" class="btn">Hinzufügen</button></div>
-            <button type="button" id="pt-source-zip" class="btn wide">+ ZIP auswählen</button><input id="pt-source-file" type="file" accept=".zip" class="hidden">
+            <div class="row"><input id="pt-source" class="grow" type="text" placeholder="Ordner oder ZIP" aria-label="Ordner oder ZIP" spellcheck="false"><button type="button" id="pt-source-add" title="Nimmt diesen Ordner oder dieses ZIP in die Auswahl auf." class="btn">Hinzufügen</button></div>
+            <div class="pt-pickers"><button type="button" class="btn browse hidden" data-for="pt-source" title="Ordner eines Pakets auswählen.">Ordner auswählen …</button><button type="button" id="pt-source-zip" title="ZIP-Datei mit einem Paket auswählen." class="btn wide">+ ZIP auswählen</button><input id="pt-source-file" type="file" accept=".zip" class="hidden"></div>
             <ul id="pt-sources" class="list lm-list"></ul>
             <label class="check"><input type="radio" name="pt-to" id="pt-to-set" checked> in mein Landmarken-Set</label>
             <label class="check"><input type="radio" name="pt-to" id="pt-to-new"> als neues Paket</label>
             <input id="pt-name" class="hidden" type="text" maxlength="60" placeholder="Name des neuen Pakets" aria-label="Name des neuen Pakets">
-            <button type="button" id="pt-merge" class="btn accent wide" disabled>Zusammenführen</button>
+            <button type="button" id="pt-merge" title="Führt die ausgewählten Pakete zusammen. Die Quellen werden ausgeschaltet, nicht gelöscht." class="btn accent wide" disabled>Zusammenführen</button>
             <div class="muted small">Die Quellen werden ausgeschaltet, nicht gelöscht.</div>
           </div>
         </section>
         <section class="step" id="step-pt-dive">
           <div class="step-row"><button type="button" class="step-no" data-done="pt-dive" aria-pressed="false" title="Als erledigt markieren oder wieder öffnen"></button><h3><button type="button" class="step-head" data-go="pt-dive" aria-expanded="false" aria-controls="body-pt-dive"><span class="step-title">Deepdive</span><span class="step-sub muted small">Paket öffnen und einzeln bearbeiten</span></button></h3></div>
           <div class="step-body" id="body-pt-dive">
-            <div class="row"><input id="pt-dive-path" class="grow" type="text" placeholder="Ordner oder ZIP" aria-label="Paket zum Öffnen" spellcheck="false"><button type="button" id="pt-dive-open" class="btn">Öffnen</button></div>
-            <button type="button" id="pt-dive-zip" class="btn wide">ZIP auswählen</button><input id="pt-dive-file" type="file" accept=".zip" class="hidden">
+            <label>Paket aus X-Plane <select id="pt-dive-pick" title="Öffnet eines der Pakete in Custom Scenery."></select></label>
+            <div class="row"><input id="pt-dive-path" class="grow" type="text" placeholder="Ordner oder ZIP" aria-label="Paket zum Öffnen" spellcheck="false"><button type="button" id="pt-dive-open" title="Öffnet das Paket und zeigt jedes Objekt in der Liste und auf der Karte." class="btn">Öffnen</button></div>
+            <div class="pt-pickers"><button type="button" class="btn browse hidden" data-for="pt-dive-path" title="Ordner eines Pakets auswählen und öffnen.">Ordner auswählen …</button><button type="button" id="pt-dive-zip" title="ZIP-Datei auswählen und ansehen. Bearbeiten lässt sich ein Paket erst in Custom Scenery." class="btn wide">ZIP auswählen</button><input id="pt-dive-file" type="file" accept=".zip" class="hidden"></div>
             <div class="muted small">Oder in Schritt 2 auf den Namen eines Pakets klicken.</div>
           </div>
         </section>
@@ -663,7 +671,7 @@
       <div class="foot">
         <b id="pt-count">0 Änderungen vorgemerkt</b>
         <div class="muted small">Jede lässt sich unter „Änderungen“ zurücknehmen.</div>
-        <button type="button" id="pt-apply" class="btn accent wide" disabled>Übernehmen</button>
+        <button type="button" id="pt-apply" title="Fasst alles Vorgemerkte zu einer Änderung zusammen. Danach entscheidest du, ob sie importiert wird." class="btn accent wide" disabled>Übernehmen</button>
       </div>
     </section>
     <section class="area" id="area-changes">

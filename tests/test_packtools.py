@@ -624,3 +624,68 @@ def test_a_locked_state_file_is_not_an_empty_state(st, monkeypatch):
         with pytest.raises(OSError):
             landmarks.load_state()
     assert landmarks.load_state()["off"] == ["x"]
+
+
+# ------------------------------------------------------------------ 0.15.1: Extrahieren, mehrere Pakete, Aufräumen nach dem Import
+
+def test_extract_makes_an_own_pack_and_switches_off(st):
+    p = three(st.cs)
+    original = tree(p)
+    r = packtools_api.api_extract(st, {"source": str(p), "keys": [A, C], "name": "Nur zwei"})
+    assert not (st.cs / "Nur zwei").exists() and tree(p) == original, "vor dem Import ändert sich nichts"
+    ident = bring(st, r)
+    new = st.cs / "Nur zwei"
+    assert sorted(i.path for i in read_dsf(new / REL).items) == ["objects/halle.fac", "objects/turm.obj"]
+    assert (new / "objects" / "turm.obj").is_file() and (new / "objects" / "turm.png").read_bytes() == b"bild"
+    assert "sim/exclude_obj" in dict(read_dsf(new / REL).properties), "die Ausschlusszone am Turm zieht mit um"
+    assert [x["on"] for x in opened(st, p)["items"]] == [False, True, False]
+    assert line("Nur zwei") in scenery_ini.read(st.root)
+    undo(st, ident)
+    assert tree(p) == original and not new.exists() and line("Nur zwei") not in scenery_ini.read(st.root)
+
+
+def test_extract_keeps_a_moved_place_and_other_files_stay_behind(st):
+    p = three(st.cs)
+    (p / "objects" / "gross.png").write_bytes(b"x" * 1000)
+    dive(st, p, moved={A: {"lat": 50.25, "lon": 7.25, "heading": 30}})
+    bring(st, packtools_api.api_extract(st, {"source": str(p), "keys": [A], "name": "Turm"}))
+    it, = read_dsf(st.cs / "Turm" / REL).items
+    assert (round(it.lon, 4), round(it.lat, 4), round(it.heading)) == (7.25, 50.25, 30)
+    assert not (st.cs / "Turm" / "objects" / "gross.png").exists()
+
+
+def test_extract_from_the_own_set(st, tmp_path):
+    ids, _ = grouped_set(st, tmp_path)
+    pack = landmark_pack.folder(st.root)
+    ident = bring(st, packtools_api.api_extract(st, {"source": str(pack), "keys": ids[:2], "name": "Zwei Schleusen"}))
+    marker = json.loads((st.cs / "Zwei Schleusen" / landmarks.MARKER).read_text(encoding="utf-8"))
+    assert sorted(marker["landmarks"]) == sorted(ids[:2]) and len(placed_in_set(st)) == 2
+    undo(st, ident)
+    assert len(placed_in_set(st)) == 4 and not (st.cs / "Zwei Schleusen").exists()
+    with pytest.raises(ValueError, match="alle"):
+        packtools_api.api_extract(st, {"source": str(pack), "keys": ids, "name": "Alles"})
+
+
+def test_a_folder_with_several_packs_asks_which(st, tmp_path):
+    one_tower(tmp_path / "viele", "Nord")
+    one_tower(tmp_path / "viele", "West")
+    packs = opened(st, tmp_path / "viele")["packs"]
+    assert [p["name"] for p in packs] == ["Nord", "West"] and opened(st, packs[1]["folder"])["title"] == "West"
+
+
+def test_list_is_tidied_after_an_import_and_can_be_taken_back(st, tmp_path):
+    from airportbuilder import changes_api
+    one_tower(st.cs, "Nord")
+    away = tmp_path / "Laufwerk" / "zOrtho4XP_+50+007"
+    f = put_ini(st, line("Nord"), line("Nord"), line("Gelöscht"), f"SCENERY_PACK {away}/")
+    was = f.read_bytes()
+    changes_api.tidy_ini(st)
+    now = scenery_ini.read(st.root)
+    assert now.count(line("Nord")) == 1 and line("Gelöscht") not in now
+    assert f"SCENERY_PACK {away}/" in now, "vielleicht ist nur das Laufwerk nicht angeschlossen"
+    c, = changes.all_changes()
+    assert c["title"].startswith("scenery_packs.ini aufgeräumt")
+    changes_api.tidy_ini(st)
+    assert len(changes.all_changes()) == 1, "ohne Anlass entsteht kein Eintrag"
+    undo(st, c["id"])
+    assert f.read_bytes() == was

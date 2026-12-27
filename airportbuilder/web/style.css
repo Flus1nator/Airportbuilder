@@ -562,6 +562,11 @@ path.ot-sel-pack { fill: none; }
 .pt-tree { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 0; }
 .pt-tree li, .pt-list li { display: flex; gap: 8px; align-items: center; }
 .pt-tree li { padding: 7px 10px; margin: 0 0 5px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+.pt-tree li.marked { border-color: var(--accent); background: #1c2f49; }
+.pt-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.pt-pickers .btn { width: 100%; margin: 0; }
+#pt-marks { margin: 0; }
+.pt-tree { user-select: none; -webkit-user-select: none; }
 .pt-tree li.sel { border-color: var(--accent); }
 .pt-tree input[type=checkbox] { width: auto; margin: 0; }
 .pt-tree .pt-l0 .lm-go { font-weight: 600; }
