@@ -1,5 +1,5 @@
-/* „Mit Claude“ in den Reitern „Landmarken“, „Orthos“ und „Route“: Art anmelden, Ergebnis einsetzen und zurücknehmen.
-   Braucht AB_task (claude_task.js) und die Skripte der drei Reiter. Es wird nichts gestartet oder importiert. */
+/* „Mit Claude“ in den Reitern „Landmarken“, „Orthos“, „Route“ und „Tools“: Art anmelden, Ergebnis einsetzen und zurücknehmen.
+   Braucht AB_task (claude_task.js) und die Skripte dieser Reiter. Es wird nichts gestartet oder importiert. */
 "use strict";
 
 (() => {
@@ -118,6 +118,28 @@
         setRules(before.rules);
         RT.zl = before.zl;
         drawQuality(); showRoute();
+      };
+    },
+  });
+
+  // ---------------------------------------------------------------- Brücken und Gelände („Tools“)
+  window.AB_task.register("tools", {
+    kind: "bridges",
+    ref: () => ({ bbox: view(3) }),
+    look(o) {
+      look.clearLayers();
+      const line = L.polyline(o.line, { color: "#ffd45e", weight: 6, interactive: false }).addTo(look);
+      map.fitBounds(line.getBounds(), { padding: [80, 80], maxZoom: 17 });
+    },
+    async take(result) {
+      look.clearLayers();
+      await ptOffer(result, "Das Gelände an den Brücken ist vorbereitet. Es wird erst mit „Jetzt importieren“ in deine Ortho-Kachel eingesetzt.");
+      return async () => {
+        const c = (await api("/api/changes", {})).changes.find((x) => x.id === result.change.id);
+        if (c?.groups.some((g) => g.state === "importiert")) throw new Error("Die Änderung ist schon importiert. Du nimmst sie im Reiter „Änderungen“ zurück.");
+        if (c) await followTask(() => api("/api/changes/undo", { id: c.id, groups: c.groups.map((g) => g.key), mode: "delete" }), "Wird gelöscht …");
+        await ptLoad();
+        ptDraw();
       };
     },
   });
