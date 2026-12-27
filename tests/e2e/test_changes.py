@@ -78,7 +78,7 @@ def test_import_backup_and_delete_by_group(ui, app, tmp_path):
     assert ui.text(f'{ui.card(cid)} [data-do="import"]') == "Wieder importieren"
     ui.do(cid, "import")
     ui.job_done()
-    assert sorted(app.packs()) == sorted(orthos + overlay) and overlay[0] not in names(backup)
+    assert sorted(app.packs()) == sorted(orthos + overlay)           # die Overlays liegen im gemeinsamen Ordner, die Kopie im Backup bleibt bis zum Löschen
 
     ui.choose(cid, orthos=True, overlays=False, flightplan=False)             # Orthos endgültig löschen, erst abgebrochen
     ui.do(cid, "delete")

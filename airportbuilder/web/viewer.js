@@ -308,6 +308,12 @@ function selectField(item, point) {
     l.append(i);
     return l;
   }));
+  if (item.kind === "sign") {
+    const l = document.createElement("label"), pick = document.createElement("select");
+    pick.id = "vf-preset"; l.append("Vorlage ", pick);
+    window.AB_signs.fill(pick, box.querySelector("[data-key=text]"));
+    box.prepend(l);
+  }
   $("#vf-move").classList.toggle("hidden", item.kind === "runway" || !!item.edge);
   $("#vf-remove").classList.toggle("hidden", item.kind === "runway");
 }

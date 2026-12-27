@@ -68,4 +68,15 @@ WISHES: list[tuple[str, str]] = [
     ("0.15.1 F12 Aus anderer Szenerie übernehmen", "test_airfield.py::test_take_lines_and_signs_from_another_scenery"),
     ("0.15.1 F13 Bäume im Umkreis", "test_airfield.py::test_toggles_radius_and_trees"),
     ("0.15.1 F14 Eigene Baumflächen", "test_airfield.py::test_own_tree_area"),
+    # 0.16.0
+    ("0.16 G2 Großes Paket nach Kartenausschnitt", "test_deepdive.py::test_everything_in_the_map_section"),
+    ("0.16 G3 Abbrechen", "test_deepdive.py::test_hanging_pack_can_be_cancelled"),
+    ("0.16 G5 Vorlagen für Schilder", "test_airfield.py::test_new_sign_and_line_on_the_map"),
+    ("0.16 G6 Overlays zusammenlegen", "test_deepdive.py::test_own_overlays_are_joined"),
+    ("0.16 G7 Mehrere Pakete, Auswahl in 3D", "test_deepdive.py::test_delete_and_show_together_in_3d"),
+    ("0.16 G8 Ebenen wählen", "test_deepdive.py::test_several_packs_with_chosen_levels"),
+    ("0.16 G10 Gruppe aus mehreren Paketen", "test_deepdive.py::test_group_moves_into_the_landmark_set"),
+    ("0.16 G11 Prüfregeln", "test_deepdive.py::test_collision_is_compared_side_by_side_and_one_goes"),
+    ("0.16 G12 Reparieren und vergleichen", "test_deepdive.py::test_steps_through_the_pairs"),
+    ("0.16 G13 Brücken mit Claude", "test_bridges.py::test_bridge_changes_the_terrain_after_the_import"),
 ]

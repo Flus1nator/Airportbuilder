@@ -50,7 +50,7 @@ def test_closed_view_stops_loading(ui):
     take_a_building(ui)
     held, stopped = [], []
     ui.page.on("requestfailed", lambda r: stopped.append(r.url) if "/api/tex?" in r.url else None)
-    ui.page.route("**/api/tex?*", held.append)                       # hängt, bis die Seite selbst abbricht
+    ui.page.route("**/api/tex?*", lambda r: held.append(r))                       # hängt, bis die Seite selbst abbricht
     with ui.page.expect_request("**/api/tex?*"):
         ui.click("#ct-take")
     assert ui.page.evaluate("() => AB3D.loading()")

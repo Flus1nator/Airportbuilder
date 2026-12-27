@@ -11,10 +11,10 @@ from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterable
 
-from . import changes, changes_api, custompack, landmark_groups, landmark_import, landmark_pack, landmarks, landmarks_api, links, pack_edit, pack_items, scenery_ini, userlib
-from .base import Assets, _find_file
+from . import changes, changes_api, custompack, landmark_groups, landmark_import, landmark_pack, landmarks, landmarks_api, links, pack_check, pack_collect, pack_edit, pack_groups, pack_items, scenery_ini, work
 from .dsf import find_dsftool, tile_name, tile_of
 from .geo import distance_m
+from .ortho_plan import OVERLAY_PACK
 from .pack_items import PackInfo, PackItem
 
 if TYPE_CHECKING:
@@ -129,6 +129,7 @@ def _prepared(st: "AppState", title: str, fill) -> dict:
     c = changes.new(st.settings, st.root, title)
     try:
         notes = fill(c) or []
+        work.step()                             # abgebrochen: nichts davon bleibt liegen
     except BaseException:
         changes.discard(c)
         raise
@@ -277,10 +278,44 @@ def _new_name(st: "AppState", body: dict) -> str:
     return name
 
 
+_OVERLAYS = re.compile(rf"^{OVERLAY_PACK}(_\d+)?$", re.IGNORECASE)
+
+
+def api_overlays(st: "AppState", body: dict) -> dict:
+    """Alle eigenen Overlays in das eine Paket yAirportbuilder_Overlays zusammenlegen, Datei für Datei und damit samt Straßen."""
+    _busy(st)
+    main = st.root / "Custom Scenery" / OVERLAY_PACK
+    rows = [r for r in _rows(st.root) if r["folder"] and _OVERLAYS.match(r["name"]) and not r["missing"] and not links.same(Path(r["folder"]), main)]
+    if not (rows := [r for r in rows if r["on"]]):
+        raise ValueError(f"Es gibt nur ein Paket mit eigenen Overlays („{OVERLAY_PACK}“). Zusammenzulegen ist nichts.")
+
+    def fill(c: changes.Change) -> list[str]:
+        out, notes, there = c.folder / "pakete" / OVERLAY_PACK, [], pack_items.dsf_files(main) if main.is_dir() else {}
+        have = {Path(rel).name for rel in there}
+        for r in rows:
+            for rel, f in pack_items.dsf_files(Path(r["folder"])).items():
+                if f.name in have:
+                    notes.append(f"{f.stem} steht schon im gemeinsamen Paket. Die Fassung aus „{r['name']}“ bleibt dort liegen.")
+                    continue
+                work.step(f"{r['name']}: {f.stem}")
+                have.add(f.name)
+                (out / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, out / rel)
+        n = len(list(out.rglob("*.dsf"))) if out.is_dir() else 0
+        old, new = _switched(st.root, [], [r["key"] for r in rows], [])
+        changes.set_packs(c, old, new, [], count=f"{len(rows)} Pakete ausgeschaltet")
+        if n:
+            changes.set_group(c, "overlays", [out], f"{n} Kacheln")
+        return notes
+    return _prepared(st, "Overlays zusammenlegen", fill)
+
+
 def api_merge(st: "AppState", body: dict) -> dict:
     """{sources, target: "set" | "neu", name}. Die Quellen werden ausgeschaltet, nie gelöscht."""
     _busy(st)
     st.log_lines.clear()
+    if (names := [Path(str(s)).name for s in body.get("sources") or []]) and all(_OVERLAYS.match(n) for n in names):
+        return api_overlays(st, {})
     infos = _read_sources(st, [str(s) for s in body.get("sources") or []])
     if body.get("target") != "neu":
         return _into_set(st, infos)
@@ -302,13 +337,21 @@ def api_merge(st: "AppState", body: dict) -> dict:
 
 def _tree(st: "AppState", info: PackInfo) -> dict:
     """Region (Kachel) > Gruppe > Landmarke. Die Oberfläche baut den Baum aus tile und group."""
-    used = {i.group for i in info.items}
+    mine = pack_groups.assign(info)                     # im Deepdive gebildete Gruppen gehen vor
+    group = {i.key: mine[i.key][0] if i.key in mine else i.group for i in info.items}
+    names = {**info.groups, **dict(mine.values())}
+    used = set(group.values())
+    kinds: dict[tuple[str, str], str] = {}
+    for i in info.items:
+        kinds.setdefault((i.path, i.name), "")
+    kinds = {k: pack_groups.kind_of("" if info.own else k[0], k[1]) for k in kinds}
     edits = landmarks.load_state()["edits"] if info.own else {}
     own = landmark_pack.current(st.root) if info.own else {}
     items = [{"key": i.key, "name": i.name, "path": "" if info.own else i.path, "lat": i.lat, "lon": i.lon, "heading": i.heading,
-              "tile": tile_name(i.tile), "group": i.group, "on": i.on, "home": _home(info, i, own, edits)} for i in info.items]
+              "tile": tile_name(i.tile), "group": group[i.key], "kind": kinds[i.path, i.name], "on": i.on, "home": _home(info, i, own, edits)} for i in info.items]
     return {"title": info.title, "folder": str(info.folder), "own": info.own, "items": items, "notes": info.notes,
-            "groups": [{"id": k, "name": v} for k, v in info.groups.items() if k in used],
+            "groups": [{"id": k, "name": v} for k, v in names.items() if k in used],
+            "area": pack_groups.area_of(info.folder, info.own, "" if info.own else pack_items.kind(info.folder)), "partial": info.partial,
             "installed": not info.own and links.same(info.folder.parent, st.root / "Custom Scenery"),
             "locked": "" if info.own else _why_locked(info.folder)}
 
@@ -333,117 +376,74 @@ def _why_locked(pack: Path) -> str:
     return ""
 
 
-def _open(st: "AppState", source: str, prefer: str = "") -> PackInfo:
+def _open(st: "AppState", source: str, prefer: str = "", **part) -> PackInfo:
+    """part: area, only oder limit, siehe pack_items.read."""
     if not source.strip():
         raise ValueError("Bitte ein Paket auswählen.")
-    return pack_items.read(source, st, prefer)
+    return pack_items.read(source, st, prefer, **part)
+
+
+def api_around(st: "AppState", body: dict) -> dict:
+    """Eingeschaltete Pakete, die im Kartenausschnitt eine Kachel haben."""
+    area, out = pack_items.area_of(body.get("area")), []
+    if area is None:
+        raise ValueError("Der Kartenausschnitt fehlt.")
+    for r in _rows(st.root):
+        if not r["on"] or r["fixed"] or r["missing"] or _type(r, st.root) not in ("set", "overlay", "airport"):
+            continue
+        work.step(r["name"])
+        if _type(r, st.root) == "set" or pack_items.in_area(Path(r["folder"]), area):
+            out.append({"folder": r["folder"], "name": r["name"]})
+    return {"packs": out}
 
 
 def api_open(st: "AppState", body: dict) -> dict:
     source = str(body.get("source") or "")
     if source.strip() and (packs := pack_items.choices(source, st)):
         return {"packs": packs}
-    info = _open(st, source)
+    area = pack_items.area_of(body.get("area"))
+    try:
+        info = _open(st, source, area=area, limit=True)
+    except pack_items.TooBig as ex:                     # die Oberfläche fragt nach dem Kartenausschnitt
+        return {"big": str(ex)}
     if not info.items:
+        if area:
+            return {"empty": f"Im Kartenausschnitt stehen keine Objekte aus „{info.title}“."}
         raise ValueError(f"In „{info.title}“ stehen keine einzelnen Objekte.")
     return _tree(st, info)
 
 
-def _state_of(assets: Assets, path: str) -> str:
-    """„Modell fehlt“, „Textur fehlt“ oder ""."""
-    f = assets.resolve(path)
-    if f is None:
-        return "Modell fehlt"
-    try:
-        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return "Modell nicht lesbar"
-    for tok in (x.split(None, 1) for x in lines):
-        if len(tok) == 2 and tok[0] in ("TEXTURE", "TEXTURE_LIT"):
-            t = f.parent / tok[1].strip().replace("\\", "/")
-            if not any(p.is_file() for p in (t, t.with_suffix(".dds"), t.with_suffix(".png"))) and _find_file(f.parent, tok[1].strip().replace("\\", "/")) is None:
-                return "Textur fehlt"
-    return ""
-
-
-def _models(e: dict) -> list[str]:
-    """Modelle einer eigenen Landmarke. Berechnete Körper (ohne item und raw) entstehen beim Bauen und fehlen nie."""
-    if e.get("raw"):
-        return [r["path"] for r in e["raw"]]
-    try:
-        return [userlib.load_item(e["item"])["obj"]] if e.get("item") else []
-    except ValueError:
-        return ["(fehlt)"]
-
-
-def api_check(st: "AppState", body: dict) -> dict:
-    """Fehlende Dateien, doppelte Stellen und Objekte, die unter Orthos verschwinden. Ändert nichts."""
-    info = _open(st, str(body.get("source") or ""))
-    found: dict[str, str] = {}
-    files: dict[str, str] = {}
-    assets = Assets(st.root, st.library(), info.folder)
-    cells: dict[tuple[int, int], list[PackItem]] = defaultdict(list)
-    own = landmark_pack.current(st.root) if info.own else {}
-    for i in info.items:
-        for path in _models(own[i.key]) if info.own else [i.path]:
-            if path not in files:
-                files[path] = _state_of(assets, path)
-            if files[path]:
-                found.setdefault(i.key, files[path])
-        cells[math.floor(i.lat / 1e-3), math.floor(i.lon / 1e-3)].append(i)
-    for (y, x), here in cells.items():
-        near = [b for dy in (-1, 0, 1) for dx in (-1, 0, 1) for b in cells.get((y + dy, x + dx), ())]
-        for a in here:
-            if a.key not in found and a.on and any(b is not a and b.on and distance_m((a.lon, a.lat), (b.lon, b.lat)) < 1.0 and b.name == a.name for b in near):
-                found[a.key] = "doppelt"
-    hidden = _under_mesh(st.root, info.folder)
-    for i in info.items:
-        if tile_name(i.tile) in hidden:
-            found.setdefault(i.key, "unter Orthos")
-    notes = [f"{tile}: „{by}“ steht in der scenery_packs.ini weiter oben und verdeckt dieses Paket. Bitte das Paket darüber einordnen." for tile, by in sorted(hidden.items())]
-    return {"items": found, "notes": notes}
-
-
-def _under_mesh(root: Path, pack: Path) -> dict[str, str]:
-    """{Kachel: Geländepaket}, das vor diesem Paket geladen wird."""
-    out: dict[str, str] = {}
-    for r in _rows(root):
-        if r["fixed"] or r["missing"]:
-            continue
-        p = Path(r["folder"])
-        if links.same(p, pack):
-            return out
-        if r["on"]:
-            for t in scenery_ini.classify(p)[1]:
-                out.setdefault(t, p.name)
-    return {}                                   # steht nicht in der Liste: keine Aussage
-
-
 # ------------------------------------------------------------------ Deepdive: anwenden
 
-def _wanted(info: PackInfo, body: dict) -> tuple[set[str], dict[str, tuple[float, float, float]]]:
-    """(alles, was aus sein soll, neue Lagen als (Länge, Breite, Kurs))"""
-    keys = {i.key: i for i in info.items}
+def _wanted(info: PackInfo, body: dict) -> tuple[set[str], dict[str, tuple[float, float, float]], set[str]]:
+    """(alles, was aus sein soll, neue Lagen als (Länge, Breite, Kurs), was gelöscht wird)"""
+    was = {i.key for i in info.items if not i.on} if info.own else pack_items.standing(info.folder)[0]
+    hidden = set() if info.own else pack_items.standing(info.folder)[2]
+    deleted = {str(k) for k in body.get("deleted") or []}
     off = {str(k) for k in body.get("off") or []}
+    if "on" in body:
+        off |= was - {str(k) for k in body["on"]}
+    off |= deleted | hidden
     moved = {}
     for k, v in (body.get("moved") or {}).items():
         lat, lon, heading = (float(v[n]) for n in ("lat", "lon", "heading"))
         if not all(map(math.isfinite, (lat, lon, heading))) or not (-85 <= lat <= 85 and -180 <= lon < 180):
             raise ValueError("Diese Stelle ist ungültig.")
         moved[str(k)] = (lon, lat, heading % 360)
+    keys = {i.key for i in info.items} | was | hidden
     if unknown := [k for k in (*off, *moved) if k not in keys]:
         raise ValueError(f"Den Eintrag {unknown[0]} gibt es in diesem Paket nicht mehr. Bitte das Paket neu öffnen.")
-    return off, moved
+    return off, moved, deleted
 
 
-def _summary(info: PackInfo, off: set[str], moved: dict, singles: int = 0) -> str:
-    was = {i.key for i in info.items if not i.on}
-    parts = [(len(off - was), "aus"), (len(was - off), "wieder an"), (len(moved), "verschoben"), (singles, "herausgelöst")]
-    return ", ".join(f"{n} {w}" for n, w in parts if n)
+def _summary(was: set[str], off: set[str], moved: dict, singles: int = 0, deleted: int = 0) -> str:
+    parts = [(deleted, "gelöscht"), (len(off - was), "aus"), (len(was - off) - deleted if deleted else len(was - off), "wieder an"), (len(moved), "verschoben"), (singles, "herausgelöst")]
+    return ", ".join(f"{n} {w}" for n, w in parts if n > 0)
 
 
-def _apply_own(st: "AppState", info: PackInfo, body: dict) -> dict:
-    off, moved = _wanted(info, body)
+def _own_edits(st: "AppState", info: PackInfo, body: dict) -> tuple[dict, dict, str]:
+    """(Einträge vorher, nachher, Zusammenfassung) für das eigene Landmarken-Set."""
+    off, moved, deleted = _wanted(info, body)
     edits, before, after = landmarks.load_state()["edits"], {}, {}
     own = landmark_pack.current(st.root) if moved else {}
     single: set[str] = set()
@@ -457,6 +457,8 @@ def _apply_own(st: "AppState", info: PackInfo, body: dict) -> dict:
         new = {k: v for k, v in old.items() if k != "off"}
         if i.key in off:
             new["off"] = True
+        if i.key in deleted:
+            new["deleted"] = True
         if i.key in moved:
             lon, lat, heading = moved[i.key]
             e = own[i.key]
@@ -465,44 +467,78 @@ def _apply_own(st: "AppState", info: PackInfo, body: dict) -> dict:
             new["alone"] = True
         if new != old:
             before[i.key], after[i.key] = old or None, new or None
-    if not after:
-        raise ValueError("Es wurde nichts geändert.")
-    if all((after.get(i.key, edits.get(i.key)) or {}).get("off") for i in info.items):
+    if after and all((after.get(i.key, edits.get(i.key)) or {}).get("off") for i in info.items):
         raise ValueError("Alle Landmarken wären aus. Schalte dafür das ganze Paket in Schritt 2 aus.")
-    count = _summary(info, off, {k: 1 for k in moved if k in after}, len(single))
-    return _prepared(st, "Landmarken-Set bearbeitet", lambda c: changes.set_edits(c, before, after, {i.key: i.name for i in info.items}, count))
+    return before, after, _summary({i.key for i in info.items if not i.on}, off, {k: 1 for k in moved if k in after}, len(single), len(deleted))
+
+
+def _foreign_edits(st: "AppState", info: PackInfo, body: dict, c: changes.Change) -> tuple[Path | None, str]:
+    """Nebenkopie der geänderten Dateien eines fremden Pakets. Ohne Unterschied None."""
+    if body.get("split"):
+        raise ValueError("Aufteilen geht nur bei Gruppen in deinem eigenen Landmarken-Set.")
+    if not links.same(info.folder.parent, st.root / "Custom Scenery"):
+        raise ValueError("Bearbeiten lässt sich nur ein Paket in „Custom Scenery“. Dieses hier zuerst mit Schritt 3 übernehmen.")
+    off, moved, deleted = _wanted(info, body)
+    was, places, gone = pack_items.standing(info.folder)
+    moved = {k: v for k, v in {**places, **moved}.items() if not _at_home(info, k, v)}      # frühere Verschiebungen bleiben
+    new = c.folder / "pakete" / info.folder.name
+    new.parent.mkdir(parents=True, exist_ok=True)
+    changed = pack_edit.rewrite(info.folder, new, off, moved, _tool(st), gone | deleted)
+    return new if changed else None, _summary(was - gone, off - gone - deleted, moved, 0, len(deleted))
+
+
+def _touched(body: dict) -> set[str]:
+    """Dateinamen der DSF, von denen eine Bearbeitung handelt."""
+    keys = [*(body.get("off") or []), *(body.get("on") or []), *(body.get("moved") or {}), *(body.get("deleted") or []), *(body.get("keys") or [])]
+    return {str(k).rpartition(":")[0] for k in keys}
 
 
 def api_apply(st: "AppState", body: dict) -> dict:
-    """{source, off, moved, split}: off ist vollständig, moved nennt nur, was neu verschoben wird."""
+    """{source, on, off, moved, deleted, split} für ein Paket, {packs: [...]} für mehrere in einer Änderung.
+    Ohne on ist off vollständig, sonst nennen beide nur, was sich ändert. moved nennt nur, was neu verschoben wird."""
     _busy(st)
     st.log_lines.clear()
-    info = _open(st, str(body.get("source") or ""))
-    if info.own:
-        return _apply_own(st, info, body)
-    if body.get("split"):
-        raise ValueError("Aufteilen geht nur bei Gruppen in deinem eigenen Landmarken-Set.")
-    if not _tree(st, info)["installed"]:
-        raise ValueError("Bearbeiten lässt sich nur ein Paket in „Custom Scenery“. Dieses hier zuerst mit Schritt 3 übernehmen.")
-    off, moved = _wanted(info, body)
-    moved = {**{i.key: (i.lon, i.lat, i.heading) for i in info.items}, **moved}      # frühere Verschiebungen bleiben
-    moved = {k: v for k, v in moved.items() if not _at_home(info, k, v)}
+    parts = body.get("packs") or [body]
+    infos = [_open(st, str(b.get("source") or ""), only=_touched(b) if "on" in b else None) for b in parts]
+    title = f"{'Landmarken-Set' if infos[0].own else infos[0].title} bearbeitet" if len(infos) == 1 else f"{len(infos)} Pakete bearbeitet"
 
     def fill(c: changes.Change) -> list[str]:
-        new = c.folder / "pakete" / info.folder.name
-        new.parent.mkdir(parents=True, exist_ok=True)
-        if not pack_edit.rewrite(info.folder, new, off, moved, _tool(st)):
+        merges, own, counts = [], None, []
+        for info, b in zip(infos, parts):
+            if info.own:
+                own = _own_edits(st, info, b)
+                counts += [own[2]] if own[1] else []
+            else:
+                new, count = _foreign_edits(st, info, b, c)
+                if new:
+                    merges.append((new, info.folder))
+                    counts.append(count)
+        if not merges and not (own and own[1]):
             raise ValueError("Es wurde nichts geändert.")
-        changes.set_packs(c, [], [], [(new, info.folder)], count=_summary(info, off, moved))
+        count = counts[0] if len(counts) == 1 else f"{len(counts)} Pakete"
+        if merges:
+            changes.set_packs(c, [], [], merges, count=count)
+        if own and own[1]:
+            _add_edits(c, own[0], own[1], {i.key: i.name for i in next(x for x in infos if x.own).items}, count)
         return []
-    return _prepared(st, f"{info.title} bearbeitet", fill)
+    return _prepared(st, title, fill)
+
+
+def _add_edits(c: changes.Change, before: dict, after: dict, names: dict[str, str], count: str) -> None:
+    """Bearbeitung des eigenen Sets zu den Paketen derselben Änderung nehmen."""
+    rest = dict(c["groups"].get("packs") or {})
+    changes.set_edits(c, before, after, names, count)
+    if rest:
+        both = c["groups"]["packs"]
+        both["items"], both["size"] = [*rest["items"], *both["items"]], rest["size"] + both["size"]
+        c.save()
 
 
 def api_extract(st: "AppState", body: dict) -> dict:
     """{source, keys, name}: Die gewählten Objekte als eigenes Paket anlegen und hier ausschalten, zusammen eine Änderung."""
     _busy(st)
     st.log_lines.clear()
-    info, name, tool = _open(st, str(body.get("source") or "")), _new_name(st, body), _tool(st)
+    info, name, tool = _open(st, str(body.get("source") or ""), only=_touched(body)), _new_name(st, body), _tool(st)
     want = list(dict.fromkeys(str(k) for k in body.get("keys") or []))
     by = {i.key: i for i in info.items}
     if not want or any(k not in by for k in want):
@@ -516,19 +552,23 @@ def api_extract(st: "AppState", body: dict) -> dict:
         out.parent.mkdir(parents=True, exist_ok=True)
         pack_edit.extract(info.folder, [pack_edit.shifted(pack_items.placement(info, k), (by[k].lon, by[k].lat, by[k].heading)) for k in want], out, tool)
         merges, notes = [], []
-        if not _tree(st, info)["installed"]:
+        if not links.same(info.folder.parent, st.root / "Custom Scenery"):
             notes.append(f"„{info.title}“ liegt nicht in „Custom Scenery“ und bleibt unverändert.")
         elif why := _why_locked(info.folder):
             notes.append(f"Im Paket „{info.title}“ bleiben die Objekte eingeschaltet und stehen damit doppelt. {why}")
         else:
-            new = c.folder / "quellen" / info.folder.name
-            new.parent.mkdir(parents=True, exist_ok=True)
-            moved = {i.key: (i.lon, i.lat, i.heading) for i in info.items if not _at_home(info, i.key, (i.lon, i.lat, i.heading))}
-            if pack_edit.rewrite(info.folder, new, {i.key for i in info.items if not i.on} | set(want), moved, tool):
-                merges.append((new, info.folder))
+            merges += _out_of_source(c, info, want, tool)
         changes.set_packs(c, [], [], merges, [out], count=count)
         return notes
     return _prepared(st, title, fill)
+
+
+def _out_of_source(c: changes.Change, info: PackInfo, want: Iterable[str], tool: Path) -> list[tuple[Path, Path]]:
+    """Ausgelagerte Objekte in ihrem Paket ausschalten. Alles andere dort bleibt, wie es ist."""
+    new = c.folder / "quellen" / info.folder.name
+    new.parent.mkdir(parents=True, exist_ok=True)
+    off, moved, deleted = pack_items.standing(info.folder)
+    return [(new, info.folder)] if pack_edit.rewrite(info.folder, new, off | set(want), moved, tool, deleted) else []
 
 
 def _extract_own(st: "AppState", c: changes.Change, info: PackInfo, want: list[str], name: str, count: str) -> list[str]:
@@ -653,7 +693,7 @@ def api_update(st: "AppState", body: dict) -> dict:
 
 def api_mesh(st: "AppState", body: dict) -> dict:
     """Netz eines Objekts aus einem fremden Paket, wie /api/landmarks_mesh."""
-    info = _open(st, str(body.get("source") or ""))
+    info = _open(st, str(body.get("source") or ""), only={str(body.get("key")).rpartition(":")[0]})
     i = next((x for x in info.items if x.key == str(body.get("key"))), None)
     if i is None:
         raise ValueError("Den Eintrag gibt es in diesem Paket nicht (mehr).")
@@ -668,11 +708,11 @@ def api_mesh(st: "AppState", body: dict) -> dict:
 def api_take(st: "AppState", body: dict) -> dict:
     """Objekt eines fremden Pakets zum Bearbeiten ins eigene Set übernehmen. Im fremden Paket wird es danach ausgeschaltet."""
     _busy(st)
-    info = _open(st, str(body.get("source") or ""))
+    info = _open(st, str(body.get("source") or ""), only={str(body.get("key") or "").rpartition(":")[0]})
     taken = landmark_import.take(st, info, [str(body.get("key") or "")])
     return {**landmarks_api.api_list(st, {}), "added": [e["id"] for e in taken]}
 
 
-ROUTES = {"/api/packs": api_packs, "/api/packs_list": api_list, "/api/packs_merge": api_merge, "/api/packs_open": api_open,
-          "/api/packs_check": api_check, "/api/packs_apply": api_apply, "/api/packs_extract": api_extract, "/api/packs_update": api_update, "/api/packs_mesh": api_mesh,
-          "/api/packs_take": api_take}
+ROUTES = {"/api/packs": api_packs, "/api/packs_list": api_list, "/api/packs_merge": api_merge, "/api/packs_overlays": api_overlays, "/api/packs_open": api_open,
+          "/api/packs_around": api_around, "/api/packs_apply": api_apply, "/api/packs_extract": api_extract, "/api/packs_update": api_update, "/api/packs_mesh": api_mesh,
+          "/api/packs_take": api_take, **pack_check.ROUTES, **pack_collect.ROUTES}

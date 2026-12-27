@@ -42,7 +42,7 @@ def test_import_then_undo_leaves_no_trace(root, settings):
     assert [x.split("/")[-2] if "/" in x else x for x in listed(root)] == [
         "b_Airportbuilder_Landmarken", "a EDLM", "SCENERY_PACK *GLOBAL_AIRPORTS*", "yAirportbuilder_Overlays",
         "zAirportbuilder_Ortho_+39+002", "zOrtho4XP_+51+007"]
-    assert not c.folder.exists() and all(g["state"] == "importiert" for g in changes.load(c["id"])["groups"].values())
+    assert all(g["state"] == "importiert" for g in changes.load(c["id"])["groups"].values())
     changes.undo_groups(c, ["orthos", "overlays", "landmarks"], "delete", settings, root, lambda m: None)
     assert packs(root) == [] and (root / "Custom Scenery" / "scenery_packs.ini").read_text() == before
     changes.forget(c)

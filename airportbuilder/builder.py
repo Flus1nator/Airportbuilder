@@ -12,13 +12,13 @@ from typing import Callable
 from . import __version__
 from . import custompack, forests, trees, userlib
 from .base import BaseScenery, Resolution, custom_packs, load_base, resolve
-from .aptdat import Airport, extract_airport, global_apt_dat, write_apt_dat
+from .aptdat import Airport, extract_airport, global_apt_dat, replace_airport, write_apt_dat
 from .buildings import Building
 from .dsf import compile_dsf, dsf_text, find_dsftool, group_by_tile, tile_relpath
 from .facades import choose_facade, place
 from .geo import expand_bbox
 from .imports import apply_imports, copy_imports, import_rings
-from .layout import apply_edits, changed
+from .layout import apply_edits, changed, transfer
 from .library import FacadeLibrary, load_library
 from .models import choose_model, is_object
 from .project import Project, collect_buildings
@@ -304,7 +304,7 @@ def _build_into_pack(prep: Prepared, own: Path, airport: Airport, project: Proje
         add.setdefault(t, [])
     if stage:
         folder = custompack.shadow(pack, Path(stage) / pack.name, {tile_relpath(b.tile).as_posix() for b in drop}
-                                   | {tile_relpath(t).as_posix() for t in add})
+                                   | {tile_relpath(t).as_posix() for t in add} | {custompack.APT})
     woods = trees.build_items(plan, folder) if plan else {}
     warnings += plan.warnings if plan else []
     copy_imports(prep.import_dirs, folder, custompack.IMPORTS)
@@ -314,8 +314,7 @@ def _build_into_pack(prep: Prepared, own: Path, airport: Airport, project: Proje
         warnings.append(f"Das eigene Paket „{own.name}“ wurde abgeschaltet, damit nichts doppelt steht. "
                         "Beim Bauen mit einer anderen Ausgangsszenerie wird es wieder aktiv.")
     if changed(project.layout_edits):
-        warnings.append(f"Änderungen an Beleuchtung, Linien und Schildern werden hier nicht übernommen: es gilt die apt.dat von "
-                        f"„{pack.name}“.")
+        warnings += _write_layout(folder, pack, airport, project.layout_edits)
     for w in warnings:
         log("WARNUNG: " + w)
     log(f"Fertig: {folder}  ({len(drop)} Elemente entfernt, {len(prep.buildings)} Gebäude eingesetzt). "
@@ -323,6 +322,27 @@ def _build_into_pack(prep: Prepared, own: Path, airport: Airport, project: Proje
     return BuildResult(output_dir=folder, airport=airport, buildings=prep.buildings, dsf_files=files,
                        compiled=True, warnings=warnings, imported=prep.imported,
                        edits=pack if stage else None, own=own)
+
+
+def _write_layout(folder: Path, pack: Path, airport: Airport, edits: dict) -> list[str]:
+    """Geändertes Layout in die apt.dat des Pakets schreiben. Das Original bleibt in der Sicherung."""
+    whole: list[str] = []
+
+    def make(src: Path) -> bytes:
+        theirs = extract_airport(src, airport.icao)
+        if theirs is None:
+            raise ValueError(f"In der apt.dat von „{pack.name}“ steht kein Layout für {airport.icao}.")
+        new, kinds = transfer(airport, theirs, edits)
+        whole.extend(kinds)
+        return replace_airport(src.read_bytes(), new)
+
+    custompack.write_layout(folder, make)
+    out = [f"Beleuchtung, Linien oder Schilder ändern die apt.dat von „{pack.name}“. Das Original liegt danach in "
+           f"„{custompack.BACKUP}“, unter „Änderungen“ lässt es sich zurückholen."]
+    if whole:
+        names = {"lines": "Linien", "signs": "Schilder", "lights": "Lichter"}
+        out.append(f"„{pack.name}“ hat ein anderes Layout als X-Plane. Diese Gruppen wurden dort ganz ersetzt: {', '.join(names[k] for k in whole)}.")
+    return out
 
 
 def build(opts: BuildOptions, log: Log = print) -> BuildResult:

@@ -729,7 +729,7 @@ def make_overlays(st: "AppState", change: changes.Change, tiles: list[Tile], job
     root, tool = st.root, _tool(st)
     warnings, done = [], []
     earlier = change["groups"].get("overlays")          # nach einem Abbruch in denselben Ordner
-    folder = Path(earlier["items"][0]["where"]) if earlier else _packs_dir(change) / changes.free_name(OVERLAY_PACK, st.settings, root)
+    folder = Path(earlier["items"][0]["where"]) if earlier else _packs_dir(change) / OVERLAY_PACK      # immer derselbe Name: Der Import setzt die Kacheln zusammen
     packs = scenery_packs(root)
     for t in tiles:
         if job is not None:

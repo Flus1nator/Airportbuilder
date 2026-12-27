@@ -143,7 +143,8 @@ def _conflicts(st: "AppState", c: changes.Change, names: list[str]) -> None:
                 raise ValueError(f"Schon in X-Plane (Paket „{have[both[0]]}“): {', '.join(titles.get(i, i) for i in both[:4])}. "
                                  "Bitte dort zuerst rückgängig machen oder hier abwählen.")
     if "overlays" in names:
-        active = [p for p in scenery_packs(st.root) if "overlay" in p.name.lower()]
+        gone = {x for i in c["groups"].get("packs", {}).get("items", []) for x in i.get("lines") or []}       # schaltet diese Änderung selbst aus
+        active = [p for p in scenery_packs(st.root) if "overlay" in p.name.lower() and not any(p.name.lower() in x.lower() for x in gone)]
         for it in c["groups"]["overlays"]["items"]:
             for f in (Path(it["where"]) / "Earth nav data").glob("*/*.dsf"):
                 hit = next((p for p in active if (p / f.relative_to(it["where"])).is_file()), None)

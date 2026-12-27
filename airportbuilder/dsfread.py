@@ -11,6 +11,8 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .work import step
+
 MAGIC = b"XPLNEDSF"
 MAGIC_7Z = b"7z\xbc\xaf\x27\x1c"
 
@@ -295,7 +297,11 @@ def _parse(data: bytes) -> Dsf:
             dsf.items.append(DsfItem("poly", polys[definition], w[0][0][0], w[0][0][1], param=param,
                                      windings=w, filter=filt))
 
+    turn = 0
     while p < end:
+        turn += 1
+        if not turn & 0x7FF:
+            step()                                  # große Kacheln brauchen Sekunden: hier lässt sich abbrechen
         c = cmds[p]
         p += 1
         if c == 1:

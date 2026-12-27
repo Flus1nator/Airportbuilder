@@ -8,7 +8,7 @@ from typing import Any
 
 from .aptdat import Airport
 from .geo import meters_per_degree
-from .layout import (APPROACH_LIGHTS, BEACON_TYPES, EDGE_LIGHTS, LIGHT_TYPES, LINE_LIGHTS, LINE_TYPES, SIGN_SIZES,
+from .layout import (APPROACH_LIGHTS, BEACON_TYPES, EDGE_LIGHTS, LIGHT_TYPES, LINE_LIGHTS, LINE_TYPES, SIGN_SIZES, SIGN_TYPES,
                      _bezier, _elements, _f, _line_attrs, edited_rows, length_m)
 
 WHITE, AMBER, RED, GREEN, BLUE = "#fff6dc", "#ffb52e", "#ff3b30", "#3ddc6a", "#4d7dff"
@@ -17,7 +17,7 @@ WHITE, AMBER, RED, GREEN, BLUE = "#fff6dc", "#ffb52e", "#ff3b30", "#3ddc6a", "#4
 CHAIN_LIGHTS = {101: (15, [GREEN]), 102: (20, [BLUE]), 103: (3, [AMBER]), 104: (3, [AMBER]), 105: (15, [GREEN, AMBER]),
                 106: (20, [RED]), 107: (15, [GREEN]), 108: (15, [GREEN, AMBER])}
 _ARROWS = {"^u": "↑", "^d": "↓", "^l": "←", "^r": "→", "^lu": "↖", "^ru": "↗", "^ld": "↙", "^rd": "↘"}
-_WORDS = {"no-entry": "⊖", "critical": "ILS", "safety": "▤", "hazard": "▨", "comma": ",", "|": "|", "_": " ", "*": "·"}
+_WORDS = {"no-entry": "⊖", "critical": "ILS", "safety": "▤", "hazard": "▨", "comma": ",", "r1": "I", "r2": "II", "r3": "III", "|": "|", "_": " ", "*": "·"}
 
 
 def sign_faces(text: str) -> dict[str, list[dict[str, str]]]:
@@ -259,7 +259,7 @@ def field(airport: Airport, edits: dict[str, Any] | None, origin: tuple[float, f
                 p["name"] = "Windsack" if code == "19" else f"Leuchtfeuer: {BEACON_TYPES.get(p['type'], '?')}"
             if not (code == "18" and p["type"] == 0):
                 out["points"].append(p)
-    out["options"] = {"line_types": LINE_TYPES, "line_lights": LINE_LIGHTS, "sign_sizes": SIGN_SIZES,
+    out["options"] = {"line_types": LINE_TYPES, "line_lights": LINE_LIGHTS, "sign_sizes": SIGN_SIZES, "sign_types": SIGN_TYPES,
                       "light_types": LIGHT_TYPES, "beacon_types": BEACON_TYPES, "edge_lights": EDGE_LIGHTS,
                       "approach_lights": APPROACH_LIGHTS}
     return out

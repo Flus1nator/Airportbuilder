@@ -16,16 +16,16 @@ Fast jede Datei in `airportbuilder/` und `airportbuilder/web/` beginnt mit einem
 
 | Bereich | Python | Oberfläche (`web/`) |
 |---|---|---|
-| Rahmen | `app`, `server`, `settings`, `update`, `net`, `tools`, `workstate`, `savefile` | `app.js`, `nav.js`, `legend.js`, `overlay.js`, `workstate.js` |
+| Rahmen | `app`, `server`, `settings`, `update`, `net`, `tools`, `workstate`, `work`, `savefile` | `app.js`, `nav.js`, `legend.js`, `overlay.js`, `workstate.js` |
 | Flughafen | `builder`, `base`, `layout`, `project`, `facades`, `library*`, `custompack` | `airports.js`, `library.js`, `replace.js`, `drafts.js` |
 | Rollfeld und Bäume | `airfield`, `airfield_api`, `layout`, `trees`, `forests` | `airfield3d.js`, `field.js`, `trees.js`, `viewer.js` |
 | Import | `msfs`, `fsx`, `imports`, `objmap`, `objscale`, `xpimport` | `xpimport.js` |
 | Baukasten und Fotos | `photo*`, `auto*`, `vision`, `refine`, `claude_*` | `fotobau.js`, `kit3d.js`, `view3d.js`, `autobau.js`, `photos.js`, `claude.js` |
 | Orthos | `ortho_*`, `ortho4xp_import`, `provider_file`, `region` | `orthotiles.js`, `region.js` |
-| Mit Claude | `claude_tasks`, `claude_airport`, `claude_landmarks`, `claude_routes` | `claude_task.js`, `claude_airport.js`, `claude_map.js` |
+| Mit Claude | `claude_tasks`, `claude_airport`, `claude_landmarks`, `claude_routes`, `claude_bridges`, `dsf_heights` | `claude_task.js`, `claude_airport.js`, `claude_map.js` |
 | Landmarken | `landmark*`, `landmesh` | `landmarks.js`, `lmgroups.js`, `landmarks3d.js` |
 | Route | `route*`, `navdata` | `route.js`, `route3d.js` |
-| Tools | `pack_items`, `pack_edit`, `packtools_api` | `packtools.js` |
+| Tools | `pack_items`, `pack_edit`, `pack_groups`, `pack_check`, `pack_collect`, `packtools_api` | `packtools.js`, `packs3d.js` |
 | Änderungen | `changes*`, `links`, `scenery_ini` | `changes.js` |
 
 ## Ablauf einer Version

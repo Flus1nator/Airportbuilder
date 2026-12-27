@@ -67,8 +67,14 @@ function fieldFeatures() {
   return out;
 }
 
+// Vorlagen für Schilder. Die Auswahl füllt ein Textfeld, dort lässt sich der Text anpassen.
+window.AB_signs = {
+  options: () => `<option value="">Vorlage wählen …</option>` + Object.entries(S.layout?.options?.sign_types || {}).map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join(""),
+  fill(sel, input) { sel.innerHTML = this.options(); sel.onchange = () => { if (sel.value) input.value = sel.value; }; },
+};
+
 // ------------------------------------------------------------------ Liste der eigenen und geänderten Elemente
-const signText = (t) => String(t || "").replace(/\{@@\}/g, " / ").replace(/\{@[A-Z],?/g, "").replace(/[{}]/g, " ").replace(/\s+/g, " ").trim();
+const signText = (t) => String(t || "").replace(/\{r([123])\}/g, (_, n) => " " + "I".repeat(n)).replace(/\{@@\}/g, " / ").replace(/\{@[A-Z],?/g, "").replace(/[{}]/g, " ").replace(/\s+/g, " ").trim();
 
 function fieldRows() {
   const le = edits(), o = S.layout.options, rows = [];
@@ -93,7 +99,8 @@ function fieldRows() {
   return rows;
 }
 function renderFieldList() {
-  const rows = fieldRows(), ul = $("#field-list");
+  const rows = fieldRows(), ul = $("#field-list"), kind = $("#fl-sign-type");
+  if (!kind.options.length) { kind.innerHTML = AB_signs.options(); kind.options[0].textContent = "Art: Standort A"; }
   ul.rows = rows;
   ul.innerHTML = rows.map((r, i) => `<li data-i="${i}" class="${r.deleted ? "excluded" : ""}"><span class="grow">${esc(r.kind === "sign" ? "Schild " + signText(r.text) : r.label)} <span class="pill">${r.state}</span></span>
     <button class="btn tiny" data-act="zoom" title="Auf der Karte zeigen">Zeigen</button>${r.kind === "sign" && !r.deleted ? `<button class="btn tiny" data-act="text" title="Text und Ausrichtung ändern">Text …</button>` : ""}
@@ -105,9 +112,11 @@ $("#field-list").addEventListener("click", async (e) => {
   const r = $("#field-list").rows[Number(li.dataset.i)], le = edits();
   if (act === "zoom") return map.setView(r.at, Math.max(map.getZoom(), 18));
   if (act === "text") {
-    const v = await ask("Schild ändern", `<label>Text <input id="fl-text" type="text" value="${esc(r.text)}"></label>
+    const answer = ask("Schild ändern", `<label>Vorlage <select id="fl-preset"></select></label><label>Text <input id="fl-text" type="text" value="${esc(r.text)}"></label>
       <label>Ausrichtung (Grad) <input id="fl-heading" type="number" step="any" value="${Number(r.heading) || 0}"></label>
       <p class="muted small">{@Y} Richtung, {@L} Standort, {@R} Gebot, {@@} Rückseite. Beispiel: {@L}A{@R}06-24</p>`, [["", "Abbrechen"], ["ok", "Ändern", "primary"]]);
+    AB_signs.fill($("#fl-preset"), $("#fl-text"));
+    const v = await answer;
     if (v) AB_field.change(r, { text: $("#fl-text").value, heading: Number($("#fl-heading").value) || 0 });
     return;
   }

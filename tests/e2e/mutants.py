@@ -182,6 +182,14 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "tests/test_trees.py::test_build_writes_area_exclusions_and_shorter_forest"),
     ("0.15.1 F14 X-Plane pflanzt in der Fläche weiter", "dsf.py", '            out += [f"PROPERTY sim/exclude_{kind} {w', '            out += [] and [f"PROPERTY sim/exclude_{kind} {w',
      "tests/test_trees.py::test_build_writes_area_exclusions_and_shorter_forest"),
+    ("0.16 G1 numpy-Werte brechen die Antwort", "server.py", "isinstance(v, (np.generic, np.ndarray))", "isinstance(v, np.ndarray)",
+     "tests/test_work.py::test_numpy_values_do_not_break_an_answer"),
+    ("0.16 G3 Abbrechen hat keine Wirkung", "work.py", "    if w.stop.is_set():\n        raise Cancelled", "    if False:\n        raise Cancelled",
+     "tests/test_deepdive.py::test_reading_can_be_cancelled_and_leaves_no_change"),
+    ("0.16 G13 Verfeinertes Netz bekommt Lücken", "dsf_heights.py", "for i in range(0, len(tris), 85):", "for i in range(85, len(tris), 85):",
+     "tests/test_bridges.py::test_finer_mesh_has_no_gaps"),
+    ("0.16 G13 Höhen im neuen Netz gehen verloren", "dsf_heights.py", "            rows[k][2] = h\n", "            pass\n",
+     "tests/test_bridges.py::test_heights_change_only_at_the_bridge"),
 ]
 
 

@@ -245,8 +245,13 @@ Jede Erzeugung bekommt unter *Änderungen* (oben rechts) einen Eintrag, zum Beis
 
 1. *Szenerie-Check:* prüft die `scenery_packs.ini` auf falsche Reihenfolge, doppelte, fehlende und neue Pakete und schlägt Korrekturen vor. Die vorige Fassung bleibt als `.bak` erhalten.
 2. *Pakete ein- und ausschalten:* Haken und Reihenfolge der `scenery_packs.ini`. Weiter oben gewinnt.
-3. *Pakete zusammenführen:* ein Landmarken-Paket (Ordner oder ZIP) in das eigene Set übernehmen oder mehrere zu einem neuen Paket verbinden. Die Quellen werden ausgeschaltet, nie gelöscht. Enthält eine Quelle auch Wälder, Bodenflächen oder Straßen, bleibt sie an und nur ihre übernommenen Objekte gehen aus. Flughäfen, Bibliotheken und Gelände bleiben eigene Pakete.
+3. *Pakete zusammenführen:* ein Landmarken-Paket (Ordner oder ZIP) in das eigene Set übernehmen oder mehrere zu einem neuen Paket verbinden. Die Quellen werden ausgeschaltet, nie gelöscht. Enthält eine Quelle auch Wälder, Bodenflächen oder Straßen, bleibt sie an und nur ihre übernommenen Objekte gehen aus. Flughäfen, Bibliotheken und Gelände bleiben eigene Pakete. *Eigene Overlays zusammenlegen* führt alle Ordner `yAirportbuilder_Overlays_2`, `_3` … in den einen Ordner `yAirportbuilder_Overlays` zusammen.
 4. *Deepdive:* ein Paket öffnen (aus der Liste, als Ordner oder als ZIP) und nach Region, Gruppe und Landmarke ansehen, einzelne Objekte ausschalten, verschieben und prüfen, eigene Gruppen aufteilen oder eine neuere Fassung einspielen. Mit Strg oder Umschalt lassen sich mehrere Objekte zugleich auswählen, ein- und ausschalten oder in ein eigenes Paket extrahieren. Ausgeschaltetes und Verschobenes bleibt dabei erhalten.
+   - *Mehrere Pakete …* und *Kartenausschnitt …* öffnen Pakete gemeinsam. Sehr große Pakete zeigen nur den Kartenausschnitt.
+   - *Ebenen* legt fest, wie die Liste gegliedert ist: Region, Bereich, Paket, Gruppe, Art.
+   - *Prüfen* sucht nach den angekreuzten Prüfregeln, *Reparieren …* schlägt Schritte vor, *Vergleichen* zeigt doppelte und kollidierende Objekte nebeneinander in 3D.
+   - *Gruppe bilden …* fasst eine Auswahl zusammen: nur im Deepdive, im Landmarken-Set oder in einem neuen Paket.
+5. *Brücken mit Claude anpassen* (oben im Reiter): Karte auf höchstens etwa 10 × 10 km zoomen. Claude bekommt die Brücken aus OpenStreetMap mit ihrem Höhenprofil und nennt passende Geländehöhen. Geändert wird das Gelände deiner Ortho-Kachel, das Gelände von X-Plane selbst bleibt unverändert.
 
 Jeder Schritt steht unter *Änderungen* und lässt sich zurücknehmen. Fremde Dateien sind danach wieder Byte für Byte wie vorher.
 
@@ -292,11 +297,11 @@ zurückholen* und *Rückgängig* machen den Tausch rückgängig. Das geht mit er
 
 ## Linien, Schilder und Bäume
 
-- **Neu setzen:** *Flughafen*, Schritt 3 *Rollwege und Runways*: *Schild* und *Linie zeichnen*. Darunter steht alles Geänderte, Entfernte und Neue und lässt sich einzeln zurücknehmen.
+- **Neu setzen:** *Flughafen*, Schritt 3 *Rollwege und Runways*: *Schild* mit Vorlagen (Standort, Richtung, CAT I bis III …) und *Linie zeichnen*. Darunter steht alles Geänderte, Entfernte und Neue und lässt sich einzeln zurücknehmen.
 - **Übernehmen:** *Aus anderer Szenerie übernehmen* holt Linien, Schilder oder Lichter aus einer installierten Szenerie desselben Flughafens. Sie selbst bleibt unverändert, *Zurück zum Original* verwirft das Übernommene.
 - **Baumflächen:** Schritt 5 *Umgebung*, *Baumfläche zeichnen*. Eine Fläche ersetzt die Bäume, die X-Plane dort sonst selbst setzt: Laub-, Nadel- oder Mischwald, Büsche, eine Waldart aus der Bibliothek oder kein Bewuchs, mit Dichte und größter Baumhöhe. Das Programm nennt die Höhe, die unter der Anflugfläche noch möglich ist.
 - **Anflug frei halten:** *Bäume in den Anflugschneisen automatisch kürzen* ersetzt zu hohe Bäume durch niedrigere, wo nötig bleibt es frei.
-- Gekürzte Bäume wechseln ihr Aussehen nicht mit der Jahreszeit. Wird direkt in ein vorhandenes Custom-Scenery-Paket gebaut, kommen die Bäume hinein, die `apt.dat` mit Linien, Schildern und Lichtern bleibt dort unberührt.
+- Gekürzte Bäume wechseln ihr Aussehen nicht mit der Jahreszeit. Wird direkt in ein vorhandenes Custom-Scenery-Paket gebaut, kommen Bäume, Linien, Schilder und Lichter dort hinein. Die bisherige `apt.dat` wird vorher gesichert.
 
 ## Datenquellen und Lizenzen
 

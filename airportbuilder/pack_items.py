@@ -7,15 +7,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import custompack, landmarks, links
+from . import custompack, landmarks, links, work
 from .base import _find_file, _pretty
-from .dsf import Tile, tile_folder, tile_of
-from .dsfread import Dsf, DsfError, DsfItem, dsf_bytes, parse_dsf
+from .dsf import Tile, tile_folder, tile_name, tile_of
+from .dsfread import Dsf, DsfError, DsfItem, parse_dsf
+from .geo import distance_m
+from .ortho_plan import dsf_properties
 from .xpimport import NAV, find_packs, open_source
 
 if TYPE_CHECKING:
@@ -52,6 +56,15 @@ class PackInfo:
     parsed: dict[str, list[DsfItem]] = field(default_factory=dict, repr=False)      # {DSF: Einträge des Originals}
     rest: int = 0               # Wälder, Linien, Bodenflächen und Kacheln mit Straßen, die sich nicht einzeln übernehmen lassen
     files: dict[str, str] = field(default_factory=dict, repr=False)                 # {Dateiname: DSF}
+    partial: bool = False       # nur ein Ausschnitt oder einzelne Kacheln gelesen
+
+
+class TooBig(ValueError):
+    """Das Paket hat zu viele Objekte für eine Liste. Es lässt sich nur ausschnittsweise öffnen."""
+
+
+Area = tuple[float, float, float, float]            # Süd, West, Nord, Ost
+MAX_ITEMS, MAX_AREA_ITEMS, MAX_BYTES, MAX_TILES = 60_000, 20_000, 150_000_000, 4
 
 
 # ------------------------------------------------------------------ Dateien des Pakets
@@ -120,9 +133,43 @@ def original(pack: Path, rel: str) -> tuple[bytes, dict]:
     return ((pack / custompack.BACKUP / rel).read_bytes() if layered else current), {}
 
 
+_large: "OrderedDict[str, Dsf]" = OrderedDict()      # zuletzt gelesene große Kacheln {Prüfsumme: Inhalt}
+
+
 def parse(data: bytes, name: str) -> Dsf:
     """DSF lesen, auch 7z-gepackt."""
-    return parse_dsf(unpacked(data, name))
+    work.step(name)
+    if len(data) < 2_000_000:
+        return parse_dsf(unpacked(data, name))
+    key = sha(data)
+    dsf = _large.get(key) or parse_dsf(unpacked(data, name))
+    _large[key] = dsf
+    while len(_large) > 4:
+        _large.popitem(last=False)
+    return dsf
+
+
+def _tiles_in(a: Area) -> list[Tile]:
+    s, w, n, e = map(math.floor, a)
+    return [(la, lo) for la in range(s, n + 1) for lo in range(w, e + 1)]
+
+
+def area_of(raw: object) -> Area | None:
+    """Kartenausschnitt [Süd, West, Nord, Ost] aus einer Anfrage, höchstens MAX_TILES Kacheln groß."""
+    if not raw:
+        return None
+    s, w, n, e = (float(v) for v in raw)            # type: ignore[union-attr]
+    if not (-90 <= s < n <= 90 and -180 <= w < e <= 180):
+        raise ValueError("Der Kartenausschnitt ist ungültig.")
+    if (n - s) * (e - w) > MAX_TILES or len(_tiles_in((s, w, n, e))) > MAX_TILES:
+        raise ValueError("Der Kartenausschnitt ist zu groß. Bitte näher heranzoomen, bis weniger als etwa 1 × 1 Grad zu sehen ist.")
+    return s, w, n, e
+
+
+def in_area(pack: Path, area: Area) -> dict[str, Path]:
+    """DSF des Pakets, die den Ausschnitt berühren."""
+    names = {tile_name(t) + ".dsf" for t in _tiles_in(area)}
+    return {rel: f for rel, f in dsf_files(pack).items() if f.name.lower() in names}
 
 
 def unpacked(data: bytes, name: str) -> bytes:
@@ -159,7 +206,8 @@ def _is_mesh(pack: Path, files: dict[str, Path]) -> bool:
     mesh = False
     for f in files.values():
         try:
-            if not parse_overlay(dsf_bytes(f)):
+            props = dsf_properties(f)                       # leer: beschädigt, das meldet erst das Lesen
+            if props and props.get("sim/overlay", "").strip() != "1":
                 mesh = True
                 break
         except (OSError, DsfError):
@@ -179,18 +227,6 @@ def kind(pack: Path) -> str:
     if not files:
         return "leer"
     return "mesh" if _is_mesh(Path(pack), files) else "overlay"
-
-
-def parse_overlay(data: bytes) -> bool:
-    """Nur die Eigenschaften lesen: Geländedateien sind groß, der Rest spielt hier keine Rolle."""
-    from .dsfread import _atoms, _strings
-    for name, a, e in _atoms(data, 12, len(data) - 16):
-        if name == "HEAD":
-            for sub, sa, se in _atoms(data, a, e):
-                if sub == "PROP":
-                    s = _strings(data[sa:se])
-                    return dict(zip(s[::2], s[1::2])).get("sim/overlay", "").strip() == "1"
-    return False
 
 
 def has_roads(data: bytes) -> bool:
@@ -254,15 +290,20 @@ def choices(source: str | Path, st: "AppState") -> list[dict]:
     return [{"folder": str(p), "name": p.name} for p in found] if len(found) > 1 else []
 
 
-def read(source: str | Path, st: "AppState", prefer: str = "") -> PackInfo:
-    """prefer: Ordnername, der bei mehreren Paketen in der Quelle gewinnt."""
+def read(source: str | Path, st: "AppState", prefer: str = "", area: Area | None = None, only: set[str] | None = None,
+         limit: bool = False) -> PackInfo:
+    """prefer: Ordnername, der bei mehreren Paketen in der Quelle gewinnt. area: nur dieser Ausschnitt. only: nur diese DSF (Dateinamen).
+    limit: zu große Pakete mit TooBig ablehnen."""
     from . import landmark_pack
     found = folders(source, st)
     pack = next((p for p in found if p.name.lower() == prefer.lower()), found[0])
     notes = [f"Darin stecken {len(found)} Pakete. Gezeigt wird „{pack.name}“."] if len(found) > 1 else []
     title = Path(str(source).strip().strip('"')).stem if pack.parent.name == "szenerie" else pack.name
     if links.same(pack, landmark_pack.folder(st.root)):
-        return _own(st, pack, notes)
+        info = _own(st, pack, notes)
+        if area:
+            info.items = [i for i in info.items if area[0] <= i.lat <= area[2] and area[1] <= i.lon <= area[3]]
+        return info
     if why := locked(pack):
         if kind(pack) in ("mesh", "leer") or LOCKED.match(pack.name):
             raise ValueError(why)
@@ -275,7 +316,13 @@ def read(source: str | Path, st: "AppState", prefer: str = "") -> PackInfo:
             info.groups[str(g["id"])] = str(g.get("name") or "Gruppe")
             member.update({str(i): str(g["id"]) for i in g.get("members") or []})
     other = 0
-    for rel, f in dsf_files(pack).items():
+    files = in_area(pack, area) if area else {rel: f for rel, f in dsf_files(pack).items() if only is None or f.name in only}
+    info.partial = area is not None or only is not None
+    if limit and not area and sum(f.stat().st_size for f in files.values()) > MAX_BYTES:
+        raise TooBig(f"„{title}“ ist sehr groß ({len(files)} Kacheln).")
+    for rel, f in files.items():
+        if limit and not area and len(info.items) > MAX_ITEMS:
+            break
         try:
             data, state = original(pack, rel)
             dsf = parse(data, f.name)
@@ -289,16 +336,31 @@ def read(source: str | Path, st: "AppState", prefer: str = "") -> PackInfo:
         if has_roads(unpacked(data, f.name)):
             info.rest += 1
             info.notes.append(f"{f.name} enthält Straßen. Sie werden nicht einzeln gezeigt.")
+        gone, was_moved, was_off = set(state.get("deleted") or []), state.get("moved") or {}, state.get("off") or {}
+        names: dict[str, tuple[str, str]] = {}
         for n, it in enumerate(dsf.items):
+            if area and not (area[0] <= it.lat <= area[2] and area[1] <= it.lon <= area[3]):
+                continue
             if not it.path.lower().endswith((".obj", ".agp", ".fac")):
                 other += 1
                 continue
             key = f"{f.name}:{n}"
-            name, ident = shown_name(it, known)
-            lon, lat, heading = (state.get("moved") or {}).get(key) or (it.lon, it.lat, it.heading)
+            if key in gone:                         # gelöscht: nur noch unter „Änderungen“ zurückzuholen
+                continue
+            if it.path not in names:
+                names[it.path] = shown_name(it, known)
+            name, ident = names[it.path]
+            lon, lat, heading = was_moved.get(key) or (it.lon, it.lat, it.heading)
             info.items.append(PackItem(key, name, it.path, lat, lon, heading, tile_of(it.lon, it.lat), ident,
-                                       member.get(ident, ""), key not in (state.get("off") or {})))
-    if stray := unused_dsf(pack):
+                                       member.get(ident, ""), key not in was_off))
+    if limit and not area and len(info.items) > MAX_ITEMS:
+        raise TooBig(f"„{title}“ enthält mehr als {MAX_ITEMS // 1000}.000 Objekte.")
+    if area and len(info.items) > MAX_AREA_ITEMS:
+        mid, count = ((area[1] + area[3]) / 2, (area[0] + area[2]) / 2), len(info.items)
+        info.items = sorted(info.items, key=lambda i: distance_m(mid, (i.lon, i.lat)))[:MAX_AREA_ITEMS]
+        many, shown = (f"{n:,}".replace(",", ".") for n in (count, MAX_AREA_ITEMS))
+        info.notes.append(f"Im Ausschnitt stehen {many} Objekte, gezeigt werden die {shown} nächsten zur Mitte. Näher heranzoomen und neu öffnen zeigt alle.")
+    if not info.partial and (stray := unused_dsf(pack)):
         info.notes.append(f"{stray} DSF-Dateien liegen an Stellen, die X-Plane nicht lädt, und werden nicht gezeigt.")
     info.rest += other
     if other:
@@ -317,10 +379,24 @@ def _own(st: "AppState", pack: Path, notes: list[str]) -> PackInfo:
         info.groups[g["id"]] = g["name"]
         member.update({i: g["id"] for i in g["members"]})
     for e in landmark_pack.current(st.root).values():
+        if (edits.get(e["id"]) or {}).get("deleted"):
+            continue
         x = landmarks.edited(e, edits)
         info.items.append(PackItem(e["id"], e["name"], e["id"], x["lat"], x["lon"], float(x.get("heading") or 0), tile_of(x["lon"], x["lat"]),
                                    e["id"], member.get(e["id"], ""), not (edits.get(e["id"]) or {}).get("off")))
     return info
+
+
+def standing(pack: Path) -> tuple[set[str], dict[str, tuple[float, float, float]], set[str]]:
+    """Was im ganzen Paket schon gilt: (ausgeschaltet, verschoben, davon gelöscht). Liest nur Kacheln mit Bearbeitung."""
+    off, moved, deleted = set(), {}, set()
+    for rel in load_state(pack):
+        if (Path(pack) / rel).is_file():
+            state = original(pack, rel)[1]
+            off |= set(state.get("off") or {})
+            deleted |= set(state.get("deleted") or [])
+            moved.update({k: tuple(v) for k, v in (state.get("moved") or {}).items()})
+    return off, moved, deleted
 
 
 def placement(info: PackInfo, key: str) -> DsfItem:

@@ -27,7 +27,7 @@ def overlay(base: Path, name: str, placed: str, files: dict[str, str | bytes], e
 
 def one_tower(base: Path, name: str, lon: float = 7.2, lat: float = 50.2, size: float = 10) -> Path:
     return overlay(base, name, f"OBJECT_DEF objects/turm.obj\nOBJECT 0 {lon} {lat} 90\n",
-                   {"objects/turm.obj": tower(size), "objects/turm.png": f"bild {name}"})
+                   {"objects/turm.obj": tower(size), "objects/turm.png": b"\x89PNG " + name.encode()})
 
 
 def three(base: Path, name: str = "Region_West") -> Path:
@@ -36,7 +36,7 @@ def three(base: Path, name: str = "Region_West") -> Path:
                    "OBJECT 0 7.2 50.2 90\nOBJECT 1 7.3 50.3 0\n"
                    "BEGIN_POLYGON 0 9 2\nBEGIN_WINDING\nPOLYGON_POINT 7.4 50.4\nPOLYGON_POINT 7.401 50.4\nPOLYGON_POINT 7.401 50.401\n"
                    "POLYGON_POINT 7.4 50.401\nEND_WINDING\nEND_POLYGON\n",
-                   {"objects/turm.obj": tower(), "objects/turm.png": "bild", "objects/halle.fac": FLAT_FAC},
+                   {"objects/turm.obj": tower(), "objects/turm.png": b"\x89PNG", "objects/halle.fac": FLAT_FAC},
                    "PROPERTY sim/exclude_obj 7.19/50.19/7.21/50.21\n")
 
 

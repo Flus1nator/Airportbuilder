@@ -371,3 +371,50 @@ def test_wait_for_exit():
         p.kill()
         p.wait()
     assert update.wait_for_exit(p.pid, 5)
+
+
+THEIRS = """I\r
+1100 Fremd\r
+\r
+1 200 0 0 AAAA Davor\r
+100 30 1 0 0.25 0 2 1 09 40.0 7.0 0 0 3 0 0 0 27 40.0 7.01 0 0 3 0 0 0\r
+1 300 0 0 EDXX Fremd\r
+100 45.00 1 0 0.25 1 3 1 09 50.866 7.13 0 0 3 0 0 0 27 50.866 7.15 0 0 3 0 0 0\r
+20 50.8670 7.1400 90.00 0 2 {@L}A\r
+20 50.8671 7.1410 90.00 0 2 {@L}B\r
+1 100 0 0 ZZZZ Dahinter\r
+99\r
+"""
+
+
+def test_changed_sign_goes_into_the_packs_apt_dat_and_comes_back(xp, monkeypatch):
+    fake_dsftool(monkeypatch)
+    pack = make_pack(xp)
+    apt = pack / "Earth nav data/apt.dat"
+    apt.write_bytes(THEIRS.encode())
+    edits = {"added": [{"code": 20, "lat": 50.8672, "lon": 7.142, "text": "{@R}06CAT{r3}", "heading": 90, "size": 2}]}
+    p = Project("EDXX", base={"kind": "custom", "pack": "Fremd_EDXX", "choices": {}})
+    p.layout_edits = edits
+    for _ in range(2):
+        res = build_project(p, xp, log=lambda m: None)
+        now = apt.read_bytes().decode()
+        assert now.count("{@R}06CAT{r3}") == 1 and "{@L}A" in now and "{@L}B" in now
+        assert now.split("1 300 0 0 EDXX")[0] == THEIRS.split("1 300 0 0 EDXX")[0] and now.endswith("1 100 0 0 ZZZZ Dahinter\r\n99\r\n")
+        assert "\n" not in now.replace("\r\n", "") and any("apt.dat" in w for w in res.warnings)
+    assert custompack.restore(pack) and apt.read_bytes() == THEIRS.encode()
+    build_project(p, xp, log=lambda m: None)
+    p.layout_edits = {}
+    build_project(p, xp, log=lambda m: None)            # Bearbeitung entfernt: Original zurück
+    assert apt.read_bytes() == THEIRS.encode()
+
+
+def test_edit_of_a_shared_sign_finds_it_in_the_other_layout():
+    from airportbuilder import layout
+    from airportbuilder.aptdat import Airport
+    own = Airport("EDXX", "X", 300, ["1 300 0 0 EDXX X", "20 50.86701 7.1400 90.00 0 2 {@L}A", "20 50.9 7.2 0 0 2 {@L}Z"])
+    other = Airport("EDXX", "Y", 300, ["1 300 0 0 EDXX Y", "1302 city Bonn", "20 50.8670 7.1400 90.00 0 2 {@L}A", "20 50.8671 7.1410 90.00 0 2 {@L}B"])
+    new, whole = layout.transfer(own, other, {"points": [{"line": 1, "text": "{@R}{no-entry}"}]})
+    assert whole == [] and "1302 city Bonn" in new.lines
+    assert sum("{no-entry}" in x for x in new.lines) == 1 and any("{@L}B" in x for x in new.lines)
+    new, whole = layout.transfer(own, other, {"points": [{"line": 2, "deleted": True}]})
+    assert whole == ["signs"] and [x.split()[-1] for x in new.lines if x.startswith("20 ")] == ["{@L}A"]
