@@ -606,3 +606,4 @@ path.ot-sel-pack { fill: none; }
 .p3-head { display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: var(--panel-2); font-size: 13px; }
 .p3-head.hidden { display: none; }
 #p3-status { position: absolute; }
+#fl-sign-type { flex: 1 1 100%; }

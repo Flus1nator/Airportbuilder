@@ -74,7 +74,7 @@ window.AB_signs = {
 };
 
 // ------------------------------------------------------------------ Liste der eigenen und geänderten Elemente
-const signText = (t) => String(t || "").replace(/\{@@\}/g, " / ").replace(/\{@[A-Z],?/g, "").replace(/[{}]/g, " ").replace(/\s+/g, " ").trim();
+const signText = (t) => String(t || "").replace(/\{r([123])\}/g, (_, n) => " " + "I".repeat(n)).replace(/\{@@\}/g, " / ").replace(/\{@[A-Z],?/g, "").replace(/[{}]/g, " ").replace(/\s+/g, " ").trim();
 
 function fieldRows() {
   const le = edits(), o = S.layout.options, rows = [];

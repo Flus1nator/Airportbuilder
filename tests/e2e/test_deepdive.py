@@ -87,7 +87,7 @@ def test_collision_is_compared_side_by_side_and_one_goes(app, ui, pair):
     ui.idle()
     ui.click("#pt-pairs")
     ui.page.wait_for_function("() => document.querySelectorAll('#p3-view canvas').length === 2 && document.querySelector('#p3-status').classList.contains('hidden')")
-    assert "Nord" in ui.text("#p3-head-a") and "Ost" in ui.text("#p3-head-b")
+    assert "30 m hoch" in ui.text("#p3-head-a") and "Nord" in ui.text("#p3-head-a") and "Ost" in ui.text("#p3-head-b")
     ui.click('#p3-view [data-side="b"] [data-p3="off"]')
     assert "ausgeschaltet" in ui.text('#p3-view [data-side="b"] .p3-state')
     ui.click('#p3-view [data-side="b"] [data-p3="off"]')

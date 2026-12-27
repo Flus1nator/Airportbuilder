@@ -215,7 +215,7 @@ function drawLayout() {
   }
   for (const f of feats.filter((x) => x.properties.kind === "sign")) {
     const [lon, lat] = f.geometry.coordinates;
-    const txt = f.properties.text.replace(/\{@[A-Z],?/g, "").replace(/[{}]/g, " ").trim();
+    const txt = signText(f.properties.text);
     L.tooltip({ permanent: true, direction: "center", className: "sign-label" })
       .setLatLng([lat, lon]).setContent(esc(txt)).addTo(signGroup);
   }

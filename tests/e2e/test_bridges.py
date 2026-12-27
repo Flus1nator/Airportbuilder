@@ -22,7 +22,7 @@ def propose(ui) -> None:
     ui.area("tools")
     ui.look_at(51.54, 7.451, 15)
     ui.task_open("tools")
-    assert "Brücken mit Höhenprofil" in ui.text("#ct-parts")
+    assert "1 Brücke mit Höhenprofil" in ui.text("#ct-parts")
     ui.task_start("Bitte die Kanalbrücke anpassen")
     ui.task_read(answer(BRIDGE))
     ui.task_wait(1)

@@ -50,7 +50,7 @@ class Pane {
     for (const t of this.maps.values()) t?.dispose();
     this.keep = []; this.maps.clear();
   }
-  add(m) { this.scene.add(m); this.keep.push(m); return m; }
+  add(m) { this.scene.add(m); this.keep.push(m); this.drawn = null; return m; }      // drawn = null: sofort neu zeichnen
   async texture(url) {
     if (!this.maps.has(url)) {
       const t = await new Promise((ok) => { const x = new THREE.TextureLoader().load(url, () => ok(x), undefined, () => ok(null)); });
@@ -95,6 +95,7 @@ class Pane {
     this.controls.target.copy(c);
     this.camera.position.copy(c).add(off);
     this.controls.update();
+    this.drawn = null;
   }
 }
 
@@ -107,6 +108,7 @@ function init() {
     if (busy || !P.pair) return;
     busy = true;
     to.camera.position.copy(from.camera.position); to.controls.target.copy(from.controls.target); to.controls.update();
+    to.drawn = null;
     busy = false;
   });
   window.addEventListener("resize", () => P.panes.forEach((p) => p.resize()));
@@ -188,8 +190,9 @@ async function compare(a, b, actions) {
       const d = await mesh(it);
       if (no !== P.no) return;
       photos.push(...d.ortho);
-      both.union(await P.panes[n].place(d, it, at));
-      if (no === P.no) head.textContent += ` (${de(d.height)} m hoch, ${de(d.triangles)} Dreiecke)`;
+      const box = await P.panes[n].place(d, it, at);
+      both.union(box);
+      if (no === P.no) head.textContent += ` (${de(Math.round(box.max.y - box.min.y))} m hoch, ${de(d.triangles)} Dreiecke)`;
     } catch (e) { if (no === P.no) head.textContent += `: ${e.message}`; }
   }));
   if (no !== P.no) return;

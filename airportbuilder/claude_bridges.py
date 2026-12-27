@@ -194,9 +194,9 @@ class Bridges(claude_tasks.Kind):
                 lines.append(f"{b['id']}: {b['name']}, {b['kind']}, {b['length']} m lang. Gelände: " + ", ".join(f"{n} {h:.0f} m" for n, h in heights))
         if not lines:
             raise ValueError(next(iter(skipped), "Im Kartenausschnitt stehen bei OpenStreetMap keine Brücken ab 25 m Länge."))
-        parts = [{"key": "bridges", "label": f"{len(lines)} Brücken mit Höhenprofil", "text": "\n".join(lines)}]
+        parts = [{"key": "bridges", "label": f"{len(lines)} Brücke{'n' if len(lines) > 1 else ''} mit Höhenprofil", "text": "\n".join(lines)}]
         if skipped:
-            parts.append({"key": "skipped", "label": f"{sum(skipped.values())} ausgelassene Brücken", "text": "\n".join(f"{n} ×: {t}" for t, n in skipped.items())})
+            parts.append({"key": "skipped", "label": f"Ausgelassene Brücken: {sum(skipped.values())}", "text": "\n".join(f"{n} ×: {t}" for t, n in skipped.items())})
         return {"title": "Brücken und Gelände anpassen", "wish": "Prüfe die Brücken in diesem Ausschnitt und passe das Gelände an, wo es nicht stimmt.",
                 "total": None, "parts": parts}
 

@@ -247,7 +247,7 @@ Jede Erzeugung bekommt unter *Änderungen* (oben rechts) einen Eintrag, zum Beis
 2. *Pakete ein- und ausschalten:* Haken und Reihenfolge der `scenery_packs.ini`. Weiter oben gewinnt.
 3. *Pakete zusammenführen:* ein Landmarken-Paket (Ordner oder ZIP) in das eigene Set übernehmen oder mehrere zu einem neuen Paket verbinden. Die Quellen werden ausgeschaltet, nie gelöscht. Enthält eine Quelle auch Wälder, Bodenflächen oder Straßen, bleibt sie an und nur ihre übernommenen Objekte gehen aus. Flughäfen, Bibliotheken und Gelände bleiben eigene Pakete. *Eigene Overlays zusammenlegen* führt alle Ordner `yAirportbuilder_Overlays_2`, `_3` … in den einen Ordner `yAirportbuilder_Overlays` zusammen.
 4. *Deepdive:* ein Paket öffnen (aus der Liste, als Ordner oder als ZIP) und nach Region, Gruppe und Landmarke ansehen, einzelne Objekte ausschalten, verschieben und prüfen, eigene Gruppen aufteilen oder eine neuere Fassung einspielen. Mit Strg oder Umschalt lassen sich mehrere Objekte zugleich auswählen, ein- und ausschalten oder in ein eigenes Paket extrahieren. Ausgeschaltetes und Verschobenes bleibt dabei erhalten.
-   - *Mehrere Pakete …* und *Alles im Kartenausschnitt* öffnen Pakete gemeinsam. Sehr große Pakete zeigen nur den Kartenausschnitt.
+   - *Mehrere Pakete …* und *Kartenausschnitt …* öffnen Pakete gemeinsam. Sehr große Pakete zeigen nur den Kartenausschnitt.
    - *Ebenen* legt fest, wie die Liste gegliedert ist: Region, Bereich, Paket, Gruppe, Art.
    - *Prüfen* sucht nach den angekreuzten Prüfregeln, *Reparieren …* schlägt Schritte vor, *Vergleichen* zeigt doppelte und kollidierende Objekte nebeneinander in 3D.
    - *Gruppe bilden …* fasst eine Auswahl zusammen: nur im Deepdive, im Landmarken-Set oder in einem neuen Paket.
