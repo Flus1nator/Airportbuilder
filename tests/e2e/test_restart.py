@@ -69,7 +69,7 @@ def test_slow_log_requests_do_not_pile_up(app, ui):
     """Antwortet der Server langsam, kamen alle 0,7 Sekunden weitere Abfragen dazu: Zeilen doppelt, Wartemeldung ohne Ende."""
     held, slow = [], [True]
     ui.page.route("**/api/log?*", lambda r: held.append(r) if slow else r.continue_())
-    app.state.log_lines[:] = ["Zeile eins", "Zeile zwei"]
+    app.state.log_lines.extend(["Zeile eins", "Zeile zwei"])         # anhängen wie im Programm: Die Seite zählt weiter, was sie gelesen hat
     with ui.page.expect_request("**/api/log?*"):             # erst ab der ersten Abfrage zählen: Auf langsamen Rechnern kommt sie spät
         ui.page.evaluate("() => { window.__work = withBusy('Dauert …', () => new Promise((ok) => { window.__done = ok; })); }")
     ui.page.evaluate("() => { window.__from = performance.now(); }")
