@@ -345,6 +345,25 @@ def test_folder_is_chosen_and_opened(app, ui, tmp_path):      # F6
     ui.idle()
 
 
+def test_folder_buttons_fill_the_other_steps(app, ui, tmp_path):      # F6
+    p = listed(app, three(cs(app)))
+    north = one_tower(tmp_path / "quelle", "Nord")
+    fresh = three(tmp_path / "v2")
+    (fresh / "neu.txt").write_text("Fassung 2")
+    app.state.pick_folder = lambda start: str(north)
+    ui.open()
+    ui.tools_step("pt-merge")
+    ui.click('.browse[data-for="pt-source"]')
+    ui.idle()
+    assert "Nord" in ui.text("#pt-sources")
+    app.state.pick_folder = lambda start: str(fresh)
+    ui.tool_dive(p)
+    ui.click("#pt-update")
+    ui.click('.browse[data-for="pt-newer"]')
+    ui.tool_import()
+    assert (p / "neu.txt").is_file()
+
+
 def test_a_folder_with_several_packs_offers_a_choice(app, ui, tmp_path):
     one_tower(tmp_path / "viele", "Nord")
     west = one_tower(tmp_path / "viele", "West")

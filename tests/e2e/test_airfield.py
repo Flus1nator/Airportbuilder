@@ -6,6 +6,7 @@ from airportbuilder.project import load_project
 from ..test_trees import BROAD, FOR, NEEDLE, poly
 from .world import _encode
 
+BUSH = "lib/g8/shrb_tmp_wet.for"
 CANVAS = "#v-canvas > canvas"
 ROWS = """120 Mittellinie A
 111 39.521000 2.512000 1 101
@@ -40,14 +41,18 @@ def prepare(ui, woods=True):
     other.mkdir(parents=True)
     (other / "apt.dat").write_bytes(apt.read_bytes())
     insert(other / "apt.dat", OTHER)
+    empty = cs / "Anders LEXX" / "Earth nav data"
+    empty.mkdir(parents=True)
+    (empty / "apt.dat").write_bytes(apt.read_bytes())
     insert(apt, ROWS)
-    lines = "SCENERY_PACK_DISABLED Custom Scenery/Fremd LEXX/\n"
+    lines = "SCENERY_PACK_DISABLED Custom Scenery/Fremd LEXX/\nSCENERY_PACK_DISABLED Custom Scenery/Anders LEXX/\n"
     if woods:
         lib = root / "Resources" / "default scenery" / "waelder"
         lib.mkdir()
-        (lib / "library.txt").write_text(f"A\n800\nLIBRARY\n\nEXPORT {NEEDLE} nadel.for\nEXPORT {BROAD} laub.for\n")
+        (lib / "library.txt").write_text(f"A\n800\nLIBRARY\n\nEXPORT {NEEDLE} nadel.for\nEXPORT {BROAD} laub.for\nEXPORT {BUSH} busch.for\n")
         (lib / "nadel.for").write_text(FOR.format(tex="nadel.png", low=20, high=30, note="pine"))
         (lib / "laub.for").write_text(FOR.format(tex="nadel.png", low=12, high=20, note="oak"))
+        (lib / "busch.for").write_text(FOR.format(tex="nadel.png", low=2, high=4, note="shrub"))
         (lib / "nadel.png").write_bytes(b"PNG")
         d = cs / "Wald" / "Earth nav data" / "+30+000"
         d.mkdir(parents=True)
@@ -206,6 +211,14 @@ def test_own_tree_area(ui):
     ui.page.keyboard.press("ArrowRight")
     ui.idle()
     assert ui.text("#tr-density-text") == "Dichte: 65 %" and "Waldrand" in ui.text("#tr-list") and "höchstens 8 m" in ui.text("#tr-list")
+    looks = set()
+    for kind in ("leaf", "bush"):                                               # jede Baumart hat ihre eigene Form
+        ui.pick("#tr-kind", kind)
+        open3d(ui)
+        ui.page.evaluate("() => AB3D.look(-650, 0, -530, 150)")
+        looks.add(ui.picture(CANVAS))
+        ui.click("#v-close")
+    assert len(looks) == 2
     ui.pick("#tr-kind", "library")
     ui.pick("#tr-lib", NEEDLE)
     assert "needle_tmp_wet.for" in ui.text("#tr-list")
@@ -277,7 +290,9 @@ def test_new_sign_and_line_on_the_map(ui):
 def test_take_lines_and_signs_from_another_scenery(ui):
     prepare(ui, woods=False)
     ui.step("layout")
-    assert ui.page.locator("#fl-pack").input_value() == "Fremd LEXX" and ui.page.locator("#fl-own").is_hidden()
+    ui.pick("#fl-pack", "Anders LEXX")
+    ui.pick("#fl-pack", "Fremd LEXX")
+    assert ui.page.locator("#fl-own").is_hidden()
     ui.check("#fl-lights", False)
     ui.click("#fl-take")
     ui.idle()

@@ -287,3 +287,6 @@ def test_source_can_be_chosen_for_a_route(app, ui, monkeypatch):      # 0.15.1 F
     assert ui.page.locator("#body-route-quality").is_visible(), "die Wahl bleibt in diesem Schritt"
     assert pick("UEBUNG").get_attribute("aria-checked") == "true"
     assert ui.page.locator('#or-sources [data-pick=""]').get_attribute("aria-checked") == "true", "Orthos behalten ihre eigene Wahl"
+    ui.click('#rt-sources [data-star="UEBUNG"]')
+    ui.idle()
+    assert ui.page.locator('#rt-sources [data-star="UEBUNG"]').get_attribute("aria-pressed") == "true"

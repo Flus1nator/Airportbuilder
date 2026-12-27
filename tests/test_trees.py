@@ -1,5 +1,6 @@
 """Bäume um den Flughafen: Wälder lesen, Anflugflächen, eigene Baumflächen, kürzen und bauen."""
 import re
+import struct
 
 import numpy as np
 import pytest
@@ -295,3 +296,53 @@ def test_build_into_a_pack(xp, monkeypatch):
     assert sum(i.kind == "obj" for i in d.items) == 3
     [wood] = [i for i in d.items if i.kind == "poly"]
     assert (pack / wood.path).is_file()
+
+
+# ------------------------------------------------------------------ Schreibweisen, die nur in fremden DSF-Dateien vorkommen
+
+SQUARE, HOLE = [(0, 0), (60000, 0), (60000, 60000), (0, 60000)], [(20000, 20000), (40000, 20000), (40000, 40000)]
+
+
+def raw_dsf(cmds: bytes, runs=False) -> bytes:
+    def atom(name, body):
+        return name[::-1].encode() + struct.pack("<I", len(body) + 8) + body
+    pts = SQUARE + HOLE
+    pool = struct.pack("<IB", len(pts), 2)
+    for i in range(2):
+        v = [p[i] for p in pts]
+        pool += (b"\x02" + b"".join(struct.pack("<BH", 0x81, x) for x in v[:4]) + struct.pack("<B3H", 3, *v[4:])) if runs else b"\0" + struct.pack(f"<{len(v)}H", *v)
+    scal = struct.pack("<4f", 1, 7, 1, 50)
+    body = (atom("HEAD", atom("PROP", b"sim/overlay\x001\x00sim/filter/aptid\0EDXX\0")) + atom("DEFN", atom("POLY", b"a.fac\0w.for\0"))
+            + atom("GEOD", atom("POOL", pool) + atom("SCAL", scal)) + atom("CMDS", cmds))
+    return b"XPLNEDSF" + struct.pack("<I", 1) + body + b"\0" * 16
+
+
+@pytest.mark.parametrize("runs", (False, True))
+@pytest.mark.parametrize("define", (b"\x03\x01", b"\x04\x01\x00", b"\x05\x01\x00\x00\x00"))
+@pytest.mark.parametrize("cmd, rings", [
+    (struct.pack("<BHB4H", 12, 200, 4, 0, 1, 2, 3), 1), (struct.pack("<BHHH", 13, 200, 0, 4), 1),
+    (struct.pack("<BHBB4HB3H", 14, 200, 2, 4, 0, 1, 2, 3, 3, 4, 5, 6), 2), (struct.pack("<BHB3H", 15, 200, 2, 0, 4, 7), 2)])
+def test_every_way_to_write_a_polygon(cmd, rings, define, runs):
+    """Davor eine Facade und ein Netzstück: Sie werden übersprungen, ohne dass die Befehle danach verrutschen."""
+    skip = b"\x03\x00" + struct.pack("<BHBB3H", 14, 1, 1, 3, 0, 1, 2) + struct.pack("<BB2H", 23, 2, 0, 1) + struct.pack("<BB3s", 32, 3, b"abc")
+    airport_filter = struct.pack("<BBHi", 32, 6, 1, 0)
+    got = forests.parse_woods(raw_dsf(b"\x01\0\0" + skip + airport_filter + define + cmd, runs), (50, 7, 51, 8))
+    [w] = got.items
+    assert (w.path, w.param, w.airport, len(w.windings), got.overlay) == ("w.for", 200, "EDXX", rings, True)
+    want = [(7 + x / 65535, 50 + y / 65535) for x, y in SQUARE]
+    assert w.windings[0] == [pytest.approx(p) for p in want]
+
+
+def test_unknown_command_is_an_error_not_a_guess():
+    with pytest.raises(forests.DsfError, match="Unbekannter DSF-Befehl 99"):
+        forests.parse_woods(raw_dsf(b"\x63"), (50, 7, 51, 8))
+    with pytest.raises(forests.DsfError, match="beschädigt"):
+        forests.parse_woods(raw_dsf(b"\x01\0\0\x03\x01\x0d\x01"), (50, 7, 51, 8))
+
+
+def test_strange_lines_in_a_forest_file(tmp_path):
+    f = tmp_path / "x.for"
+    f.write_text("A\n800\nFOREST\nSPACING a b\nTREE 0 0 1 1 1 x y z 0\nTREE 0 0 100 200 50 40 4 12 2 0 oak\n")
+    assert forests.read_forest(f).top == 12
+    lib = forests.ForestLibrary(tmp_path)
+    assert lib.info("lib/fehlt/pine.for").look == "needle", "fehlt die Datei, zählt der Name"
